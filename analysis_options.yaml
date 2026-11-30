@@ -37,3 +37,7 @@ analyzer:
     # separado (ver .github/workflows/main.yml).
     - "apps/**"
     - "packages/**"
+    - build/**
+    - android/**
+    - ios/**
+    - web/**
