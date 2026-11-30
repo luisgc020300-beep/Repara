@@ -157,9 +157,14 @@ service cloud.firestore {
       // pertenencia a la casa y que el email corresponde a un profesional
       // real -- el cliente nunca crea esto directamente.
       allow create: if false;
-      // El profesional invitado puede aceptar/rechazar -- nada más.
-      allow update: if isAuth() && resource.data.profesionalUid == request.auth.uid
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado']);
+      // CORRECCIÓN DE SEGURIDAD (noviembre 2026, apropiación de trabajos):
+      // antes el profesional invitado podía escribir "estado" directamente,
+      // con CUALQUIER valor -- devolver a 'pendiente' una invitación ya
+      // cancelada/rechazada y aceptarla después con responderInvitacion le
+      // permitía quedarse el trabajo de otro profesional. Ningún cliente
+      // escribe aquí: aceptar/rechazar va siempre por responderInvitacion y
+      // cancelar por cancelarInvitacion (Cloud Functions, Admin SDK).
+      allow update: if false;
       allow delete: if false;
     }
 
@@ -445,11 +450,12 @@ service cloud.firestore {
       // Solo se crean vía Cloud Function (invitarClienteAHogar/
       // canjearCodigoInvitacionHogar) -- el cliente nunca crea esto directamente.
       allow create: if false;
-      // El propietario invitado puede aceptar/rechazar -- nada más. La
-      // creación del Elemento/Registro reales ocurre en la propia Cloud
-      // Function (responderInvitacionHogar), nunca aquí.
-      allow update: if isAuth() && resource.data.propietarioUid == request.auth.uid
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado']);
+      // Mismo cierre que "invitaciones" (noviembre 2026): aceptar/rechazar
+      // va siempre por responderInvitacionHogar (que es quien crea el
+      // Elemento/Registro reales) y cancelar por cancelarInvitacionHogar --
+      // una escritura directa permitía devolver a 'pendiente' una invitación
+      // ya respondida y volver a aceptarla.
+      allow update: if false;
       allow delete: if false;
     }
 

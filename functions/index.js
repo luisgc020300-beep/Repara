@@ -507,6 +507,18 @@ exports.invitarProfesional = onCall({ region: REGION }, async (request) => {
   if (registro.estado === 'terminado' || registro.estado === 'archivado' || registro.estado === 'pendienteConfirmacion') {
     throw new HttpsError('failed-precondition', 'Este evento ya está cerrado -- no se puede invitar a un profesional.');
   }
+  // Apropiación de trabajos (corrección de seguridad, noviembre 2026): un
+  // registro que ya tiene profesional asignado no admite invitar a nadie
+  // más -- no existe ningún flujo de "cambiar de profesional", y antes esto
+  // dejaba crear una segunda invitación (o un código abierto) cuya
+  // aceptación sobrescribía en silencio al profesional ya asignado. La UI
+  // ya ocultaba el formulario en este caso (registro_detail_screen.dart,
+  // _SeccionInvitarProfesional); esto lo garantiza también en servidor.
+  // No es la única barrera: responderInvitacion vuelve a comprobarlo dentro
+  // de su transacción, que es lo que cubre las invitaciones ya existentes.
+  if (registro.profesionalUid) {
+    throw new HttpsError('failed-precondition', 'Este evento ya tiene un profesional asignado.');
+  }
   // Igual criterio que registro_detail_screen.dart en el cliente: la foto
   // propia del registro manda, y si no tiene, cae a la del elemento -- así
   // el profesional ve algo reconocible (la vitrocerámica, el calentador...)
@@ -689,6 +701,22 @@ exports.responderInvitacion = onCall({ region: REGION }, async (request) => {
       if (estadoRegistro === 'terminado' || estadoRegistro === 'archivado' || estadoRegistro === 'pendienteConfirmacion' || estadoRegistro === 'pendientePago') {
         throw new HttpsError('failed-precondition', 'Este evento ya está cerrado -- no se puede aceptar la invitación.');
       }
+      // Apropiación de trabajos (corrección de seguridad, noviembre 2026):
+      // aceptar nunca sustituye a un profesional que ya tiene el registro.
+      // Antes, cualquier invitación que volviera a estar 'pendiente' (una
+      // cancelada reactivada por escritura directa, un código abierto
+      // generado antes de la asignación, o dos invitaciones vivas a la vez)
+      // sobrescribía profesionalUid y le quitaba el trabajo al anterior. Va
+      // DENTRO de la transacción a propósito: regRef está en su conjunto de
+      // lectura, así que si dos aceptaciones concurrentes leen ambas el
+      // registro sin profesional, la que confirma segunda se aborta, se
+      // reintenta, vuelve a leer el profesionalUid ya escrito y falla aquí.
+      // Mismo profesional (p.ej. dos invitaciones al mismo uid) sí se
+      // permite: no sustituye a nadie.
+      const profesionalActual = regSnap.data().profesionalUid;
+      if (profesionalActual && profesionalActual !== uid) {
+        throw new HttpsError('failed-precondition', 'Este evento ya tiene otro profesional asignado.');
+      }
       const userSnap = await tx.get(db.collection('users').doc(uid));
       nombreProfesional = userSnap.exists ? (userSnap.data().displayName || null) : null;
     }
@@ -760,13 +788,22 @@ exports.cancelarInvitacion = onCall({ region: REGION }, async (request) => {
   if (!invitacionId) throw new HttpsError('invalid-argument', 'Faltan datos.');
 
   const ref = db.collection('invitaciones').doc(invitacionId);
-  const snap = await ref.get();
-  if (!snap.exists) throw new HttpsError('not-found', 'La invitación ya no existe.');
-  const inv = snap.data();
-  if (inv.propietarioUid !== uid) throw new HttpsError('permission-denied', 'Solo quien invitó puede cancelarla.');
-  if (inv.estado !== 'pendiente') throw new HttpsError('failed-precondition', 'Esta invitación ya se respondió.');
-
-  await ref.update({ estado: 'cancelada' });
+  // Transacción (corrección de seguridad, noviembre 2026): antes era un
+  // get() + update() sueltos. Si el profesional aceptaba justo entre los
+  // dos, la aceptación confirmaba (registro asignado) y después esta
+  // función escribía 'cancelada' encima: las dos llamadas devolvían ok y
+  // quedaba una invitación "cancelada" con el trabajo asignado. Leer y
+  // escribir en la misma transacción que responderInvitacion (que también
+  // lee esta invitación dentro de la suya) hace que una de las dos se
+  // aborte, se reintente y vea el estado ya cambiado.
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new HttpsError('not-found', 'La invitación ya no existe.');
+    const inv = snap.data();
+    if (inv.propietarioUid !== uid) throw new HttpsError('permission-denied', 'Solo quien invitó puede cancelarla.');
+    if (inv.estado !== 'pendiente') throw new HttpsError('failed-precondition', 'Esta invitación ya se respondió.');
+    tx.update(ref, { estado: 'cancelada' });
+  });
   return { ok: true };
 });
 

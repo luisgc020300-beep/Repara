@@ -625,7 +625,7 @@ describe('profesionales -- cada profesional solo ve/edita su propia ficha', () =
   });
 });
 
-describe('invitaciones -- solo las dos partes implicadas, y el profesional solo cambia "estado"', () => {
+describe('invitaciones -- solo las dos partes implicadas pueden leerla, y nadie la escribe directamente', () => {
   it('ALLOW: el propietario que invitó lee la invitación', async () => {
     await assertSucceeds(getDoc(doc(as(OWNER_A), 'invitaciones', 'inv-a1')));
   });
@@ -642,8 +642,29 @@ describe('invitaciones -- solo las dos partes implicadas, y el profesional solo 
     await assertFails(getDoc(doc(as(PRO_AJENO), 'invitaciones', 'inv-a1')));
   });
 
-  it('ALLOW: el profesional invitado puede aceptarla (cambiar solo "estado")', async () => {
-    await assertSucceeds(updateDoc(doc(as(PRO), 'invitaciones', 'inv-a1'), { estado: 'aceptada' }));
+  // Corrección de seguridad (noviembre 2026, apropiación de trabajos): antes
+  // este caso era ALLOW -- el profesional invitado podía escribir "estado"
+  // con CUALQUIER valor, incluido devolver a 'pendiente' una invitación ya
+  // cancelada/rechazada/aceptada y luego aceptarla con responderInvitacion,
+  // sobrescribiendo al profesional que ya tenía asignado el registro. Ningún
+  // cliente escribe aquí: aceptar/rechazar pasa siempre por
+  // responderInvitacion (Cloud Function, Admin SDK).
+  it('DENY: el profesional invitado no puede cambiar "estado" directamente (solo vía responderInvitacion)', async () => {
+    await assertFails(updateDoc(doc(as(PRO), 'invitaciones', 'inv-a1'), { estado: 'aceptada' }));
+  });
+
+  it('DENY: el profesional no puede reactivar una invitación cancelada (cancelada -> pendiente)', async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore(), 'invitaciones', 'inv-a1'), { estado: 'cancelada' });
+    });
+    await assertFails(updateDoc(doc(as(PRO), 'invitaciones', 'inv-a1'), { estado: 'pendiente' }));
+  });
+
+  it('DENY: el profesional no puede reactivar una invitación que él mismo rechazó (rechazada -> pendiente)', async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore(), 'invitaciones', 'inv-a1'), { estado: 'rechazada' });
+    });
+    await assertFails(updateDoc(doc(as(PRO), 'invitaciones', 'inv-a1'), { estado: 'pendiente' }));
   });
 
   it('DENY: el propietario que invitó no puede cambiar el estado de la invitación (solo responde el profesional)', async () => {
@@ -702,8 +723,18 @@ describe('invitacionesHogar -- dirección inversa (Fase 2): el profesional invit
     await assertFails(getDoc(doc(as(EXTRANO), 'invitacionesHogar', 'inv-hogar-1')));
   });
 
-  it('ALLOW: el propietario invitado puede aceptarla (cambiar solo "estado")', async () => {
-    await assertSucceeds(updateDoc(doc(as(OWNER_A), 'invitacionesHogar', 'inv-hogar-1'), { estado: 'aceptada' }));
+  // Mismo cierre que en "invitaciones" (noviembre 2026): aceptar/rechazar
+  // pasa siempre por responderInvitacionHogar; una escritura directa permitía
+  // devolver a 'pendiente' una invitación ya respondida y aceptarla otra vez.
+  it('DENY: el propietario invitado no puede cambiar "estado" directamente (solo vía responderInvitacionHogar)', async () => {
+    await assertFails(updateDoc(doc(as(OWNER_A), 'invitacionesHogar', 'inv-hogar-1'), { estado: 'aceptada' }));
+  });
+
+  it('DENY: el propietario no puede reactivar una invitación ya respondida (aceptada -> pendiente)', async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore(), 'invitacionesHogar', 'inv-hogar-1'), { estado: 'aceptada' });
+    });
+    await assertFails(updateDoc(doc(as(OWNER_A), 'invitacionesHogar', 'inv-hogar-1'), { estado: 'pendiente' }));
   });
 
   it('DENY: el profesional que invitó no puede cambiar el estado (solo responde el propietario)', async () => {
