@@ -16,6 +16,21 @@ el propietario ya ha elegido. Cualquier feature que empiece a parecerse a
 esto, aunque sea "solo un poco" o "solo para casos sin contacto", se
 rechaza.
 
+**Excepciones decididas por el CEO (2026-12-01)** — se mantienen, pero
+siempre como funciones secundarias, nunca como eje del producto ni
+ampliadas hacia un marketplace:
+
+- **Cercanos** (Hogar: `buscarProfesionalesCercanos`; Pro: "Visible cerca
+  de ti"): ayuda puntual para una necesidad concreta. Sin rankings, pujas
+  ni comparadores. Ver `decisiones/2026-12-01-cercanos-no-es-marketplace.md`
+  en el estudio.
+- **Valoraciones** (Pro: "Mi reputación"; Hogar: "Valorar trabajo"): solo
+  sobre trabajos reales hechos dentro de Repara. Ver
+  `decisiones/2026-12-01-modelo-de-cobro-repara.md` en el estudio.
+
+Cualquier ampliación de estas dos funciones requiere decisión explícita del
+CEO.
+
 ## Decisiones "nunca construir" (auditoría de producto, octubre 2026)
 
 Estas ideas van a volver a proponerse bajo presión de crecimiento. La
@@ -36,6 +51,31 @@ respuesta ya está decidida:
   tener usuarios reales** usando el ciclo cerrado pedir→presupuestar→
   controlar cambios→pagar→archivar. Son apuestas de fase de crecimiento,
   no de producto inicial.
+
+## Modelo de cobro (decidido 2026-12-01)
+
+Repara es la app del primer cobro del estudio (objetivo: primer usuario que
+paga antes del 2027-01-31). Quien paga es el **propietario (Hogar)**, nunca
+el profesional al principio.
+
+1. **Enero 2027 — Fundador de Repara Hogar**: compra única de 19 € con
+   Google Play Billing, 20 plazas, ofrecida primero a los testers. Incluye
+   exportar el expediente PDF (vista previa gratis), varias viviendas e IA
+   sin límite; precio fijo para siempre. Se empieza a programar solo cuando
+   el CEO lo confirme (tras las respuestas de los WhatsApp del 2026-12-03).
+2. **Hogar a largo plazo**: freemium con funciones de pago puntuales.
+3. **Pro**: gratis hasta tener tracción (referencia: ~20 profesionales
+   activos cada semana); después, suscripción con núcleo gratis.
+
+## Calendario hasta publicar
+
+- **Congelación de funcionalidades: 2026-12-14.** Desde ese día solo
+  entran errores y bloqueantes. Hallazgos: Bloquea (antes del 14) /
+  Molesta (se decide con los testers) / Mejora (tras publicar).
+- Antes del 14: **canje del código de invitación en Repara Pro** (hoy el
+  canje solo existe en Hogar).
+- 2026-12-15: prueba cerrada en Google Play (25–30 invitados).
+- Publicación antes del 2027-01-20.
 
 ## WhatsApp: convivir, no competir
 
@@ -94,12 +134,13 @@ tiendas, no algo que deba hacerse sin más.
 
 ## Trabajo pendiente (fuera de alcance deliberado, no descuidado)
 
-- Push notifications reales (FCM): la infraestructura de notificaciones
-  internas ya existe y está lista para conectarse, pero requiere
-  configurar una clave APNs en la consola de Firebase para iOS (paso
-  manual) y pruebas en dispositivo real antes de poder darlo por
-  terminado -- no se ha construido a medias solo por completar una lista.
-- Exportación del Expediente de la vivienda a PDF real (hoy es resumen en
-  pantalla + compartir como texto).
+- Push notifications (FCM): implementadas (noviembre 2026). Falta para
+  iOS configurar la clave APNs en la consola de Firebase (paso manual) y
+  probar en dispositivo real.
+- Exportación a PDF: hecha (elemento, evento, presupuesto y expediente
+  completo de la vivienda, noviembre 2026).
+- Presupuesto formal a un cliente que aún no tiene la app: hoy solo existe
+  en trabajos vinculados. Clasificado como "Molesta" (se decide con los
+  testers), no bloquea la congelación.
 - Transferencia de propietario al vender la casa (requiere el refactor
   Vivienda/Membresía de arriba).
