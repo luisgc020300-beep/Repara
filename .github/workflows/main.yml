@@ -94,7 +94,7 @@ jobs:
         run: npm run test:emulator
       # Tests de integración de las Cloud Functions de dinero (pagos,
       # presupuestos, cambios de alcance, concurrencia...) contra el emulador
-      # firestore+functions+auth. El emulador de functions carga el código de
+      # firestore+functions+auth+storage. El emulador de functions carga el código de
       # functions/, así que necesita sus dependencias instaladas.
       - name: Install functions dependencies
         working-directory: functions
@@ -109,8 +109,14 @@ jobs:
       - name: Install functions-tests dependencies
         working-directory: functions-tests
         run: npm ci
+      # El emulador de Storage arranca en el puerto de firebase.json (9199).
+      # REPARA_TEST_STORAGE_HOST lo necesitan los helpers que suben y
+      # comprueban archivos reales (tests de eliminarCuenta/registros); el
+      # emulador de functions ya apunta solo a Storage local al ir en --only.
       - name: Cloud Functions integration tests (emulador)
         working-directory: functions-tests
+        env:
+          REPARA_TEST_STORAGE_HOST: 127.0.0.1:9199
         run: npm run test:emulator
 
   build-ios:
