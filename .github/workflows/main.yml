@@ -60,7 +60,8 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          # Misma versión que exige functions/package.json (engines.node).
+          node-version: '24'
           cache: 'npm'
           cache-dependency-path: firestore-tests/package-lock.json
       # firebase-tools 15.x exige Java 21+ en tiempo de ejecución (no solo
@@ -84,7 +85,7 @@ jobs:
           restore-keys: firebase-emulators-${{ runner.os }}-
       - name: Install firestore-tests dependencies
         working-directory: firestore-tests
-        run: npm install
+        run: npm ci
       - name: Firestore + Storage rules tests (emulador)
         working-directory: firestore-tests
         run: npm run test:emulator
