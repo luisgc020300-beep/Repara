@@ -64,6 +64,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('No tienes invitaciones nuevas.'), findsOneWidget);
+      expect(find.text('¿Un cliente te ha dado un código?'), findsOneWidget);
       expect(
         find.text('Nada pendiente de tu atención ahora mismo.'),
         findsOneWidget,
@@ -167,4 +168,52 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    '"¿Un cliente te ha dado un código?" abre el diálogo de canje y '
+    'cancelar no hace nada',
+    (tester) async {
+      final db = FakeFirebaseFirestore();
+      await db.collection('users').doc(_uid).set({'registrosProRefs': []});
+      _aplicarOverrides(db);
+
+      await tester.pumpWidget(
+        MaterialApp(theme: buildReparaLightTheme(), home: const InicioProTab()),
+      );
+      await tester.pumpAndSettle();
+
+      final boton = find.text('¿Un cliente te ha dado un código?');
+      await tester.ensureVisible(boton);
+      await tester.pumpAndSettle();
+      await tester.tap(boton);
+      await tester.pumpAndSettle();
+      expect(find.text('Código de invitación'), findsOneWidget);
+      expect(find.text('Canjear'), findsOneWidget);
+
+      // Sin pump tras cerrar: AppDialog.promptText dispone su controller
+      // mientras el diálogo aún anima el cierre (ver app_dialog_test.dart,
+      // vaciarMicrotasks) -- basta con resolver el Future del diálogo.
+      await tester.tap(find.text('Cancelar'));
+      for (var i = 0; i < 10; i++) {
+        await Future<void>.value();
+      }
+      expect(find.byType(SnackBar), findsNothing);
+    },
+  );
+
+  test('mensajeExitoCanjePro indica el trabajo y dónde aceptarlo', () {
+    expect(
+      mensajeExitoCanjePro((
+        casaNombre: 'Casa Norte',
+        registroTitulo: 'Gotera',
+      )),
+      'Código canjeado: "Gotera" en Casa Norte. '
+      'Acéptalo en "Invitaciones pendientes", en Inicio.',
+    );
+    expect(
+      mensajeExitoCanjePro((casaNombre: '', registroTitulo: '')),
+      'Código canjeado: el trabajo. '
+      'Acéptalo en "Invitaciones pendientes", en Inicio.',
+    );
+  });
 }

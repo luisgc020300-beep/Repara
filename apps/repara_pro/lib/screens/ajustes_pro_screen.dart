@@ -18,6 +18,7 @@ import 'package:repara_core/design_tokens.dart';
 import 'package:repara_core/theme_controller.dart';
 import 'package:repara_ui/app_dialog.dart';
 import 'package:repara_ui/app_error.dart';
+import 'package:repara_ui/canjear_codigo_trabajo.dart';
 import 'package:repara_ui/cuenta_screen.dart';
 import 'package:repara_ui/editor_foto_perfil.dart';
 import 'package:repara_ui/ios_list.dart';
@@ -28,6 +29,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../services/fcm_service.dart';
 import 'acerca_pro_screen.dart';
+import 'inicio_pro_tab.dart' show mensajeExitoCanjePro;
 import 'mis_valoraciones_screen.dart';
 
 // Mismo canal de contacto ya usado en Hogar/monolito
@@ -70,6 +72,14 @@ class _AjustesProScreenState extends State<AjustesProScreen> {
         AppError.show(context, 'No se pudo abrir el correo.');
       }
     }
+  }
+
+  // Mismo canje que en Inicio (inicio_pro_tab.dart) -- aquí porque es donde
+  // busca "introducir un código" quien acaba de registrarse.
+  Future<void> _canjearCodigo() async {
+    final resultado = await pedirYCanjearCodigoTrabajo(context);
+    if (resultado == null || !mounted) return;
+    AppError.showSuccess(context, mensajeExitoCanjePro(resultado));
   }
 
   Future<void> _guardarCampo(Future<void> Function() guardar) async {
@@ -418,6 +428,20 @@ class _AjustesProScreenState extends State<AjustesProScreen> {
                   ],
                 );
               },
+            ),
+            const SizedBox(height: ReparaSpace.s4),
+            IosSection(
+              header: 'Te ha invitado un cliente',
+              rows: [
+                IosRow(
+                  icon: Icons.vpn_key_outlined,
+                  iconColor: context.colors.brand,
+                  title: 'Introducir código de invitación',
+                  subtitle:
+                      'El código que te ha pasado un cliente para vincularte a su trabajo',
+                  onTap: _canjearCodigo,
+                ),
+              ],
             ),
             const SizedBox(height: ReparaSpace.s4),
             IosSection(
