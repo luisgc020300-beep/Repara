@@ -20,12 +20,29 @@ import 'package:repara_core/profesional.dart';
 
 import 'package:repara_core/design_tokens.dart';
 import 'package:repara_ui/app_error.dart';
+import 'package:repara_ui/canjear_codigo_trabajo.dart';
 import '../widgets/boton_ajustes_pro.dart';
 import '../widgets/boton_notificaciones_pro.dart';
 import 'package:repara_ui/ios_list.dart';
 import 'package:repara_ui/scroll_to_top_button.dart';
 import 'registro_pro_detail_screen.dart';
 import 'trabajo_pro_agregado.dart';
+
+/// Mensaje tras canjear con éxito un código de invitación -- compartido con
+/// Ajustes (ajustes_pro_screen.dart). Canjear no vincula todavía: deja una
+/// invitación pendiente que hay que aceptar en Inicio.
+String mensajeExitoCanjePro(
+  ({String casaNombre, String registroTitulo}) resultado,
+) {
+  final trabajo = resultado.registroTitulo.isNotEmpty
+      ? '"${resultado.registroTitulo}"'
+      : 'el trabajo';
+  final casa = resultado.casaNombre.isNotEmpty
+      ? ' en ${resultado.casaNombre}'
+      : '';
+  return 'Código canjeado: $trabajo$casa. '
+      'Acéptalo en "Invitaciones pendientes", en Inicio.';
+}
 
 class InicioProTab extends StatefulWidget {
   const InicioProTab({super.key});
@@ -41,6 +58,16 @@ class _InicioProTabState extends State<InicioProTab> {
   void dispose() {
     _scrollCtrl.dispose();
     super.dispose();
+  }
+
+  // Canje del código que comparte el propietario cuando invita a un
+  // profesional sin cuenta (diciembre 2026) -- antes solo existía en Hogar.
+  // Canjear crea una invitación pendiente que aparece sola en la lista de
+  // justo encima (streamPendientesParaMi), lista para aceptar.
+  Future<void> _canjearCodigo() async {
+    final resultado = await pedirYCanjearCodigoTrabajo(context);
+    if (resultado == null || !mounted) return;
+    AppError.showSuccess(context, mensajeExitoCanjePro(resultado));
   }
 
   @override
@@ -100,6 +127,14 @@ class _InicioProTabState extends State<InicioProTab> {
                           .toList(),
                     );
                   },
+                ),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: _canjearCodigo,
+                    icon: const Icon(Icons.vpn_key_outlined, size: 18),
+                    label: const Text('¿Un cliente te ha dado un código?'),
+                  ),
                 ),
                 const SizedBox(height: ReparaSpace.s5),
                 Text(
