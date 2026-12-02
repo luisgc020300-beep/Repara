@@ -238,7 +238,7 @@ test('15b. una fotoUrl externa no se publica: la respuesta la devuelve como null
   const owner = await crearUsuario();
   const externa = await crearUsuario();
   await crearProfesionalVisibleConFoto(externa.uid, {
-    lat: NUEVA_ZELANDA.lat + 0.01, lng: MOSCU.lng, nombreComercial: 'Pintor Externo', fotoUrl: 'https://ejemplo.com/foto.jpg',
+    lat: NUEVA_ZELANDA.lat + 0.01, lng: NUEVA_ZELANDA.lng, nombreComercial: 'Pintor Externo', fotoUrl: 'https://ejemplo.com/foto.jpg',
   });
 
   const { error, result } = await llamar('buscarProfesionalesCercanos', owner.idToken, { lat: NUEVA_ZELANDA.lat, lng: NUEVA_ZELANDA.lng });
