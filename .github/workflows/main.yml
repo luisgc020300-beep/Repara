@@ -8,6 +8,12 @@ on:
     branches:
       - main
   workflow_dispatch:
+# Un run por rama/PR: si llega un push nuevo, el anterior se cancela. Evita
+# acumular jobs macOS (3 por run) que compiten por los runners y se quedan en
+# cola sin arrancar (ver ideas/repara/2026-12-02-diagnostico-ci-build-ios.md).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -122,6 +128,7 @@ jobs:
   build-ios:
     needs: test
     runs-on: macos-latest
+    timeout-minutes: 90
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -193,6 +200,7 @@ jobs:
   build-ios-hogar:
     needs: test
     runs-on: macos-latest
+    timeout-minutes: 90
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -261,6 +269,7 @@ jobs:
   build-ios-pro:
     needs: test
     runs-on: macos-latest
+    timeout-minutes: 90
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
