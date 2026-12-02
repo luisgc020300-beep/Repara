@@ -6,7 +6,7 @@
 // abajo). Contra el Emulator Suite real -- ver helpers.js.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { db, crearUsuario, llamar, sembrarRegistro } = require('./helpers');
+const { db, crearUsuario, llamar, sembrarRegistro, esperarA, PROJECT_ID } = require('./helpers');
 
 // Puntos de referencia muy separados entre sí (bastante más que el radio
 // máximo de 50 km) -- cada test usa el suyo propio. Esta colección no se
@@ -21,6 +21,7 @@ const RIO = { lat: -22.9068, lng: -43.1729 };
 const CIUDAD_DEL_CABO = { lat: -33.9249, lng: 18.4241 };
 const BUENOS_AIRES = { lat: -34.6037, lng: -58.3816 };
 const MOSCU = { lat: 55.7558, lng: 37.6173 };
+const NUEVA_ZELANDA = { lat: -41.2866, lng: 174.7756 }; // Wellington -- solo test 15b
 
 async function crearProfesionalVisible(uid, { lat, lng, visible = true, nombreComercial, especialidad, fotoUrl } = {}) {
   await db.collection('profesionales').doc(uid).set({
@@ -197,18 +198,53 @@ test('14. invitarProfesional rechaza invitarse a uno mismo vía profesionalUidDi
 // de otros tests de este archivo dentro del radio de 50 km (la colección no
 // se limpia entre tests, ver cabecera) -- un recuento exacto ahí daría
 // falsos positivos/negativos según el orden de ejecución.
+// fotoUrl llega a profesionalesPublico SOLO por el trigger
+// onProfesionalEscritoActualizaPerfilPublico, que la valida (endurecimiento
+// de seguridad de noviembre 2026): solo se publica la URL de descarga de
+// ESE uid en el bucket del proyecto; cualquier otra se publica como null.
+// buscarProfesionalesCercanos la lee tal cual de profesionalesPublico. Por eso
+// estos tests escriben en profesionales/{uid} (camino real) y esperan al
+// trigger -- sembrar profesionalesPublico a mano competía con el trigger, que
+// sobrescribía fotoUrl con null.
+function urlFotoStorage(uid) {
+  return `https://firebasestorage.googleapis.com/v0/b/${PROJECT_ID}.appspot.com/o/profesionales%2F${uid}%2Ffoto?alt=media&token=test-token`;
+}
+
+async function crearProfesionalVisibleConFoto(uid, { lat, lng, nombreComercial, fotoUrl }) {
+  await db.collection('profesionales').doc(uid).set({ visibleCercano: true, lat, lng, nombreComercial, fotoUrl });
+  await esperarA(async () => {
+    const snap = await db.collection('profesionalesPublico').doc(uid).get();
+    return snap.exists && snap.data().nombreComercial === nombreComercial ? true : null;
+  });
+}
+
 test('15. la respuesta incluye fotoUrl cuando el profesional la tiene en su perfil público', async () => {
   const owner = await crearUsuario();
   const conFoto = await crearUsuario();
-  await crearProfesionalVisible(conFoto.uid, {
-    lat: TOKIO.lat + 0.01, lng: TOKIO.lng,
-    nombreComercial: 'Pintor', fotoUrl: 'https://ejemplo.com/foto.jpg',
+  const fotoUrl = urlFotoStorage(conFoto.uid);
+  await crearProfesionalVisibleConFoto(conFoto.uid, {
+    lat: TOKIO.lat + 0.01, lng: TOKIO.lng, nombreComercial: 'Pintor', fotoUrl,
   });
 
   const { error, result } = await llamar('buscarProfesionalesCercanos', owner.idToken, { lat: TOKIO.lat, lng: TOKIO.lng });
   assert.equal(error, undefined);
   assert.equal(result.resultados.length, 1);
-  assert.equal(result.resultados[0].fotoUrl, 'https://ejemplo.com/foto.jpg');
+  assert.equal(result.resultados[0].fotoUrl, fotoUrl);
+});
+
+// Regla de seguridad: una URL ajena (rastreo/fuga de IP vía NetworkImage) no
+// se publica nunca, ni siquiera llega a Cercanos.
+test('15b. una fotoUrl externa no se publica: la respuesta la devuelve como null', async () => {
+  const owner = await crearUsuario();
+  const externa = await crearUsuario();
+  await crearProfesionalVisibleConFoto(externa.uid, {
+    lat: NUEVA_ZELANDA.lat + 0.01, lng: MOSCU.lng, nombreComercial: 'Pintor Externo', fotoUrl: 'https://ejemplo.com/foto.jpg',
+  });
+
+  const { error, result } = await llamar('buscarProfesionalesCercanos', owner.idToken, { lat: NUEVA_ZELANDA.lat, lng: NUEVA_ZELANDA.lng });
+  assert.equal(error, undefined);
+  assert.equal(result.resultados.length, 1);
+  assert.equal(result.resultados[0].fotoUrl, null);
 });
 
 test('16. la respuesta tiene fotoUrl null cuando el profesional no ha subido ninguna', async () => {
