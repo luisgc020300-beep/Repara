@@ -126,6 +126,9 @@ jobs:
         run: npm run test:emulator
 
   build-ios:
+    # Respaldo: duplica hogar+pro. Solo manual para que la escasez de
+    # runners macOS no deje el run en rojo cuando hogar y pro van bien.
+    if: github.event_name == 'workflow_dispatch'
     needs: test
     runs-on: macos-latest
     timeout-minutes: 90
