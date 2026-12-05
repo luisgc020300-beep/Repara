@@ -1147,6 +1147,11 @@ exports.responderInvitacionHogar = onCall({ region: REGION }, async (request) =>
   if (resultado.trabajoEliminado) {
     throw new HttpsError('failed-precondition', 'El profesional ya ha eliminado este trabajo, así que la invitación ha quedado cancelada.');
   }
+  // BUG-04 (QA conexión Hogar-Pro, diciembre 2026): igual que
+  // responderInvitacion -- sin esto el custom claim registrosProId del
+  // profesional no incluía el registro nuevo y Storage le negaba fotos y
+  // documentos hasta que la app volvía a arrancar y sincronizaba.
+  if (aceptar) await sincronizarClaimsUid(resultado.inv.profesionalUid);
 
   await crearNotificacion(resultado.inv.profesionalUid,
     aceptar ? 'invitacion_hogar_aceptada' : 'invitacion_hogar_rechazada',
