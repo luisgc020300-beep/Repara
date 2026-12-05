@@ -21,6 +21,8 @@ void main() {
       'cambio_alcance_rechazado',
       'pago_registrado',
       'trabajo_finalizacion_rechazada',
+      'trabajo_finalizado_profesional',
+      'invitacion_recibida',
     };
 
     const tiposParaPropietario = {

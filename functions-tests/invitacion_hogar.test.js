@@ -106,8 +106,12 @@ test('4. aceptar crea Elemento+Registro reales en la casa elegida, marca el trab
   assert.equal(registro.titulo, 'Caldera no calienta');
   assert.equal(registro.esConProfesional, true);
   assert.equal(registro.profesionalUid, pro.uid);
-  assert.equal(registro.presupuesto, 220);
-  assert.equal(registro.estado, 'presupuestado');
+  // BUG-01 (diciembre 2026): el estimado del profesional no es un
+  // presupuesto aceptado -- nace 'nuevo', sin `presupuesto`, con el
+  // estimado aparte (informativo).
+  assert.equal(registro.presupuesto, null);
+  assert.equal(registro.presupuestoEstimado, 220);
+  assert.equal(registro.estado, 'nuevo');
 
   const elementoSnap = await db.collection('casas').doc(casaId).collection('elementos').doc(result.vinculo.elementoId).get();
   assert.ok(elementoSnap.exists);

@@ -170,8 +170,14 @@ async function generarCodigoUnico() {
     for (let i = 0; i < 6; i++) {
       code += JOIN_CODE_CHARS[Math.floor(Math.random() * JOIN_CODE_CHARS.length)];
     }
-    const existe = await db.collection('joinCodes').doc(code).get();
-    if (!existe.exists) return code;
+    // BUG-10 (diciembre 2026): mismo alfabeto que los códigos de
+    // invitación -- tampoco puede coincidir con uno de ellos.
+    const [existe, esInvitacion, esInvitacionHogar] = await Promise.all([
+      db.collection('joinCodes').doc(code).get(),
+      db.collection('invitacionesAbiertas').doc(code).get(),
+      db.collection('invitacionesHogarAbiertas').doc(code).get(),
+    ]);
+    if (!existe.exists && !esInvitacion.exists && !esInvitacionHogar.exists) return code;
   }
   throw new HttpsError('internal', 'No se pudo generar un código de casa único.');
 }
@@ -432,14 +438,23 @@ exports.activarModoProfesional = onCall({ region: REGION }, async (request) => {
 // -----------------------------------------------------------------------------
 const CODIGO_INVITACION_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
-async function generarCodigoInvitacionUnico() {
+// BUG-10 (QA conexión Hogar-Pro, diciembre 2026): antes comprobaba siempre
+// invitacionesAbiertas, también cuando el código se guardaba en
+// invitacionesHogarAbiertas, y nunca joinCodes (mismo alfabeto y longitud):
+// un mismo código podía ser a la vez de casa y de invitación, y el canje lo
+// trataría como el que no es. Ahora recibe la colección destino y descarta
+// también cualquier código de casa existente.
+async function generarCodigoInvitacionUnico(coleccion) {
   for (let intento = 0; intento < 10; intento++) {
     let code = '';
     for (let i = 0; i < 6; i++) {
       code += CODIGO_INVITACION_CHARS[Math.floor(Math.random() * CODIGO_INVITACION_CHARS.length)];
     }
-    const existe = await db.collection('invitacionesAbiertas').doc(code).get();
-    if (!existe.exists) return code;
+    const [existe, esCodigoCasa] = await Promise.all([
+      db.collection(coleccion).doc(code).get(),
+      db.collection('joinCodes').doc(code).get(),
+    ]);
+    if (!existe.exists && !esCodigoCasa.exists) return code;
   }
   throw new HttpsError('internal', 'No se pudo generar un código de invitación único.');
 }
@@ -572,13 +587,22 @@ exports.invitarProfesional = onCall({ region: REGION }, async (request) => {
       estado: 'pendiente',
       createdAt: FieldValue.serverTimestamp(),
     });
+    // BUG-06 (QA conexión Hogar-Pro, diciembre 2026): antes no se avisaba al
+    // profesional (solo lo veía en Inicio al abrir la app), a diferencia de
+    // invitarClienteAHogar. Sin casaId/elementoId/registroId a propósito:
+    // hasta que acepte no tiene acceso al registro -- la app Pro lleva este
+    // tipo a Inicio, donde están las invitaciones pendientes.
+    await crearNotificacion(profesionalUid, 'invitacion_recibida',
+      'Te han invitado a un trabajo',
+      `${casaSnap.data().nombre || 'Un cliente'} te invita a "${registro.titulo || 'un trabajo'}" en REPARA.`,
+      { invitacionId: invitacionRef.id });
     return { ok: true, tipo: 'directa', invitacionId: invitacionRef.id };
   }
 
   // Sin cuenta profesional encontrada -- código abierto para compartir a
   // mano. Válido 30 días; pasado ese plazo el propietario puede generar
   // otro sin problema (no hay límite de reintentos, es su propio contacto).
-  const codigo = await generarCodigoInvitacionUnico();
+  const codigo = await generarCodigoInvitacionUnico('invitacionesAbiertas');
   await db.collection('invitacionesAbiertas').doc(codigo).set({
     casaId,
     elementoId,
@@ -882,6 +906,47 @@ exports.invitarClienteAHogar = onCall({ region: REGION }, async (request) => {
     }
   }
 
+  // BUG-03 (QA conexión Hogar-Pro, diciembre 2026): el código se pierde al
+  // cerrar la hoja y el profesional vuelve a generar otro -- antes cada
+  // llamada creaba una invitación nueva sobre el mismo trabajo, y si el
+  // cliente aceptaba dos se creaban dos registros. Ahora, como mucho, hay
+  // UNA invitación viva por trabajo privado: si la pendiente sirve (mismo
+  // propietario, o código abierto sin caducar) se reutiliza tal cual; si
+  // no, las pendientes se cancelan antes de crear la nueva. La barrera
+  // definitiva sigue siendo responderInvitacionHogar, que dentro de su
+  // transacción rechaza aceptar sobre un trabajo ya vinculado.
+  const [directasSnap, abiertasSnap] = await Promise.all([
+    db.collection('invitacionesHogar')
+      .where('profesionalUid', '==', profesionalUid)
+      .where('trabajoProfesionalId', '==', trabajoProfesionalId)
+      .where('estado', '==', 'pendiente')
+      .get(),
+    db.collection('invitacionesHogarAbiertas')
+      .where('profesionalUid', '==', profesionalUid)
+      .where('trabajoProfesionalId', '==', trabajoProfesionalId)
+      .where('estado', '==', 'pendiente_registro')
+      .get(),
+  ]);
+  const reutilizable = propietarioUid
+    ? directasSnap.docs.find((d) => d.data().propietarioUid === propietarioUid)
+    : abiertasSnap.docs.find((d) => {
+      const expira = d.data().expiraEn;
+      return !expira || expira.toMillis() > Date.now();
+    });
+  const aCancelar = [...directasSnap.docs, ...abiertasSnap.docs].filter((d) => d !== reutilizable);
+  if (aCancelar.length > 0) {
+    const batch = db.batch();
+    for (const d of aCancelar) {
+      batch.update(d.ref, { estado: 'cancelada', motivoCancelacion: 'nueva_invitacion' });
+    }
+    await batch.commit();
+  }
+  if (reutilizable) {
+    return propietarioUid
+      ? { ok: true, tipo: 'directa', invitacionId: reutilizable.id, reutilizada: true }
+      : { ok: true, tipo: 'abierta', codigo: reutilizable.id, reutilizada: true };
+  }
+
   if (propietarioUid) {
     const invitacionRef = db.collection('invitacionesHogar').doc();
     await invitacionRef.set({
@@ -898,7 +963,7 @@ exports.invitarClienteAHogar = onCall({ region: REGION }, async (request) => {
     return { ok: true, tipo: 'directa', invitacionId: invitacionRef.id };
   }
 
-  const codigo = await generarCodigoInvitacionUnico();
+  const codigo = await generarCodigoInvitacionUnico('invitacionesHogarAbiertas');
   await db.collection('invitacionesHogarAbiertas').doc(codigo).set({
     ...datosTrabajo,
     contactoEmail: email || null,
@@ -929,6 +994,10 @@ exports.canjearCodigoInvitacionHogar = onCall({ region: REGION }, async (request
     const snap = await tx.get(abiertaRef);
     if (!snap.exists) throw new HttpsError('not-found', 'No existe ninguna invitación con ese código.');
     const inv = snap.data();
+    if (inv.estado === 'cancelada') {
+      // BUG-03: el profesional generó otra invitación para este trabajo.
+      throw new HttpsError('failed-precondition', 'Este código ya no es válido. Pide al profesional el código más reciente.');
+    }
     if (inv.estado !== 'pendiente_registro') {
       throw new HttpsError('failed-precondition', 'Este código ya se ha usado.');
     }
@@ -1004,6 +1073,30 @@ exports.responderInvitacionHogar = onCall({ region: REGION }, async (request) =>
       throw new HttpsError('permission-denied', 'No perteneces a esa casa.');
     }
 
+    // BUG-03 / BUG-08 (QA conexión Hogar-Pro, diciembre 2026): el trabajo
+    // privado se lee DENTRO de la transacción (antes de cualquier
+    // escritura, como exige Firestore). Así:
+    // - si ya tiene `vinculo` (otra invitación del mismo trabajo ya se
+    //   aceptó), se falla en vez de crear un segundo registro y pisar el
+    //   vínculo; dos aceptaciones concurrentes leen el mismo documento, así
+    //   que la segunda se reintenta, ve el vínculo y falla aquí.
+    // - si el profesional lo borró mientras la invitación estaba pendiente,
+    //   antes el tx.update lanzaba not-found con un error opaco; ahora la
+    //   invitación se marca 'cancelada' y se devuelve un error claro fuera.
+    let trabajoPrivadoRef = null;
+    if (inv.trabajoProfesionalId) {
+      trabajoPrivadoRef = db.collection('profesionales').doc(inv.profesionalUid)
+        .collection('trabajosPro').doc(inv.trabajoProfesionalId);
+      const trabajoSnap = await tx.get(trabajoPrivadoRef);
+      if (!trabajoSnap.exists) {
+        tx.update(invitacionRef, { estado: 'cancelada', motivoCancelacion: 'trabajo_eliminado' });
+        return { inv, trabajoEliminado: true };
+      }
+      if (trabajoSnap.data().vinculo) {
+        throw new HttpsError('failed-precondition', 'Este trabajo ya está vinculado a una vivienda. Pide al profesional que revise sus invitaciones.');
+      }
+    }
+
     // [elementoId] (auditoría de uso real, noviembre 2026): el propietario
     // puede elegir un Elemento ya existente (p.ej. "Pérgolas") en vez de
     // que esto cree siempre uno nuevo llamado igual que el trabajo -- antes
@@ -1025,18 +1118,27 @@ exports.responderInvitacionHogar = onCall({ region: REGION }, async (request) =>
       tx.set(elementoRef, { nombre: elementoNombre, createdAt: FieldValue.serverTimestamp() });
     }
 
+    // BUG-01 (QA conexión Hogar-Pro, diciembre 2026): el importe estimado
+    // del trabajo privado lo puso SOLO el profesional, nunca lo aprobó el
+    // propietario -- antes se copiaba a `presupuesto` y el registro nacía
+    // 'presupuestado', así que responderPresupuesto rechazaba después el
+    // presupuesto formal ("ya tiene un presupuesto aceptado") y ese importe
+    // sin aprobar pasaba a ser la deuda (montoDebido). Ahora el registro
+    // nace siempre 'nuevo', sin `presupuesto`, y el estimado se guarda
+    // aparte, solo informativo, en `presupuestoEstimado`.
     const registroRefNuevo = elementoRef.collection('registros').doc();
     tx.set(registroRefNuevo, {
       elementoNombre,
       tipo: inv.tipo || 'otro',
       esConProfesional: true,
       titulo: inv.titulo,
-      estado: inv.presupuestoEstimado ? 'presupuestado' : 'nuevo',
+      estado: 'nuevo',
       fecha: inv.fechaProgramada || Timestamp.now(),
       descripcion: inv.descripcion || null,
       profesionalUid: inv.profesionalUid,
       profesionalNombre: inv.profesionalNombre || null,
-      presupuesto: inv.presupuestoEstimado ?? null,
+      presupuesto: null,
+      presupuestoEstimado: inv.presupuestoEstimado ?? null,
       createdAt: FieldValue.serverTimestamp(),
       createdBy: uid,
     });
@@ -1052,11 +1154,8 @@ exports.responderInvitacionHogar = onCall({ region: REGION }, async (request) =>
       casaNombre: casaSnap.data().nombre || 'Una casa',
       fotoUrl: null,
     };
-    if (inv.trabajoProfesionalId) {
-      tx.update(
-        db.collection('profesionales').doc(inv.profesionalUid).collection('trabajosPro').doc(inv.trabajoProfesionalId),
-        { vinculo },
-      );
+    if (trabajoPrivadoRef) {
+      tx.update(trabajoPrivadoRef, { vinculo });
     }
     tx.set(db.collection('users').doc(inv.profesionalUid), {
       registrosProRefs: FieldValue.arrayUnion(vinculo),
@@ -1068,6 +1167,15 @@ exports.responderInvitacionHogar = onCall({ region: REGION }, async (request) =>
 
     return { inv, vinculo };
   });
+
+  if (resultado.trabajoEliminado) {
+    throw new HttpsError('failed-precondition', 'El profesional ya ha eliminado este trabajo, así que la invitación ha quedado cancelada.');
+  }
+  // BUG-04 (QA conexión Hogar-Pro, diciembre 2026): igual que
+  // responderInvitacion -- sin esto el custom claim registrosProId del
+  // profesional no incluía el registro nuevo y Storage le negaba fotos y
+  // documentos hasta que la app volvía a arrancar y sincronizaba.
+  if (aceptar) await sincronizarClaimsUid(resultado.inv.profesionalUid);
 
   await crearNotificacion(resultado.inv.profesionalUid,
     aceptar ? 'invitacion_hogar_aceptada' : 'invitacion_hogar_rechazada',
@@ -1432,6 +1540,11 @@ const CATEGORIA_POR_TIPO = {
   trabajo_finalizado: 'cambios',
   trabajo_pendiente_confirmacion: 'cambios',
   trabajo_finalizacion_rechazada: 'cambios',
+  // BUG-02 (QA conexión Hogar-Pro, diciembre 2026): aviso PARA el
+  // profesional cuando el propietario confirma el trabajo -- tipo propio
+  // (como trabajo_saldo_actualizado_profesional) para que salga en su
+  // lista de REPARA Pro (ver _tiposParaProfesional en repara_core).
+  trabajo_finalizado_profesional: 'cambios',
   elemento_archivado: 'cambios',
   elemento_restaurado: 'cambios',
   pago_registrado: 'pagos',
@@ -1454,6 +1567,9 @@ const CATEGORIA_POR_TIPO = {
   invitacion_aceptada: 'seguridad',
   invitacion_rechazada: 'seguridad',
   invitacion_hogar_recibida: 'seguridad',
+  // BUG-06 (diciembre 2026): invitación directa del propietario al
+  // profesional (invitarProfesional) -- espejo de invitacion_hogar_recibida.
+  invitacion_recibida: 'seguridad',
   invitacion_hogar_aceptada: 'seguridad',
   invitacion_hogar_rechazada: 'seguridad',
   // Avisos inteligentes (sistema de notificaciones activas, noviembre
@@ -1470,7 +1586,7 @@ const CATEGORIA_POR_TIPO = {
 // estos "no se confundan con recordatorios opcionales": siempre se crean y
 // siempre se empujan, sin mirar ninguna preferencia.
 const TIPOS_OBLIGATORIOS = new Set([
-  'invitacion_aceptada', 'invitacion_rechazada',
+  'invitacion_aceptada', 'invitacion_rechazada', 'invitacion_recibida',
   'invitacion_hogar_recibida', 'invitacion_hogar_aceptada', 'invitacion_hogar_rechazada',
 ]);
 
@@ -1968,6 +2084,9 @@ exports.crearCambioAlcance = onCall({ region: REGION }, async (request) => {
   // FieldValue.increment() con este valor tal cual, así que debe llegar
   // limpio a 2 decimales para no acumular deriva de coma flotante.
   const importe = importeBruto == null ? null : redondear2(importeBruto);
+  if (importe != null && importe < 0) {
+    await comprobarRebajaPresupuesto(null, regRef, registro, importe);
+  }
 
   const motivoLimpio = typeof motivo === 'string' ? motivo.trim().slice(0, 1000) : null;
   const datos = {
@@ -2292,6 +2411,23 @@ exports.eliminarPago = onCall({ region: REGION }, async (request) => {
   return { ok: true };
 });
 
+// BUG-09: suelo del presupuesto tras una rebaja (importe negativo). Con
+// [tx] lee los pagos dentro de la transacción; sin ella, fuera (solo para
+// avisar pronto al crear la solicitud -- la barrera real es la de
+// responderCambioAlcance).
+async function comprobarRebajaPresupuesto(tx, regRef, registroData, importe) {
+  const pagosRef = regRef.collection('pagos');
+  const pagosSnap = tx ? await tx.get(pagosRef) : await pagosRef.get();
+  const totalPagado = redondear2(pagosSnap.docs.reduce((acc, p) => acc + (Number(p.data().importe) || 0), 0));
+  const nuevoPresupuesto = redondear2((Number(registroData.presupuesto) || 0) + importe);
+  if (nuevoPresupuesto < 0) {
+    throw new HttpsError('failed-precondition', 'Este cambio dejaría el presupuesto en negativo.');
+  }
+  if (nuevoPresupuesto + 0.01 < totalPagado) {
+    throw new HttpsError('failed-precondition', `Este cambio dejaría el presupuesto (${nuevoPresupuesto.toFixed(2)} €) por debajo de lo ya pagado (${totalPagado.toFixed(2)} €).`);
+  }
+}
+
 exports.responderCambioAlcance = onCall({ region: REGION }, async (request) => {
   if (!request.auth) throw new HttpsError('unauthenticated', 'Debes estar autenticado.');
   const uid = request.auth.uid;
@@ -2328,6 +2464,14 @@ exports.responderCambioAlcance = onCall({ region: REGION }, async (request) => {
     // unilateralmente el cambio en aprobado").
     if (cambio.creadoPorUid === uid) throw new HttpsError('permission-denied', 'No puedes aprobar tu propia solicitud.');
     if (cambio.estado !== 'pendiente') throw new HttpsError('failed-precondition', 'Esta solicitud ya se respondió.');
+    // BUG-09 (QA conexión Hogar-Pro, diciembre 2026): un cambio con importe
+    // negativo (rebaja) no puede dejar el presupuesto por debajo de lo ya
+    // pagado ni en negativo. Se comprueba aquí, en la misma transacción que
+    // el increment, leyendo los pagos (registrarPago también los lee en
+    // transacción, así que un pago concurrente fuerza el reintento).
+    if (aprobar && cambio.importeAdicional < 0) {
+      await comprobarRebajaPresupuesto(tx, regRef, registroSnap.data(), cambio.importeAdicional);
+    }
 
     tx.update(ref, aprobar
       ? { estado: 'aprobado', aprobadoPorUid: uid, aprobadoAt: FieldValue.serverTimestamp() }
@@ -2717,6 +2861,17 @@ exports.finalizarTrabajoPropietario = onCall({ region: REGION }, async (request)
     if (memberUid === uid) continue;
     await crearNotificacion(memberUid, 'trabajo_finalizado',
       'Registro finalizado', mensaje,
+      { casaId, elementoId, registroId });
+  }
+  // BUG-02 (QA conexión Hogar-Pro, diciembre 2026): el profesional nunca es
+  // miembro de la casa, así que el bucle de arriba nunca le avisaba -- solo
+  // se enteraba de que el cliente había confirmado cuando llegaba un pago.
+  if (registro.profesionalUid && registro.profesionalUid !== uid) {
+    await crearNotificacion(registro.profesionalUid, 'trabajo_finalizado_profesional',
+      'Trabajo confirmado por el cliente',
+      registro.cubierto
+        ? `Tu cliente ha confirmado "${registro.titulo}" como terminado.`
+        : `Tu cliente ha confirmado "${registro.titulo}". Queda pendiente el cobro.`,
       { casaId, elementoId, registroId });
   }
   return { ok: true };
