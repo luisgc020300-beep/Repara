@@ -72,9 +72,12 @@ class InvitacionHogarService {
     required bool aceptar,
     String? casaId,
     // Elemento ya existente al que debe pertenecer el nuevo registro
-    // (p.ej. "Pérgolas") -- si no se indica, el servidor crea uno nuevo con
-    // el título del trabajo (ver responderInvitacionHogar).
+    // (p.ej. "Pérgolas"). Si no se indica, el servidor crea uno nuevo con
+    // [elementoNombre] en [habitacionId] (o, si faltan, con el título del
+    // trabajo, como antes; ver responderInvitacionHogar).
     String? elementoId,
+    String? elementoNombre,
+    String? habitacionId,
   }) async {
     final callable = FirebaseFunctions.instanceFor(
       region: _region,
@@ -84,6 +87,8 @@ class InvitacionHogarService {
       'aceptar': aceptar,
       'casaId': ?casaId,
       'elementoId': ?elementoId,
+      'elementoNombre': ?elementoNombre,
+      'habitacionId': ?habitacionId,
     });
     final vinculo = result.data['vinculo'] as Map<String, dynamic>?;
     if (vinculo == null) return null;

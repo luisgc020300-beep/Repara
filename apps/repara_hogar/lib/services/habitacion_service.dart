@@ -24,8 +24,12 @@ class HabitacionService {
         .conRegistroDeErrores();
   }
 
-  static Future<void> crear(String casaId, String nombre, {String? icono, required int orden}) async {
-    await _col(casaId).add(Habitacion(id: '', nombre: nombre, orden: orden, icono: icono).toMap());
+  /// Devuelve el id de la habitación creada (lo necesita, p. ej., aceptar
+  /// una solicitud de un profesional creando el elemento en una habitación
+  /// nueva, ver home_tab.dart).
+  static Future<String> crear(String casaId, String nombre, {String? icono, required int orden}) async {
+    final ref = await _col(casaId).add(Habitacion(id: '', nombre: nombre, orden: orden, icono: icono).toMap());
+    return ref.id;
   }
 
   static Future<void> eliminar(String casaId, String habitacionId) async {

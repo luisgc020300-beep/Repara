@@ -26,6 +26,7 @@ import '../widgets/boton_ajustes.dart';
 import '../widgets/boton_notificaciones.dart';
 import 'package:repara_ui/ios_list.dart';
 import 'elemento_detail_screen.dart';
+import 'elemento_para_solicitud.dart';
 import 'garantias_proximas_screen.dart';
 import 'menu_anadir.dart';
 import 'registro_detail_screen.dart' show RegistroDetailScreen;
@@ -381,7 +382,9 @@ class _SolicitudProfesionalCardState extends State<_SolicitudProfesionalCard> {
   /// reparación de algo que ya tenía registrado) o uno nuevo. Sin esto,
   /// aceptar creaba SIEMPRE un Elemento nuevo con el título del trabajo,
   /// duplicando Elementos que ya existían (hallazgo de uso real, noviembre
-  /// 2026).
+  /// 2026). Si es nuevo, se pide su nombre y su habitación y el trabajo va
+  /// dentro como evento (prueba del CEO, 2026-12-05: antes el elemento nuevo
+  /// se llamaba como el trabajo, «reparación tele»).
   Future<void> _elegirElementoYAceptar() async {
     final elementos = await ElementoService.streamElementos(
       widget.casa.id,
@@ -435,20 +438,64 @@ class _SolicitudProfesionalCardState extends State<_SolicitudProfesionalCard> {
       ),
     );
     if (elegido == null || !mounted) return;
+    if (elegido != eligeCrearNuevo) {
+      await _responder(true, elementoId: elegido as String);
+      return;
+    }
+    final List<Habitacion> habitaciones;
+    try {
+      habitaciones = await HabitacionService.streamHabitaciones(
+        widget.casa.id,
+      ).first;
+    } catch (e, st) {
+      if (mounted) {
+        AppError.show(
+          context,
+          'No se pudieron cargar las habitaciones.',
+          error: e,
+          stackTrace: st,
+        );
+      }
+      return;
+    }
+    if (!mounted) return;
+    final nuevo = await pedirNuevoElementoParaSolicitud(
+      context,
+      tituloTrabajo: widget.solicitud.titulo,
+      habitaciones: habitaciones,
+    );
+    if (nuevo == null || !mounted) return;
     await _responder(
       true,
-      elementoId: elegido == eligeCrearNuevo ? null : elegido as String,
+      nuevoElemento: nuevo,
+      ordenHabitacionNueva: habitaciones.length,
     );
   }
 
-  Future<void> _responder(bool aceptar, {String? elementoId}) async {
+  Future<void> _responder(
+    bool aceptar, {
+    String? elementoId,
+    NuevoElementoSolicitud? nuevoElemento,
+    int ordenHabitacionNueva = 0,
+  }) async {
     setState(() => _respondiendo = true);
     try {
+      var habitacionId = nuevoElemento?.habitacionId;
+      final habitacionNueva = nuevoElemento?.habitacionNuevaNombre;
+      if (habitacionNueva != null) {
+        habitacionId = await HabitacionService.crear(
+          widget.casa.id,
+          habitacionNueva,
+          orden: ordenHabitacionNueva,
+        );
+      }
       final vinculo = await InvitacionHogarService.responder(
         widget.solicitud.id,
         aceptar: aceptar,
         casaId: aceptar ? widget.casa.id : null,
         elementoId: elementoId,
+        elementoNombre: nuevoElemento?.nombre,
+        habitacionId: habitacionId,
       );
       if (aceptar && vinculo != null && mounted) {
         await Navigator.push<void>(
