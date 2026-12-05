@@ -1,12 +1,14 @@
 // functions-tests/qa_conexion_hogar_pro.test.js
 //
 // QA 2026-12-05: flujo completo Pro -> Hogar (invitar -> aceptar ->
-// presupuesto -> aprobar -> cambio de alcance -> finalizar -> pago) y huecos
-// que los tests existentes no cubren. Los tests marcados BUG-xx FALLAN
-// hoy a propósito: demuestran un fallo real (ver
-// ideas/repara/2026-12-05-qa-conexion-hogar-pro.md). No se han podido
-// ejecutar en el entorno de QA (descarga del emulador bloqueada): se
-// ejecutan con `npm run test:emulator` en cuanto haya emulador.
+// presupuesto -> aprobar -> cambio de alcance -> finalizar -> pago) y los
+// fallos encontrados en esa QA (ver
+// ideas/repara/2026-12-05-qa-conexion-hogar-pro.md en el estudio). Cada
+// test BUG-xx comprueba el comportamiento YA ARREGLADO (rama
+// fix/conexion-hogar-pro): si vuelve a fallar, es una regresión real.
+// GAP documenta el comportamiento actual de joinCasa con un código de
+// profesional (BUG-05, se arregla en otra rama): al fusionarla, ajustar
+// su aserción.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { admin, db, crearUsuario, llamar, idUnico, leerRegistro, leerNotificaciones, esperarA } = require('./helpers');
