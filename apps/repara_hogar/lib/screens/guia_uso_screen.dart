@@ -37,7 +37,7 @@ class GuiaUsoScreen extends StatelessWidget {
             titulo: 'Qué es REPARA',
             parrafos: [
               'REPARA Hogar guarda, en un solo sitio, todo lo que tiene tu '
-                  'casa -- calderas, electrodomésticos, muebles, instalaciones -- '
+                  'casa (calderas, electrodomésticos, muebles, instalaciones) '
                   'y el historial completo de cada uno: averías, reparaciones, '
                   'mantenimientos, compras, garantías y documentos.',
               'Tiene una app hermana, REPARA Pro, pensada para fontaneros, '
@@ -99,7 +99,7 @@ class GuiaUsoScreen extends StatelessWidget {
             ],
             nota:
                 '¿Qué fecha pongo en un evento? La fecha en la que ocurrió o '
-                'se hizo el trabajo -- no el día en que lo registras en la '
+                'se hizo el trabajo, no el día en que lo registras en la '
                 'app ni la fecha de garantía (eso es un dato aparte, dentro '
                 'de la ficha del elemento).',
           ),
@@ -110,7 +110,7 @@ class GuiaUsoScreen extends StatelessWidget {
             parrafos: const [
               'Si activas el modo "con profesional de Repara Pro" al crear '
                   'un evento, la invitación se hace DESPUÉS de guardarlo, '
-                  'desde su propia ficha -- no hace falta elegir profesional '
+                  'desde su propia ficha: no hace falta elegir profesional '
                   'en el mismo formulario de creación.',
               'Si ninguno de tus contactos habituales está disponible, '
                   '"Cercanos" busca profesionales con cuenta en Repara Pro que '
@@ -189,7 +189,7 @@ class GuiaUsoScreen extends StatelessWidget {
             nota:
                 '¿Y "¿Tienes un código de invitación?"? Es distinto: es para '
                 'cuando un CLIENTE te ha invitado a ti, como profesional, a '
-                'un trabajo suyo -- te ha pasado un código porque todavía no '
+                'un trabajo suyo y te ha pasado un código porque todavía no '
                 'tenías cuenta en Repara Pro. Lo introduces ahí y luego lo '
                 'aceptas desde Inicio en REPARA Pro. No sirve para unirte a '
                 'la vivienda de otra persona.',
@@ -201,7 +201,7 @@ class GuiaUsoScreen extends StatelessWidget {
             parrafos: [],
             children: [
               _Punto(texto: 'Puedes proteger el acceso a tus documentos sensibles (facturas, garantías) con Face ID o huella, desde Ajustes.'),
-              _Punto(texto: 'Cercanos nunca muestra tu ubicación exacta ni la de ningún profesional -- solo una distancia aproximada.'),
+              _Punto(texto: 'Cercanos nunca muestra tu ubicación exacta ni la de ningún profesional, solo una distancia aproximada.'),
               _Punto(texto: 'Las invitaciones y valoraciones son privadas entre las dos partes implicadas: nadie más puede verlas.'),
               _Punto(texto: 'Puedes eliminar tu cuenta en cualquier momento desde Ajustes → Tu cuenta; se te explica qué se borra antes de confirmar.'),
             ],
@@ -262,7 +262,7 @@ class GuiaUsoScreen extends StatelessWidget {
                 'en Inicio?',
             respuesta:
                 'Que está a punto de vencer (garantía) o atrasada (revisión '
-                'de mantenimiento) -- un aviso para que no se te pase, nunca '
+                'de mantenimiento). Es un aviso para que no se te pase, nunca '
                 'un bloqueo.',
           ),
         ],

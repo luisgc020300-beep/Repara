@@ -43,14 +43,14 @@ class GuiaUsoProScreen extends StatelessWidget {
                   'fontaneros, electricistas y demás profesionales. Cuando un '
                   'cliente con REPARA Hogar te invita a un trabajo, puedes '
                   'mandarle un presupuesto formal, llevar el seguimiento de '
-                  'los pagos y confirmar cuándo termina -- todo queda '
+                  'los pagos y confirmar cuándo termina. Todo queda '
                   'reflejado también en su cuenta.',
               'No depende de que tus clientes usen la app: con los clientes '
                   'privados llevas igual de organizado tu propio trabajo '
                   'aunque nadie más tenga REPARA.',
               'La primera vez que entras con una cuenta nueva (que nunca ha '
                   'pasado por REPARA Hogar) hay que activar el perfil '
-                  'profesional antes de llegar a la app -- un paso único, no '
+                  'profesional antes de llegar a la app. Es un paso único, no '
                   'hace falta repetirlo.',
             ],
           ),
@@ -88,7 +88,7 @@ class GuiaUsoProScreen extends StatelessWidget {
               _Subseccion(
                 titulo: 'Agenda',
                 texto:
-                    'Tu planificación personal -- visitas, citas, cualquier '
+                    'Tu planificación personal: visitas, citas, cualquier '
                     'fecha importante. Puedes vincular una cita a un '
                     'trabajo y, si la compartes con el cliente, la verá '
                     'también en su REPARA Hogar.',
@@ -99,7 +99,7 @@ class GuiaUsoProScreen extends StatelessWidget {
                     'Cuánto has acordado cobrar, cuánto has cobrado de '
                     'verdad y cuánto te queda pendiente, con desglose por '
                     'período y por estado de presupuesto. No sustituye a un '
-                    'programa de facturación -- es solo tu visión de '
+                    'programa de facturación: es solo tu visión de '
                     'conjunto.',
               ),
             ],
@@ -110,7 +110,7 @@ class GuiaUsoProScreen extends StatelessWidget {
             titulo: 'Clientes compartidos y clientes privados',
             parrafos: [
               'Un cliente "compartido" nace cuando aceptas una invitación '
-                  'real de REPARA Hogar -- es la vivienda de esa persona, y '
+                  'real de REPARA Hogar: es la vivienda de esa persona, y '
                   'aparece con su nombre. Por privacidad, nunca ves su '
                   'teléfono ni su email desde la ficha: ese contacto sigue '
                   'siendo el que ya tenías por fuera (WhatsApp, llamada...).',
@@ -121,11 +121,11 @@ class GuiaUsoProScreen extends StatelessWidget {
                   'insignia "PRIVADO".',
             ],
             nota:
-                '¿Se puede pasar un cliente privado a compartido? Sí -- '
-                'desde un trabajo privado, "Vincular con REPARA Hogar" '
-                'genera un código o una invitación directa (por email o '
-                'teléfono) para que tu cliente se dé de alta y lo vea todo '
-                'también desde su cuenta.',
+                '¿Se puede pasar un cliente privado a compartido? Sí. '
+                'Desde un trabajo privado, "Vincular con REPARA Hogar" '
+                'genera un código para mandárselo por WhatsApp, y tu '
+                'cliente lo verá todo también desde su cuenta. Si ya usa '
+                'Repara, puedes enviárselo directamente a su correo.',
           ),
 
           const _Seccion(
@@ -138,7 +138,7 @@ class GuiaUsoProScreen extends StatelessWidget {
                   'que no estaba previsto, le propones un cambio de alcance '
                   'que también tiene que aprobar.',
               'Lo acordado para cobrar es el presupuesto aceptado más los '
-                  'cambios de alcance aprobados -- nunca se mezcla con lo ya '
+                  'cambios de alcance aprobados. Nunca se mezcla con lo ya '
                   'cobrado. La pestaña Económico y el Tablero de Trabajos '
                   'muestran ese reparto con cuidado: "pendiente de cobro" no '
                   'es lo mismo que "pendiente de confirmación" por parte del '
@@ -152,7 +152,7 @@ class GuiaUsoProScreen extends StatelessWidget {
             parrafos: [
               'Al crear una cita puedes marcarla "Compartir con el cliente": '
                   'la verá en su REPARA Hogar y, poco antes de la hora '
-                  'programada, los dos recibís un aviso -- siempre queda '
+                  'programada, los dos recibís un aviso. Siempre queda '
                   'guardado en tu lista de notificaciones, y además te '
                   'llega como notificación push si tienes el dispositivo '
                   'configurado para ello.',
@@ -170,11 +170,11 @@ class GuiaUsoProScreen extends StatelessWidget {
               ),
               _Punto(
                 texto:
-                    'Nunca ves el teléfono ni el email de un cliente derivado de REPARA Hogar -- solo su nombre y el historial del trabajo.',
+                    'Nunca ves el teléfono ni el email de un cliente derivado de REPARA Hogar, solo su nombre y el historial del trabajo.',
               ),
               _Punto(
                 texto:
-                    '"Cercanos" nunca muestra tu ubicación exacta a los propietarios -- solo una distancia aproximada, y solo si lo activas tú.',
+                    '"Cercanos" nunca muestra tu ubicación exacta a los propietarios, solo una distancia aproximada, y solo si lo activas tú.',
               ),
               _Punto(
                 texto:
@@ -196,7 +196,7 @@ class GuiaUsoProScreen extends StatelessWidget {
                 'El privado lo creas tú a mano para alguien sin REPARA '
                 'Hogar, y guardas sus datos de contacto. El compartido nace '
                 'de una invitación real ya aceptada, y por privacidad no '
-                'muestra teléfono ni email -- solo el nombre y el historial '
+                'muestra teléfono ni email, solo el nombre y el historial '
                 'del trabajo.',
           ),
           const _Faq(
@@ -222,14 +222,14 @@ class GuiaUsoProScreen extends StatelessWidget {
                 '¿Qué pasa si acabo de instalar solo REPARA Pro, sin haber usado REPARA Hogar antes?',
             respuesta:
                 'Al entrar por primera vez se te pide activar tu perfil '
-                'profesional -- un paso único. En cuanto lo activas, pasas '
+                'profesional. Es un paso único. En cuanto lo activas, pasas '
                 'directamente a la app.',
           ),
           const _Faq(
             pregunta: '¿Un cambio de alcance aprobado cuenta como un ingreso?',
             respuesta:
                 'No. Se suma a lo acordado para cobrar, pero solo pasa a '
-                '"cobrado" cuando se registra el pago correspondiente -- '
+                '"cobrado" cuando se registra el pago correspondiente, así que '
                 'nunca se cuenta dos veces.',
           ),
           const _Faq(

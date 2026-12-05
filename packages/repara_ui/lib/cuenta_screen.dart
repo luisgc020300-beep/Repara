@@ -94,7 +94,7 @@ class _CuentaScreenState extends State<CuentaScreen> {
       title: '¿Cerrar sesión en todos los dispositivos?',
       message:
           'Este dispositivo se cierra al momento. Los demás seguirán abiertos hasta una hora más mientras se '
-          'renueva su sesión automáticamente -- no es instantáneo en ellos.',
+          'renueva su sesión automáticamente, no es instantáneo en ellos.',
       confirmLabel: 'Cerrar en todos',
     );
     if (!confirmar || !mounted) return;

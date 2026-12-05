@@ -375,7 +375,7 @@ class _NuevoRegistroScreenState extends State<_NuevoRegistroScreen> {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    'Cuándo ocurrió o se hizo el trabajo -- no es la fecha de garantía.',
+                    'Cuándo ocurrió o se hizo el trabajo. No es la fecha de garantía.',
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: context.colors.inkMuted,
                     ),

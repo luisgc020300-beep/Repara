@@ -44,7 +44,7 @@ class RegistroProDetailScreen extends StatelessWidget {
       context,
       title: 'Marcar como finalizado',
       message:
-          'Se le pedirá al propietario que confirme que el evento está terminado -- todavía no se cierra hasta que lo haga.',
+          'Se le pedirá al propietario que confirme que el evento está terminado. Todavía no se cierra hasta que lo haga.',
       confirmLabel: 'Marcar como finalizado',
     );
     if (!confirmar) return;
@@ -211,7 +211,7 @@ class RegistroProDetailScreen extends StatelessWidget {
                 const AvisoRegistro(
                   key: ValueKey('pro-aviso-pendiente-pago'),
                   mensaje:
-                      'Trabajo confirmado -- falta que se registre el pago para cerrarlo del todo.',
+                      'Trabajo confirmado. Falta que se registre el pago para cerrarlo del todo.',
                 ),
                 const SizedBox(height: 16),
               ],
@@ -244,7 +244,7 @@ class RegistroProDetailScreen extends StatelessWidget {
                       EstadoRegistro.pendienteConfirmacion =>
                         'Esperando confirmación del propietario',
                       EstadoRegistro.pendientePago =>
-                        'Trabajo confirmado -- falta que se registre el pago',
+                        'Trabajo confirmado. Falta que se registre el pago',
                       _ => 'Ya está finalizado',
                     },
                   ),
@@ -425,7 +425,7 @@ class RegistroProDetailScreen extends StatelessWidget {
               ),
               const SizedBox(height: 16),
               Text(
-                'Solo ves este evento -- no tienes acceso al resto de la casa ni a su historial completo.',
+                'Solo ves este evento. No tienes acceso al resto de la casa ni a su historial completo.',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ],

@@ -362,7 +362,7 @@ class _NecesitaAtencion extends StatelessWidget {
         icono = Icons.hourglass_top_outlined;
         color = context.colors.brand;
       } else if (t.columna == ColumnaTableroPro.aprobadoPorEmpezar) {
-        motivo = 'Aprobado -- todavía sin empezar';
+        motivo = 'Aprobado, todavía sin empezar';
         icono = Icons.play_circle_outline;
         color = context.colors.brand;
       } else if (t.columna == ColumnaTableroPro.pendienteConfirmacion) {
@@ -371,7 +371,7 @@ class _NecesitaAtencion extends StatelessWidget {
         color = context.colors.warningText;
       } else if (t.columna == ColumnaTableroPro.pendienteCobro) {
         final saldo = t.saldoPendiente ?? 0;
-        motivo = 'Pendiente de cobro -- ${saldo.toStringAsFixed(2)} €';
+        motivo = 'Pendiente de cobro: ${saldo.toStringAsFixed(2)} €';
         icono = Icons.payments_outlined;
         color = context.colors.warningText;
       } else {

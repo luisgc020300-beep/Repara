@@ -115,7 +115,7 @@ class _AgendaProTabState extends State<AgendaProTab> {
       icon: Icons.event_outlined,
       titulo: '¿Para qué sirve la Agenda?',
       mensaje:
-          'Tu planificación personal -- visitas, citas, cualquier fecha '
+          'Tu planificación personal: visitas, citas, cualquier fecha '
           'importante. Puedes vincularla a un trabajo y, si marcas '
           '"Compartir con el cliente", la verá también en su REPARA '
           'Hogar y le llegará un aviso poco antes de la hora.',

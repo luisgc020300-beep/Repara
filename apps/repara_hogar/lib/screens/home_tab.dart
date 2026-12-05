@@ -539,8 +539,8 @@ class _SolicitudProfesionalCardState extends State<_SolicitudProfesionalCard> {
             const SizedBox(height: ReparaSpace.s1),
             Text(
               widget.solicitud.profesionalNombre != null
-                  ? 'de ${widget.solicitud.profesionalNombre} -- se guardará en "${widget.casa.nombre}"'
-                  : 'se guardará en "${widget.casa.nombre}"',
+                  ? 'De ${widget.solicitud.profesionalNombre}. Se guardará en "${widget.casa.nombre}".'
+                  : 'Se guardará en "${widget.casa.nombre}".',
               style: Theme.of(context).textTheme.bodySmall,
             ),
             const SizedBox(height: ReparaSpace.s3),
