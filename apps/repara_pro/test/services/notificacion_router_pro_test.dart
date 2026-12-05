@@ -108,4 +108,44 @@ void main() {
       expect(find.byType(ElevatedButton), findsNothing);
     },
   );
+
+  // BUG-06 (QA conexión Hogar-Pro, diciembre 2026): la invitación directa
+  // del propietario no trae casaId/elementoId/registroId (el profesional
+  // aún no tiene acceso al registro) -- debe llevar a Inicio, donde están
+  // las invitaciones pendientes, en vez de no hacer nada.
+  testWidgets(
+    'invitacion_recibida lleva al profesional a Inicio del shell',
+    (tester) async {
+      final db = FakeFirebaseFirestore();
+      await db.collection('users').doc(_uid).set({'registrosProRefs': []});
+      _aplicarOverrides(db);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildReparaLightTheme(),
+          home: Builder(
+            builder: (context) => ElevatedButton(
+              onPressed: () => abrirDestinoNotificacionPro(
+                context,
+                tipo: 'invitacion_recibida',
+              ),
+              child: const Text('abrir'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('abrir'));
+      await tester.pumpAndSettle();
+
+      final shell = tester.widget<ReparaProShellScreen>(
+        find.byType(ReparaProShellScreen),
+      );
+      expect(shell.initialIndex, 0);
+      final bottomNav = tester.widget<BottomNavigationBar>(
+        find.byType(BottomNavigationBar),
+      );
+      expect(bottomNav.currentIndex, 0);
+      expect(find.byType(ElevatedButton), findsNothing);
+    },
+  );
 }

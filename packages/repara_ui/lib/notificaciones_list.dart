@@ -27,7 +27,8 @@ IconData iconoNotificacion(String tipo) => switch (tipo) {
   'cambio_alcance_aprobado' ||
   'cambio_alcance_rechazado' ||
   'cambio_alcance_cancelado' => Icons.rule_outlined,
-  'trabajo_finalizado' => Icons.check_circle_outline,
+  'trabajo_finalizado' ||
+  'trabajo_finalizado_profesional' => Icons.check_circle_outline,
   'trabajo_pendiente_confirmacion' => Icons.hourglass_top_outlined,
   'trabajo_finalizacion_rechazada' => Icons.undo_outlined,
   'elemento_archivado' => Icons.archive_outlined,
@@ -40,7 +41,9 @@ IconData iconoNotificacion(String tipo) => switch (tipo) {
   'cita_cancelada' => Icons.event_busy_outlined,
   'documento_anadido_cliente' ||
   'documento_anadido_profesional' => Icons.description_outlined,
-  'invitacion_aceptada' || 'invitacion_rechazada' => Icons.person_add_alt_outlined,
+  'invitacion_aceptada' ||
+  'invitacion_rechazada' ||
+  'invitacion_recibida' => Icons.person_add_alt_outlined,
   'invitacion_hogar_recibida' ||
   'invitacion_hogar_aceptada' ||
   'invitacion_hogar_rechazada' => Icons.link_outlined,
@@ -64,12 +67,14 @@ const _tiposDeAtencion = {
   'recordatorio_cita_profesional',
   'elemento_archivado',
   'invitacion_hogar_recibida',
+  'invitacion_recibida',
 };
 
 const _tiposPositivos = {
   'presupuesto_aceptado',
   'cambio_alcance_aprobado',
   'trabajo_finalizado',
+  'trabajo_finalizado_profesional',
   'pago_registrado',
   'invitacion_aceptada',
   'invitacion_hogar_aceptada',

@@ -48,6 +48,11 @@ const _tiposParaProfesional = {
   // sin esto, la notificación al profesional no aparecería en su propia
   // lista en modo Pro.
   'trabajo_saldo_actualizado_profesional',
+  // QA conexión Hogar-Pro (diciembre 2026): el propietario confirma el
+  // trabajo (BUG-02) y la invitación directa del propietario al profesional
+  // (BUG-06) -- los dos van dirigidos al profesional.
+  'trabajo_finalizado_profesional',
+  'invitacion_recibida',
 };
 
 bool tipoEsParaProfesional(String tipo) => _tiposParaProfesional.contains(tipo);

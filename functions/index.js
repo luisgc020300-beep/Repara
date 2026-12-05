@@ -572,6 +572,15 @@ exports.invitarProfesional = onCall({ region: REGION }, async (request) => {
       estado: 'pendiente',
       createdAt: FieldValue.serverTimestamp(),
     });
+    // BUG-06 (QA conexión Hogar-Pro, diciembre 2026): antes no se avisaba al
+    // profesional (solo lo veía en Inicio al abrir la app), a diferencia de
+    // invitarClienteAHogar. Sin casaId/elementoId/registroId a propósito:
+    // hasta que acepte no tiene acceso al registro -- la app Pro lleva este
+    // tipo a Inicio, donde están las invitaciones pendientes.
+    await crearNotificacion(profesionalUid, 'invitacion_recibida',
+      'Te han invitado a un trabajo',
+      `${casaSnap.data().nombre || 'Un cliente'} te invita a "${registro.titulo || 'un trabajo'}" en REPARA.`,
+      { invitacionId: invitacionRef.id });
     return { ok: true, tipo: 'directa', invitacionId: invitacionRef.id };
   }
 
@@ -1516,6 +1525,11 @@ const CATEGORIA_POR_TIPO = {
   trabajo_finalizado: 'cambios',
   trabajo_pendiente_confirmacion: 'cambios',
   trabajo_finalizacion_rechazada: 'cambios',
+  // BUG-02 (QA conexión Hogar-Pro, diciembre 2026): aviso PARA el
+  // profesional cuando el propietario confirma el trabajo -- tipo propio
+  // (como trabajo_saldo_actualizado_profesional) para que salga en su
+  // lista de REPARA Pro (ver _tiposParaProfesional en repara_core).
+  trabajo_finalizado_profesional: 'cambios',
   elemento_archivado: 'cambios',
   elemento_restaurado: 'cambios',
   pago_registrado: 'pagos',
@@ -1538,6 +1552,9 @@ const CATEGORIA_POR_TIPO = {
   invitacion_aceptada: 'seguridad',
   invitacion_rechazada: 'seguridad',
   invitacion_hogar_recibida: 'seguridad',
+  // BUG-06 (diciembre 2026): invitación directa del propietario al
+  // profesional (invitarProfesional) -- espejo de invitacion_hogar_recibida.
+  invitacion_recibida: 'seguridad',
   invitacion_hogar_aceptada: 'seguridad',
   invitacion_hogar_rechazada: 'seguridad',
   // Avisos inteligentes (sistema de notificaciones activas, noviembre
@@ -1554,7 +1571,7 @@ const CATEGORIA_POR_TIPO = {
 // estos "no se confundan con recordatorios opcionales": siempre se crean y
 // siempre se empujan, sin mirar ninguna preferencia.
 const TIPOS_OBLIGATORIOS = new Set([
-  'invitacion_aceptada', 'invitacion_rechazada',
+  'invitacion_aceptada', 'invitacion_rechazada', 'invitacion_recibida',
   'invitacion_hogar_recibida', 'invitacion_hogar_aceptada', 'invitacion_hogar_rechazada',
 ]);
 
@@ -2801,6 +2818,17 @@ exports.finalizarTrabajoPropietario = onCall({ region: REGION }, async (request)
     if (memberUid === uid) continue;
     await crearNotificacion(memberUid, 'trabajo_finalizado',
       'Registro finalizado', mensaje,
+      { casaId, elementoId, registroId });
+  }
+  // BUG-02 (QA conexión Hogar-Pro, diciembre 2026): el profesional nunca es
+  // miembro de la casa, así que el bucle de arriba nunca le avisaba -- solo
+  // se enteraba de que el cliente había confirmado cuando llegaba un pago.
+  if (registro.profesionalUid && registro.profesionalUid !== uid) {
+    await crearNotificacion(registro.profesionalUid, 'trabajo_finalizado_profesional',
+      'Trabajo confirmado por el cliente',
+      registro.cubierto
+        ? `Tu cliente ha confirmado "${registro.titulo}" como terminado.`
+        : `Tu cliente ha confirmado "${registro.titulo}". Queda pendiente el cobro.`,
       { casaId, elementoId, registroId });
   }
   return { ok: true };

@@ -37,6 +37,19 @@ Future<void> abrirDestinoNotificacionPro(
     );
     return;
   }
+  // Invitación directa del propietario (BUG-06, diciembre 2026): todavía no
+  // hay acceso al registro (el profesional aún no ha aceptado), así que la
+  // notificación no trae casaId/elementoId/registroId -- se lleva a Inicio,
+  // donde están las invitaciones pendientes para aceptar o rechazar.
+  if (tipo == 'invitacion_recibida') {
+    await Navigator.of(context).pushAndRemoveUntil<void>(
+      MaterialPageRoute(
+        builder: (_) => const ReparaProShellScreen(),
+      ),
+      (route) => false,
+    );
+    return;
+  }
   if (casaId == null || elementoId == null || registroId == null) return;
 
   // "Te han registrado un pago" lleva directo al detalle de ESE pago, no

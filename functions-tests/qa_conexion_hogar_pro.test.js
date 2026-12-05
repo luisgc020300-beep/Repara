@@ -91,12 +91,35 @@ test('BUG-02 (media): el profesional recibe aviso cuando el propietario confirma
   try {
     notis = await esperarA(async () => {
       const l = await leerNotificaciones(e.pro.uid);
-      return l.some((n) => n.tipo === 'trabajo_finalizado') ? l : null;
+      return l.some((n) => n.tipo === 'trabajo_finalizado_profesional') ? l : null;
     }, { timeoutMs: 4000 });
   } catch (_) {
     notis = await leerNotificaciones(e.pro.uid);
   }
-  assert.ok(notis.some((n) => n.tipo === 'trabajo_finalizado'), 'el profesional no recibió ningún aviso de finalización');
+  assert.ok(notis.some((n) => n.tipo === 'trabajo_finalizado_profesional'), 'el profesional no recibió ningún aviso de finalización');
+});
+
+test('BUG-06 (media-baja): la invitación directa desde Hogar avisa al profesional', async () => {
+  const pro = await crearUsuario();
+  const propietario = await crearUsuario();
+  await db.collection('users').doc(pro.uid).set({ esProfesional: true }, { merge: true });
+  const casaId = idUnico('casa');
+  await db.collection('casas').doc(casaId).set({ nombre: 'Piso de Luis', ownerUid: propietario.uid, members: [propietario.uid] });
+  const elementoId = idUnico('elemento');
+  const registroId = idUnico('registro');
+  const elementoRef = db.collection('casas').doc(casaId).collection('elementos').doc(elementoId);
+  await elementoRef.set({ nombre: 'Caldera' });
+  await elementoRef.collection('registros').doc(registroId).set({ titulo: 'Revisión caldera', estado: 'nuevo', esConProfesional: true });
+
+  const r = await llamar('invitarProfesional', propietario.idToken, { casaId, elementoId, registroId, emailProfesional: pro.email });
+  assert.equal(r.error, undefined, JSON.stringify(r.error));
+  assert.equal(r.result.tipo, 'directa');
+  const notis = await leerNotificaciones(pro.uid);
+  const n = notis.find((x) => x.tipo === 'invitacion_recibida');
+  assert.ok(n, 'el profesional no recibió aviso de la invitación directa');
+  assert.equal(n.invitacionId, r.result.invitacionId);
+  // Sin ids del registro: el profesional aún no tiene acceso a él.
+  assert.equal(n.registroId, undefined);
 });
 
 test('BUG-03 (media): aceptar dos invitaciones del mismo trabajo privado no debe crear dos registros ni pisar el vínculo', async () => {
