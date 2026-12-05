@@ -882,6 +882,47 @@ exports.invitarClienteAHogar = onCall({ region: REGION }, async (request) => {
     }
   }
 
+  // BUG-03 (QA conexión Hogar-Pro, diciembre 2026): el código se pierde al
+  // cerrar la hoja y el profesional vuelve a generar otro -- antes cada
+  // llamada creaba una invitación nueva sobre el mismo trabajo, y si el
+  // cliente aceptaba dos se creaban dos registros. Ahora, como mucho, hay
+  // UNA invitación viva por trabajo privado: si la pendiente sirve (mismo
+  // propietario, o código abierto sin caducar) se reutiliza tal cual; si
+  // no, las pendientes se cancelan antes de crear la nueva. La barrera
+  // definitiva sigue siendo responderInvitacionHogar, que dentro de su
+  // transacción rechaza aceptar sobre un trabajo ya vinculado.
+  const [directasSnap, abiertasSnap] = await Promise.all([
+    db.collection('invitacionesHogar')
+      .where('profesionalUid', '==', profesionalUid)
+      .where('trabajoProfesionalId', '==', trabajoProfesionalId)
+      .where('estado', '==', 'pendiente')
+      .get(),
+    db.collection('invitacionesHogarAbiertas')
+      .where('profesionalUid', '==', profesionalUid)
+      .where('trabajoProfesionalId', '==', trabajoProfesionalId)
+      .where('estado', '==', 'pendiente_registro')
+      .get(),
+  ]);
+  const reutilizable = propietarioUid
+    ? directasSnap.docs.find((d) => d.data().propietarioUid === propietarioUid)
+    : abiertasSnap.docs.find((d) => {
+      const expira = d.data().expiraEn;
+      return !expira || expira.toMillis() > Date.now();
+    });
+  const aCancelar = [...directasSnap.docs, ...abiertasSnap.docs].filter((d) => d !== reutilizable);
+  if (aCancelar.length > 0) {
+    const batch = db.batch();
+    for (const d of aCancelar) {
+      batch.update(d.ref, { estado: 'cancelada', motivoCancelacion: 'nueva_invitacion' });
+    }
+    await batch.commit();
+  }
+  if (reutilizable) {
+    return propietarioUid
+      ? { ok: true, tipo: 'directa', invitacionId: reutilizable.id, reutilizada: true }
+      : { ok: true, tipo: 'abierta', codigo: reutilizable.id, reutilizada: true };
+  }
+
   if (propietarioUid) {
     const invitacionRef = db.collection('invitacionesHogar').doc();
     await invitacionRef.set({
@@ -929,6 +970,10 @@ exports.canjearCodigoInvitacionHogar = onCall({ region: REGION }, async (request
     const snap = await tx.get(abiertaRef);
     if (!snap.exists) throw new HttpsError('not-found', 'No existe ninguna invitación con ese código.');
     const inv = snap.data();
+    if (inv.estado === 'cancelada') {
+      // BUG-03: el profesional generó otra invitación para este trabajo.
+      throw new HttpsError('failed-precondition', 'Este código ya no es válido. Pide al profesional el código más reciente.');
+    }
     if (inv.estado !== 'pendiente_registro') {
       throw new HttpsError('failed-precondition', 'Este código ya se ha usado.');
     }
@@ -1004,6 +1049,30 @@ exports.responderInvitacionHogar = onCall({ region: REGION }, async (request) =>
       throw new HttpsError('permission-denied', 'No perteneces a esa casa.');
     }
 
+    // BUG-03 / BUG-08 (QA conexión Hogar-Pro, diciembre 2026): el trabajo
+    // privado se lee DENTRO de la transacción (antes de cualquier
+    // escritura, como exige Firestore). Así:
+    // - si ya tiene `vinculo` (otra invitación del mismo trabajo ya se
+    //   aceptó), se falla en vez de crear un segundo registro y pisar el
+    //   vínculo; dos aceptaciones concurrentes leen el mismo documento, así
+    //   que la segunda se reintenta, ve el vínculo y falla aquí.
+    // - si el profesional lo borró mientras la invitación estaba pendiente,
+    //   antes el tx.update lanzaba not-found con un error opaco; ahora la
+    //   invitación se marca 'cancelada' y se devuelve un error claro fuera.
+    let trabajoPrivadoRef = null;
+    if (inv.trabajoProfesionalId) {
+      trabajoPrivadoRef = db.collection('profesionales').doc(inv.profesionalUid)
+        .collection('trabajosPro').doc(inv.trabajoProfesionalId);
+      const trabajoSnap = await tx.get(trabajoPrivadoRef);
+      if (!trabajoSnap.exists) {
+        tx.update(invitacionRef, { estado: 'cancelada', motivoCancelacion: 'trabajo_eliminado' });
+        return { inv, trabajoEliminado: true };
+      }
+      if (trabajoSnap.data().vinculo) {
+        throw new HttpsError('failed-precondition', 'Este trabajo ya está vinculado a una vivienda. Pide al profesional que revise sus invitaciones.');
+      }
+    }
+
     // [elementoId] (auditoría de uso real, noviembre 2026): el propietario
     // puede elegir un Elemento ya existente (p.ej. "Pérgolas") en vez de
     // que esto cree siempre uno nuevo llamado igual que el trabajo -- antes
@@ -1061,11 +1130,8 @@ exports.responderInvitacionHogar = onCall({ region: REGION }, async (request) =>
       casaNombre: casaSnap.data().nombre || 'Una casa',
       fotoUrl: null,
     };
-    if (inv.trabajoProfesionalId) {
-      tx.update(
-        db.collection('profesionales').doc(inv.profesionalUid).collection('trabajosPro').doc(inv.trabajoProfesionalId),
-        { vinculo },
-      );
+    if (trabajoPrivadoRef) {
+      tx.update(trabajoPrivadoRef, { vinculo });
     }
     tx.set(db.collection('users').doc(inv.profesionalUid), {
       registrosProRefs: FieldValue.arrayUnion(vinculo),
@@ -1077,6 +1143,10 @@ exports.responderInvitacionHogar = onCall({ region: REGION }, async (request) =>
 
     return { inv, vinculo };
   });
+
+  if (resultado.trabajoEliminado) {
+    throw new HttpsError('failed-precondition', 'El profesional ya ha eliminado este trabajo, así que la invitación ha quedado cancelada.');
+  }
 
   await crearNotificacion(resultado.inv.profesionalUid,
     aceptar ? 'invitacion_hogar_aceptada' : 'invitacion_hogar_rechazada',

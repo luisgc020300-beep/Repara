@@ -112,11 +112,84 @@ test('BUG-03 (media): aceptar dos invitaciones del mismo trabajo privado no debe
   const a = await llamar('invitarClienteAHogar', pro.idToken, { trabajoProfesionalId: trabajoId, emailCliente: propietario.email });
   const b = await llamar('invitarClienteAHogar', pro.idToken, { trabajoProfesionalId: trabajoId, emailCliente: propietario.email });
   assert.equal(a.error, undefined);
-  assert.equal(b.error, undefined, 'la segunda invitación sobre el mismo trabajo debería rechazarse (ya hay una pendiente)');
+  assert.equal(b.error, undefined);
+  // Arreglo: la segunda reutiliza la pendiente en vez de crear otra.
+  assert.equal(b.result.invitacionId, a.result.invitacionId);
+  assert.equal(b.result.reutilizada, true);
   const r1 = await llamar('responderInvitacionHogar', propietario.idToken, { invitacionId: a.result.invitacionId, aceptar: true, casaId });
   assert.equal(r1.error, undefined);
   const r2 = await llamar('responderInvitacionHogar', propietario.idToken, { invitacionId: b.result.invitacionId, aceptar: true, casaId });
   assert.notEqual(r2.error, undefined, 'la segunda aceptación debería fallar: el trabajo ya está vinculado');
+});
+
+test('BUG-03b: con dos invitaciones vivas sobre el mismo trabajo (datos antiguos), la segunda aceptación falla y no pisa el vínculo', async () => {
+  const pro = await crearUsuario();
+  const propietario = await crearUsuario();
+  const casaId = idUnico('casa');
+  await db.collection('casas').doc(casaId).set({ nombre: 'Casa', ownerUid: propietario.uid, members: [propietario.uid] });
+  const trabajoId = idUnico('trabajo-privado');
+  await db.collection('profesionales').doc(pro.uid).collection('trabajosPro').doc(trabajoId).set({
+    clienteId: 'c', clienteNombre: 'Luis', titulo: 'Piscina', tipo: 'reparacion', estado: 'abierto',
+  });
+  const a = await llamar('invitarClienteAHogar', pro.idToken, { trabajoProfesionalId: trabajoId, emailCliente: propietario.email });
+  // Duplicado sembrado a mano, como los que pudo dejar la versión anterior.
+  const dup = await db.collection('invitacionesHogar').add({
+    ...(await db.collection('invitacionesHogar').doc(a.result.invitacionId).get()).data(),
+  });
+  const r1 = await llamar('responderInvitacionHogar', propietario.idToken, { invitacionId: a.result.invitacionId, aceptar: true, casaId });
+  assert.equal(r1.error, undefined);
+  const r2 = await llamar('responderInvitacionHogar', propietario.idToken, { invitacionId: dup.id, aceptar: true, casaId });
+  assert.equal(r2.error?.status, 'FAILED_PRECONDITION');
+  const trabajo = (await db.collection('profesionales').doc(pro.uid).collection('trabajosPro').doc(trabajoId).get()).data();
+  assert.equal(trabajo.vinculo.registroId, r1.result.vinculo.registroId, 'el vínculo original no debe pisarse');
+  assert.equal((await db.collection('invitacionesHogar').doc(dup.id).get()).data().estado, 'pendiente');
+});
+
+test('BUG-03c: invitar a otro email sobre el mismo trabajo cancela la invitación pendiente anterior', async () => {
+  const pro = await crearUsuario();
+  const propietario1 = await crearUsuario();
+  const propietario2 = await crearUsuario();
+  const trabajoId = idUnico('trabajo-privado');
+  await db.collection('profesionales').doc(pro.uid).collection('trabajosPro').doc(trabajoId).set({
+    clienteId: 'c', clienteNombre: 'Luis', titulo: 'Toldo', tipo: 'reparacion', estado: 'abierto',
+  });
+  const a = await llamar('invitarClienteAHogar', pro.idToken, { trabajoProfesionalId: trabajoId, emailCliente: propietario1.email });
+  const b = await llamar('invitarClienteAHogar', pro.idToken, { trabajoProfesionalId: trabajoId, emailCliente: propietario2.email });
+  assert.equal(b.error, undefined);
+  assert.notEqual(b.result.invitacionId, a.result.invitacionId);
+  assert.equal((await db.collection('invitacionesHogar').doc(a.result.invitacionId).get()).data().estado, 'cancelada');
+  assert.equal((await db.collection('invitacionesHogar').doc(b.result.invitacionId).get()).data().estado, 'pendiente');
+});
+
+test('BUG-03d: volver a generar el código abierto de un trabajo devuelve el mismo código mientras no caduque', async () => {
+  const pro = await crearUsuario();
+  const trabajoId = idUnico('trabajo-privado');
+  await db.collection('profesionales').doc(pro.uid).collection('trabajosPro').doc(trabajoId).set({
+    clienteId: 'c', clienteNombre: 'Luis', titulo: 'Vitro', tipo: 'reparacion', estado: 'abierto',
+  });
+  const a = await llamar('invitarClienteAHogar', pro.idToken, { trabajoProfesionalId: trabajoId, telefonoCliente: '600000000' });
+  const b = await llamar('invitarClienteAHogar', pro.idToken, { trabajoProfesionalId: trabajoId, telefonoCliente: '600000000' });
+  assert.equal(a.result.tipo, 'abierta');
+  assert.equal(b.result.tipo, 'abierta');
+  assert.equal(b.result.codigo, a.result.codigo);
+});
+
+test('BUG-08: si el profesional borró el trabajo privado, aceptar da un error claro y cancela la invitación', async () => {
+  const pro = await crearUsuario();
+  const propietario = await crearUsuario();
+  const casaId = idUnico('casa');
+  await db.collection('casas').doc(casaId).set({ nombre: 'Casa', ownerUid: propietario.uid, members: [propietario.uid] });
+  const trabajoId = idUnico('trabajo-privado');
+  const trabajoRef = db.collection('profesionales').doc(pro.uid).collection('trabajosPro').doc(trabajoId);
+  await trabajoRef.set({ clienteId: 'c', clienteNombre: 'Luis', titulo: 'Pérgola', tipo: 'reparacion', estado: 'abierto' });
+  const a = await llamar('invitarClienteAHogar', pro.idToken, { trabajoProfesionalId: trabajoId, emailCliente: propietario.email });
+  await trabajoRef.delete();
+  const r = await llamar('responderInvitacionHogar', propietario.idToken, { invitacionId: a.result.invitacionId, aceptar: true, casaId });
+  assert.equal(r.error?.status, 'FAILED_PRECONDITION');
+  assert.match(r.error.message, /eliminado/);
+  assert.equal((await db.collection('invitacionesHogar').doc(a.result.invitacionId).get()).data().estado, 'cancelada');
+  const elementos = await db.collection('casas').doc(casaId).collection('elementos').get();
+  assert.equal(elementos.size, 0, 'no debe crearse ningún elemento ni registro');
 });
 
 test('BUG-04 (media): tras aceptar, el custom claim registrosProId del profesional ya incluye el registro (Storage)', async () => {
