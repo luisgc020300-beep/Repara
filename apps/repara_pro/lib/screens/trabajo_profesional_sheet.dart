@@ -104,6 +104,10 @@ class _EditorTrabajoProfesionalSheetState
       widget.existente?.clienteId ?? widget.clienteId;
   bool _guardando = false;
   bool _mostrarErrorTitulo = false;
+  // Avisos de validación en la propia hoja, nunca con AppError.show: el
+  // SnackBar sale detrás de la hoja modal y no se ve (prueba del CEO,
+  // 2026-12-05).
+  bool _mostrarErrorCliente = false;
   // Se pone a true justo antes del pop que sigue a un guardado con éxito --
   // sin esto, ConfirmarSalidaFormulario preguntaría "¿Salir sin guardar?"
   // aunque los datos ya estén guardados (mismo criterio que nuevo_registro_
@@ -189,6 +193,7 @@ class _EditorTrabajoProfesionalSheetState
       setState(() {
         _clienteId = elegido.id;
         _clienteNombre = elegido.nombre;
+        _mostrarErrorCliente = false;
       });
     }
   }
@@ -220,13 +225,12 @@ class _EditorTrabajoProfesionalSheetState
     final titulo = _tituloCtrl.text.trim();
     final clienteId = _clienteId;
     final clienteNombre = _clienteNombre;
-    if (titulo.isEmpty) {
-      setState(() => _mostrarErrorTitulo = true);
-      AppError.show(context, 'Ponle un título al trabajo.');
-      return;
-    }
-    if (clienteId == null || clienteNombre == null) {
-      AppError.show(context, 'Elige un cliente para este trabajo.');
+    final faltaCliente = clienteId == null || clienteNombre == null;
+    if (titulo.isEmpty || faltaCliente) {
+      setState(() {
+        _mostrarErrorTitulo = titulo.isEmpty;
+        _mostrarErrorCliente = faltaCliente;
+      });
       return;
     }
     setState(() => _guardando = true);
@@ -354,10 +358,28 @@ class _EditorTrabajoProfesionalSheetState
                 if (!clienteFijo)
                   Padding(
                     padding: const EdgeInsets.only(bottom: ReparaSpace.s3),
-                    child: OutlinedButton.icon(
-                      onPressed: _elegirCliente,
-                      icon: const Icon(Icons.person_outline, size: 16),
-                      label: Text(_clienteNombre ?? 'Elige un cliente'),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        OutlinedButton.icon(
+                          onPressed: _elegirCliente,
+                          style: _mostrarErrorCliente
+                              ? OutlinedButton.styleFrom(
+                                  side: BorderSide(color: context.colors.error),
+                                )
+                              : null,
+                          icon: const Icon(Icons.person_outline, size: 16),
+                          label: Text(_clienteNombre ?? 'Elige un cliente'),
+                        ),
+                        if (_mostrarErrorCliente) ...[
+                          const SizedBox(height: ReparaSpace.s1),
+                          Text(
+                            'Elige un cliente para este trabajo.',
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(color: context.colors.errorText),
+                          ),
+                        ],
+                      ],
                     ),
                   )
                 else if (_clienteNombre != null)
@@ -367,13 +389,22 @@ class _EditorTrabajoProfesionalSheetState
                       'Cliente: ${_clienteNombre!}',
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
+                  )
+                else if (_mostrarErrorCliente)
+                  // Cliente fijo pero sin nombre (no debería pasar): el aviso
+                  // tiene que verse igualmente.
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: ReparaSpace.s3),
+                    child: AvisoEnLinea(
+                      mensaje: 'Elige un cliente para este trabajo.',
+                    ),
                   ),
                 TextField(
                   controller: _tituloCtrl,
                   decoration: InputDecoration(
                     labelText: 'Título',
                     errorText: _mostrarErrorTitulo
-                        ? 'Escribe un título.'
+                        ? 'Ponle un título al trabajo.'
                         : null,
                   ),
                   onChanged: (_) {

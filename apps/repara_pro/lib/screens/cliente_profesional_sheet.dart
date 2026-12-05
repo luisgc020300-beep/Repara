@@ -103,8 +103,9 @@ class _EditorClienteProfesionalSheetState
   Future<void> _guardar() async {
     final nombre = _nombreCtrl.text.trim();
     if (nombre.isEmpty) {
+      // Solo en el campo: un SnackBar sale detrás de la hoja modal y no se
+      // ve (prueba del CEO, 2026-12-05).
       setState(() => _mostrarErrorNombre = true);
-      AppError.show(context, 'Ponle un nombre al cliente.');
       return;
     }
     setState(() => _guardando = true);
@@ -176,7 +177,7 @@ class _EditorClienteProfesionalSheetState
                   decoration: InputDecoration(
                     labelText: 'Nombre',
                     errorText: _mostrarErrorNombre
-                        ? 'Escribe un nombre.'
+                        ? 'Ponle un nombre al cliente.'
                         : null,
                   ),
                   onChanged: (_) {

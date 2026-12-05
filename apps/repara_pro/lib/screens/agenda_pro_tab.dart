@@ -1058,6 +1058,9 @@ class _EditorCitaSheetState extends State<_EditorCitaSheet> {
   RegistroProRef? _trabajoVinculado;
   late bool _compartida;
   bool _guardando = false;
+  // Aviso en el propio campo: un SnackBar sale detrás de la hoja modal y no
+  // se ve (prueba del CEO, 2026-12-05).
+  bool _mostrarErrorTitulo = false;
 
   bool get _esEdicion => widget.cita != null;
 
@@ -1148,7 +1151,7 @@ class _EditorCitaSheetState extends State<_EditorCitaSheet> {
   Future<void> _guardar() async {
     final titulo = _tituloCtrl.text.trim();
     if (titulo.isEmpty) {
-      AppError.show(context, 'Ponle un título a la cita.');
+      setState(() => _mostrarErrorTitulo = true);
       return;
     }
     setState(() => _guardando = true);
@@ -1285,7 +1288,17 @@ class _EditorCitaSheetState extends State<_EditorCitaSheet> {
               const SizedBox(height: ReparaSpace.s3),
               TextField(
                 controller: _tituloCtrl,
-                decoration: const InputDecoration(labelText: 'Título'),
+                decoration: InputDecoration(
+                  labelText: 'Título',
+                  errorText: _mostrarErrorTitulo
+                      ? 'Ponle un título a la cita.'
+                      : null,
+                ),
+                onChanged: (_) {
+                  if (_mostrarErrorTitulo) {
+                    setState(() => _mostrarErrorTitulo = false);
+                  }
+                },
               ),
               const SizedBox(height: ReparaSpace.s2),
               TextField(
