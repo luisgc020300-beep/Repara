@@ -185,7 +185,17 @@ class TrabajosProAgregadosController extends ChangeNotifier {
   bool cargando = true;
 
   void iniciar() {
-    _refsSub = ProfesionalService.streamRegistrosProRefs().listen(_onRefs);
+    _refsSub = ProfesionalService.streamRegistrosProRefs().listen(
+      _onRefs,
+      // Sin esto, un error del stream (ya registrado en Crashlytics por
+      // conRegistroDeErrores) dejaba `cargando` a true para siempre: la
+      // pantalla Trabajos se quedaría con el spinner del rediseño del
+      // 2026-12-04 en vez de mostrar al menos los trabajos privados.
+      onError: (Object _) {
+        cargando = false;
+        notifyListeners();
+      },
+    );
   }
 
   void _onRefs(List<RegistroProRef> refs) {

@@ -1,9 +1,11 @@
 // test/screens/pro/trabajos_pro_tab_test.dart
 //
-// Vista de trabajos ampliada (ampliación REPARA Pro, Fase 1, noviembre
-// 2026): el filtro "Activos" (por defecto) oculta lo terminado tanto en
-// Lista como en Tablero, y el Tablero agrupa cada trabajo en la columna
-// que le corresponde según su estado real.
+// Vista de trabajos (ampliación REPARA Pro, Fase 1, noviembre 2026;
+// rediseño del 2026-12-04): un único control segmentado (Activos por
+// defecto, Cobro pendiente, Finalizados) filtra la Lista -- compartidos y
+// privados juntos --, la vista Tablero se abre con un icono de la cabecera
+// y agrupa cada trabajo en la columna que le corresponde según su estado
+// real, y "Por cliente" ya no se ofrece en esta pantalla.
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
@@ -94,6 +96,20 @@ Future<FakeFirebaseFirestore> _seed() async {
   return db;
 }
 
+/// SegmentedButton<_FiltroEstadoPro> (tipo privado de la pantalla).
+final _segmentado = find.byWidgetPredicate((w) => w is SegmentedButton);
+
+void _usar(FakeFirebaseFirestore db) {
+  ProfesionalService.debugFirestoreOverride = db;
+  ProfesionalService.debugUidOverride = _uid;
+  RegistroService.debugFirestoreOverride = db;
+  PagoService.debugFirestoreOverride = db;
+  PresupuestoService.debugFirestoreOverride = db;
+  CambioAlcanceService.debugFirestoreOverride = db;
+  TrabajoProfesionalService.debugFirestoreOverride = db;
+  TrabajoProfesionalService.debugUidOverride = _uid;
+}
+
 void main() {
   tearDown(() {
     ProfesionalService.debugFirestoreOverride = null;
@@ -134,7 +150,7 @@ void main() {
   );
 
   testWidgets(
-    'el Tablero agrupa cada trabajo en su columna real y respeta el filtro',
+    'el Tablero se abre con el icono de la cabecera y agrupa cada trabajo en su columna real',
     (tester) async {
       // Las 7 columnas en una fila horizontal no caben en el ancho por
       // defecto del test (800px) -- un finder no encuentra lo que está fuera
@@ -145,14 +161,7 @@ void main() {
       addTearDown(tester.view.reset);
 
       final db = await _seed();
-      ProfesionalService.debugFirestoreOverride = db;
-      ProfesionalService.debugUidOverride = _uid;
-      RegistroService.debugFirestoreOverride = db;
-      PagoService.debugFirestoreOverride = db;
-      PresupuestoService.debugFirestoreOverride = db;
-      CambioAlcanceService.debugFirestoreOverride = db;
-      TrabajoProfesionalService.debugFirestoreOverride = db;
-      TrabajoProfesionalService.debugUidOverride = _uid;
+      _usar(db);
 
       await tester.pumpWidget(
         MaterialApp(
@@ -162,8 +171,12 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.widgetWithText(ChoiceChip, 'Tablero'));
+      await tester.tap(find.byTooltip('Ver como tablero'));
       await tester.pumpAndSettle();
+
+      // En Tablero no hay segmentado: las fases ya son el filtro.
+      expect(_segmentado, findsNothing);
+      expect(find.text('Cobro pendiente'), findsNothing);
 
       // Columna por defecto ("Sin presupuestar") ya está seleccionada.
       expect(find.text('Sin presupuestar aún'), findsOneWidget);
@@ -174,41 +187,75 @@ void main() {
       expect(find.text('Obra en marcha'), findsOneWidget);
       expect(find.text('Sin presupuestar aún'), findsNothing);
 
-      // Con el filtro por defecto ("Activos"), lo terminado no cuenta en
-      // ninguna columna del tablero.
-      expect(find.widgetWithText(ChoiceChip, 'Terminado (0)'), findsOneWidget);
-
-      await tester.tap(find.widgetWithText(ChoiceChip, 'Todos'));
-      await tester.pumpAndSettle();
-      expect(find.widgetWithText(ChoiceChip, 'Terminado (1)'), findsOneWidget);
-
+      // Lo terminado tiene su propia columna.
       await tester.tap(find.widgetWithText(ChoiceChip, 'Terminado (1)'));
       await tester.pumpAndSettle();
       expect(find.text('Reparación de tejas'), findsOneWidget);
+
+      // Y el icono vuelve a la lista.
+      await tester.tap(find.byTooltip('Ver como lista'));
+      await tester.pumpAndSettle();
+      expect(find.text('Cobro pendiente'), findsOneWidget);
     },
   );
 
   testWidgets(
-    'la vista Lista muestra una sección Privados con los trabajos propios del profesional',
+    'un solo control segmentado: Activos por defecto, Cobro pendiente y Finalizados',
     (tester) async {
       final db = await _seed();
-      ProfesionalService.debugFirestoreOverride = db;
-      ProfesionalService.debugUidOverride = _uid;
-      RegistroService.debugFirestoreOverride = db;
-      PagoService.debugFirestoreOverride = db;
-      PresupuestoService.debugFirestoreOverride = db;
-      CambioAlcanceService.debugFirestoreOverride = db;
-      TrabajoProfesionalService.debugFirestoreOverride = db;
-      TrabajoProfesionalService.debugUidOverride = _uid;
+      _usar(db);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildReparaLightTheme(),
+          home: const TrabajosProTab(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Activos'), findsOneWidget);
+      expect(find.text('Cobro pendiente'), findsOneWidget);
+      expect(find.text('Finalizados'), findsOneWidget);
+      // Ya no hay chips de vista ni "Por cliente".
+      expect(find.byType(ChoiceChip), findsNothing);
+      expect(find.text('Por cliente'), findsNothing);
+      expect(find.text('Todos'), findsNothing);
+
+      await tester.tap(find.text('Finalizados'));
+      await tester.pumpAndSettle();
+      expect(find.text('Reparación de tejas'), findsOneWidget);
+      expect(find.text('Obra en marcha'), findsNothing);
+
+      await tester.tap(find.text('Cobro pendiente'));
+      await tester.pumpAndSettle();
+      expect(find.text('No tienes cobros pendientes.'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'los privados van en la misma lista y respetan el filtro',
+    (tester) async {
+      final db = await _seed();
+      _usar(db);
 
       await TrabajoProfesionalService.crear(
         const TrabajoProfesional(
           id: '',
           clienteId: 'cliente-1',
           clienteNombre: 'Cliente privado',
-          titulo: 'Trabajo privado sin invitación',
+          titulo: 'Privado abierto',
           tipo: TipoRegistro.reparacion,
           estado: EstadoTrabajoProfesional.abierto,
+        ),
+      );
+      await TrabajoProfesionalService.crear(
+        const TrabajoProfesional(
+          id: '',
+          clienteId: 'cliente-1',
+          clienteNombre: 'Cliente privado',
+          titulo: 'Privado terminado',
+          tipo: TipoRegistro.reparacion,
+          estado: EstadoTrabajoProfesional.terminado,
         ),
       );
 
@@ -220,42 +267,39 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Privados'), findsOneWidget);
-      expect(find.text('Trabajo privado sin invitación'), findsOneWidget);
-      // El Tablero (compartido) sigue mostrando solo trabajos compartidos --
-      // no se mezcla con los privados, que no tienen las mismas fases.
-      await tester.tap(find.widgetWithText(ChoiceChip, 'Tablero'));
+      // Sin sección aparte.
+      expect(find.text('Privados'), findsNothing);
+      expect(find.text('Privado abierto'), findsOneWidget);
+      expect(find.text('Privado terminado'), findsNothing);
+      expect(find.text('Obra en marcha'), findsOneWidget);
+
+      await tester.tap(find.text('Finalizados'));
       await tester.pumpAndSettle();
-      expect(find.text('Trabajo privado sin invitación'), findsNothing);
+      expect(find.text('Privado terminado'), findsOneWidget);
+      expect(find.text('Privado abierto'), findsNothing);
+
+      // Los privados no llevan cobros dentro de Repara.
+      await tester.tap(find.text('Cobro pendiente'));
+      await tester.pumpAndSettle();
+      expect(find.text('Privado abierto'), findsNothing);
+      expect(find.text('Privado terminado'), findsNothing);
     },
   );
 
   testWidgets(
-    '"Por cliente" muestra el estado vacío cuando no hay clientes compartidos que mostrar',
+    'Activos vacío con trabajos terminados ofrece "Ver finalizados"',
     (tester) async {
-      // Solo un trabajo privado, ningún registrosProRefs compartido con
-      // REPARA Hogar -- el caso exacto que dejaba "Por cliente" en blanco
-      // (auditoría de calidad, noviembre 2026): "todos" (compartidos) vacío
-      // no activa el estado vacío global porque "privados" no lo está.
       final db = FakeFirebaseFirestore();
       await db.collection('users').doc(_uid).set({'registrosProRefs': []});
-      ProfesionalService.debugFirestoreOverride = db;
-      ProfesionalService.debugUidOverride = _uid;
-      RegistroService.debugFirestoreOverride = db;
-      PagoService.debugFirestoreOverride = db;
-      PresupuestoService.debugFirestoreOverride = db;
-      CambioAlcanceService.debugFirestoreOverride = db;
-      TrabajoProfesionalService.debugFirestoreOverride = db;
-      TrabajoProfesionalService.debugUidOverride = _uid;
-
+      _usar(db);
       await TrabajoProfesionalService.crear(
         const TrabajoProfesional(
           id: '',
           clienteId: 'cliente-1',
           clienteNombre: 'Cliente privado',
-          titulo: 'Trabajo privado sin invitación',
+          titulo: 'Privado terminado',
           tipo: TipoRegistro.reparacion,
-          estado: EstadoTrabajoProfesional.abierto,
+          estado: EstadoTrabajoProfesional.terminado,
         ),
       );
 
@@ -267,26 +311,19 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.widgetWithText(ChoiceChip, 'Por cliente'));
+      expect(find.text('No tienes trabajos en marcha.'), findsOneWidget);
+      await tester.tap(find.text('Ver finalizados'));
       await tester.pumpAndSettle();
-
-      expect(find.text('Ningún trabajo con este filtro.'), findsOneWidget);
-      expect(find.byIcon(Icons.filter_alt_off_outlined), findsOneWidget);
+      expect(find.text('Privado terminado'), findsOneWidget);
     },
   );
 
   testWidgets(
-    '"Por cliente" sigue mostrando los clientes agrupados cuando sí hay trabajos compartidos',
+    'sin ningún trabajo: estado vacío con botón para crear uno y el "+" visible',
     (tester) async {
-      final db = await _seed();
-      ProfesionalService.debugFirestoreOverride = db;
-      ProfesionalService.debugUidOverride = _uid;
-      RegistroService.debugFirestoreOverride = db;
-      PagoService.debugFirestoreOverride = db;
-      PresupuestoService.debugFirestoreOverride = db;
-      CambioAlcanceService.debugFirestoreOverride = db;
-      TrabajoProfesionalService.debugFirestoreOverride = db;
-      TrabajoProfesionalService.debugUidOverride = _uid;
+      final db = FakeFirebaseFirestore();
+      await db.collection('users').doc(_uid).set({'registrosProRefs': []});
+      _usar(db);
 
       await tester.pumpWidget(
         MaterialApp(
@@ -296,12 +333,30 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.widgetWithText(ChoiceChip, 'Por cliente'));
+      expect(find.text('Aquí verás todos tus trabajos'), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, 'Crear un trabajo'), findsOneWidget);
+      expect(find.byTooltip('Nuevo trabajo'), findsOneWidget);
+      expect(_segmentado, findsNothing);
+    },
+  );
+
+  testWidgets(
+    'el "+" sigue visible en la vista Tablero',
+    (tester) async {
+      final db = await _seed();
+      _usar(db);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildReparaLightTheme(),
+          home: const TrabajosProTab(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Ver como tablero'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Ningún trabajo con este filtro.'), findsNothing);
-      expect(find.text('Casa Norte'), findsOneWidget);
-      expect(find.text('Casa Sur'), findsOneWidget);
+      expect(find.byTooltip('Nuevo trabajo'), findsOneWidget);
     },
   );
 }

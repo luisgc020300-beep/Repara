@@ -1,25 +1,23 @@
 // apps/repara_pro/lib/screens/trabajos_pro_tab.dart
 //
-// "Por trabajo" (lista), "Tablero" (columnas por fase) o "Por cliente"
-// (agrupado por casa) con el mismo selector. Ampliación funcional REPARA
-// Pro, Fase 1 (CEO, noviembre 2026): se añade el Tablero y los filtros
-// sobre la base ya existente -- Lista y Por cliente mantienen su
-// comportamiento de siempre, solo cambia de dónde sacan los datos (ahora
-// vía TrabajosProAgregadosBuilder, que ya trae estado/saldo resueltos en
-// vez de que cada vista tuviera que calcularlo por su cuenta).
+// Pantalla Trabajos de REPARA Pro. Rediseño del 2026-12-04 (feedback del
+// CEO: "las cápsulas de arriba son cutres y liosas"; ver
+// ideas/repara/2026-12-04-diseno-pro.md, T1-T3, en el estudio):
 //
-// Rediseño de fidelidad visual (octubre 2026): la vista "Por cliente"
-// (_ListaPorCliente) sigue usando Card+ExpansionTile -- igual que
-// casa_tab.dart con _HabitacionCard -- tokenizada y alineada con esa misma
-// referencia: margen, radio del icono, indentado y color del divisor
-// idénticos.
+// - Un solo control segmentado (Activos · Cobro pendiente · Finalizados,
+//   Activos por defecto) en vez de dos filas de chips iguales que hacían
+//   cosas distintas (vista y filtro).
+// - Lista/Tablero pasa a ser un icono en la cabecera. En Tablero no hay
+//   segmentado: las fases ya son el filtro.
+// - "Por cliente" deja de ofrecerse aquí (duplicaba la pestaña Clientes).
+//   _ListaPorCliente se conserva sin punto de entrada: borrarlo es decisión
+//   del CEO.
+// - Los trabajos privados van en la misma lista que los compartidos y
+//   respetan el filtro (antes salían siempre, en una sección aparte).
+// - Estados vacíos por filtro y spinner mientras carga.
 //
-// Fase 1 (noviembre 2026, corrección de la auditoría funcional): la vista
-// Lista gana una sección "Privados" aparte, con los trabajos del
-// profesional que no dependen de ninguna invitación de REPARA Hogar. El
-// Tablero por fases se queda intacto, solo con trabajos compartidos --
-// mezclar ahí los privados (que no tienen doble confirmación ni los mismos
-// estados) complicaría y arriesgaría ese tablero ya construido y probado.
+// El Tablero por fases sigue solo con trabajos compartidos -- los privados
+// no tienen doble confirmación ni las mismas fases (Fase 1, noviembre 2026).
 import 'package:flutter/material.dart';
 
 import '../models/trabajo_profesional.dart';
@@ -36,17 +34,15 @@ import 'trabajo_profesional_sheet.dart';
 
 enum _VistaTrabajosPro { porTrabajo, tablero, porCliente }
 
-enum _FiltroEstadoPro { todos, activos, finalizados, cobroPendiente }
+enum _FiltroEstadoPro { activos, cobroPendiente, finalizados }
 
 String _nombreFiltro(_FiltroEstadoPro f) => switch (f) {
-  _FiltroEstadoPro.todos => 'Todos',
   _FiltroEstadoPro.activos => 'Activos',
-  _FiltroEstadoPro.finalizados => 'Finalizados',
   _FiltroEstadoPro.cobroPendiente => 'Cobro pendiente',
+  _FiltroEstadoPro.finalizados => 'Finalizados',
 };
 
 bool _pasaFiltro(TrabajoProAgregado t, _FiltroEstadoPro f) => switch (f) {
-  _FiltroEstadoPro.todos => true,
   _FiltroEstadoPro.activos =>
     t.columna != ColumnaTableroPro.terminado &&
         t.columna != ColumnaTableroPro.archivado,
@@ -54,6 +50,17 @@ bool _pasaFiltro(TrabajoProAgregado t, _FiltroEstadoPro f) => switch (f) {
   _FiltroEstadoPro.cobroPendiente =>
     t.columna == ColumnaTableroPro.pendienteCobro,
 };
+
+/// Un trabajo privado no lleva pagos dentro de Repara (eso solo existe en
+/// los compartidos con Hogar), así que nunca sale en "Cobro pendiente".
+bool _pasaFiltroPrivado(TrabajoProfesional t, _FiltroEstadoPro f) =>
+    switch (f) {
+      _FiltroEstadoPro.activos =>
+        t.estado != EstadoTrabajoProfesional.terminado,
+      _FiltroEstadoPro.finalizados =>
+        t.estado == EstadoTrabajoProfesional.terminado,
+      _FiltroEstadoPro.cobroPendiente => false,
+    };
 
 /// Columnas activas del tablero, en el orden en que avanza un trabajo.
 /// `archivado` se deja fuera a propósito -- no tiene sitio en un tablero de
@@ -80,7 +87,7 @@ class _TrabajosProTabState extends State<TrabajosProTab> {
   _VistaTrabajosPro _vista = _VistaTrabajosPro.porTrabajo;
   _FiltroEstadoPro _filtro = _FiltroEstadoPro.activos;
   ColumnaTableroPro _columnaSeleccionada = ColumnaTableroPro.sinPresupuestar;
-  // Compartido entre las tres vistas -- nunca hay dos montadas a la vez (un
+  // Compartido entre las vistas -- nunca hay dos montadas a la vez (un
   // único Expanded con switch), así que un solo controlador vale para todas.
   final _scrollCtrl = ScrollController();
 
@@ -91,11 +98,8 @@ class _TrabajosProTabState extends State<TrabajosProTab> {
   }
 
   // Ayuda contextual solo la primera vez que se pulsa este botón en este
-  // dispositivo (auditoría de calidad, noviembre 2026: "en Hogar, al pulsar
-  // un botón importante por primera vez aparece una breve descripción de
-  // lo que hace -- en Pro no pasa nada de esto"). Mismo mecanismo ya usado
-  // en Hogar (PrimerUsoService + mostrarAyudaPrimerUso, en repara_core/
-  // repara_ui -- compartido, no hace falta nada nuevo).
+  // dispositivo (auditoría de calidad, noviembre 2026). Mismo mecanismo ya
+  // usado en Hogar (PrimerUsoService + mostrarAyudaPrimerUso).
   Future<void> _nuevoTrabajoPrivado() async {
     await mostrarAyudaPrimerUso(
       context,
@@ -112,8 +116,15 @@ class _TrabajosProTabState extends State<TrabajosProTab> {
     await mostrarEditorTrabajoProfesional(context);
   }
 
+  void _alternarVista() => setState(
+    () => _vista = _vista == _VistaTrabajosPro.tablero
+        ? _VistaTrabajosPro.porTrabajo
+        : _VistaTrabajosPro.tablero,
+  );
+
   @override
   Widget build(BuildContext context) {
+    final enTablero = _vista == _VistaTrabajosPro.tablero;
     return Scaffold(
       appBar: AppBar(
         toolbarHeight: 68,
@@ -137,115 +148,112 @@ class _TrabajosProTabState extends State<TrabajosProTab> {
             ),
           ],
         ),
-        actions: const [BotonAjustesPro()],
+        actions: [
+          IconButton(
+            onPressed: _alternarVista,
+            tooltip: enTablero ? 'Ver como lista' : 'Ver como tablero',
+            icon: Icon(
+              enTablero ? Icons.view_list_outlined : Icons.view_kanban_outlined,
+            ),
+          ),
+          const BotonAjustesPro(),
+        ],
       ),
-      floatingActionButton: _vista == _VistaTrabajosPro.porTrabajo
-          ? FloatingActionButton(
-              onPressed: _nuevoTrabajoPrivado,
-              tooltip: 'Nuevo trabajo privado',
-              child: const Icon(Icons.add),
-            )
-          : null,
+      // Visible en todas las vistas: antes desaparecía en Tablero y
+      // confundía (revisión de usabilidad, 2026-12-04).
+      floatingActionButton: FloatingActionButton(
+        onPressed: _nuevoTrabajoPrivado,
+        tooltip: 'Nuevo trabajo',
+        child: const Icon(Icons.add),
+      ),
       body: Stack(
         children: [
           StreamBuilder<List<TrabajoProfesional>>(
             stream: TrabajoProfesionalService.streamTrabajos(),
             builder: (context, privadosSnapshot) {
               final privados = privadosSnapshot.data ?? const [];
+              final privadosCargando =
+                  !privadosSnapshot.hasData && !privadosSnapshot.hasError;
               return TrabajosProAgregadosBuilder(
                 builder: (context, todos, cargando) {
-                  if (!cargando && todos.isEmpty && privados.isEmpty) {
-                    return const _EstadoVacio();
+                  if (todos.isEmpty && privados.isEmpty) {
+                    if (cargando || privadosCargando) {
+                      return const Center(child: CircularProgressIndicator());
+                    }
+                    return _EstadoVacio(onCrear: _nuevoTrabajoPrivado);
                   }
-
-                  final filtrados = _vista == _VistaTrabajosPro.porCliente
-                      ? todos
-                      : todos.where((t) => _pasaFiltro(t, _filtro)).toList();
 
                   return Column(
                     children: [
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(
-                          ReparaSpace.s4,
-                          ReparaSpace.s3,
-                          ReparaSpace.s4,
-                          ReparaSpace.s1,
-                        ),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: ChoiceChip(
-                                label: const Text('Lista'),
-                                selected:
-                                    _vista == _VistaTrabajosPro.porTrabajo,
-                                onSelected: (_) => setState(
-                                  () => _vista = _VistaTrabajosPro.porTrabajo,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: ReparaSpace.s2),
-                            Expanded(
-                              child: ChoiceChip(
-                                label: const Text('Tablero'),
-                                selected: _vista == _VistaTrabajosPro.tablero,
-                                onSelected: (_) => setState(
-                                  () => _vista = _VistaTrabajosPro.tablero,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: ReparaSpace.s2),
-                            Expanded(
-                              child: ChoiceChip(
-                                label: const Text('Por cliente'),
-                                selected:
-                                    _vista == _VistaTrabajosPro.porCliente,
-                                onSelected: (_) => setState(
-                                  () => _vista = _VistaTrabajosPro.porCliente,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      if (_vista != _VistaTrabajosPro.porCliente)
+                      if (!enTablero)
                         Padding(
                           padding: const EdgeInsets.fromLTRB(
                             ReparaSpace.s4,
-                            0,
+                            ReparaSpace.s3,
                             ReparaSpace.s4,
-                            ReparaSpace.s2,
+                            ReparaSpace.s3,
                           ),
-                          child: SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
-                            child: Row(
-                              children: [
-                                for (final f in _FiltroEstadoPro.values) ...[
-                                  ChoiceChip(
-                                    label: Text(_nombreFiltro(f)),
-                                    selected: _filtro == f,
-                                    onSelected: (_) =>
-                                        setState(() => _filtro = f),
+                          child: SizedBox(
+                            width: double.infinity,
+                            child: SegmentedButton<_FiltroEstadoPro>(
+                              showSelectedIcon: false,
+                              segments: [
+                                for (final f in _FiltroEstadoPro.values)
+                                  ButtonSegment<_FiltroEstadoPro>(
+                                    value: f,
+                                    label: Text(
+                                      _nombreFiltro(f),
+                                      textAlign: TextAlign.center,
+                                    ),
                                   ),
-                                  const SizedBox(width: ReparaSpace.s2),
-                                ],
                               ],
+                              selected: {_filtro},
+                              onSelectionChanged: (seleccion) =>
+                                  setState(() => _filtro = seleccion.first),
                             ),
                           ),
-                        ),
+                        )
+                      else
+                        const SizedBox(height: ReparaSpace.s3),
                       Expanded(
                         child: switch (_vista) {
                           _VistaTrabajosPro.porTrabajo => _ListaPorTrabajo(
-                            trabajos: filtrados,
-                            privados: privados,
+                            trabajos: todos
+                                .where((t) => _pasaFiltro(t, _filtro))
+                                .toList(),
+                            privados: privados
+                                .where((t) => _pasaFiltroPrivado(t, _filtro))
+                                .toList(),
+                            filtro: _filtro,
+                            hayFinalizados:
+                                todos.any(
+                                  (t) => _pasaFiltro(
+                                    t,
+                                    _FiltroEstadoPro.finalizados,
+                                  ),
+                                ) ||
+                                privados.any(
+                                  (t) => _pasaFiltroPrivado(
+                                    t,
+                                    _FiltroEstadoPro.finalizados,
+                                  ),
+                                ),
+                            onVerFinalizados: () => setState(
+                              () => _filtro = _FiltroEstadoPro.finalizados,
+                            ),
                             scrollController: _scrollCtrl,
                           ),
+                          // Sin filtro de estado: las fases ya filtran, y
+                          // "Terminado" tiene su propia columna.
                           _VistaTrabajosPro.tablero => _Tablero(
-                            trabajos: filtrados,
+                            trabajos: todos,
                             columnaSeleccionada: _columnaSeleccionada,
                             onColumnaSeleccionada: (c) =>
                                 setState(() => _columnaSeleccionada = c),
                             scrollController: _scrollCtrl,
                           ),
+                          // Sin punto de entrada desde el rediseño del
+                          // 2026-12-04 (ver cabecera).
                           _VistaTrabajosPro.porCliente => _ListaPorCliente(
                             trabajos: todos,
                             scrollController: _scrollCtrl,
@@ -266,7 +274,9 @@ class _TrabajosProTabState extends State<TrabajosProTab> {
 }
 
 class _EstadoVacio extends StatelessWidget {
-  const _EstadoVacio();
+  const _EstadoVacio({required this.onCrear});
+
+  final VoidCallback onCrear;
 
   @override
   Widget build(BuildContext context) {
@@ -291,9 +301,20 @@ class _EstadoVacio extends StatelessWidget {
             ),
             const SizedBox(height: ReparaSpace.s4),
             Text(
-              'Aquí gestionas cada trabajo entero (presupuesto, cambios, pagos, documentos) -- en cuanto aceptes una invitación de REPARA Hogar, o toca "+" para anotar uno privado sin esperar a ninguna.',
+              'Aquí verás todos tus trabajos',
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: ReparaSpace.s2),
+            Text(
+              'Cuando un cliente te invite o crees uno tú, aparecerá aquí con su estado y lo que falta por hacer.',
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: ReparaSpace.s4),
+            FilledButton(
+              onPressed: onCrear,
+              child: const Text('Crear un trabajo'),
             ),
           ],
         ),
@@ -319,21 +340,46 @@ class _ListaPorTrabajo extends StatelessWidget {
   const _ListaPorTrabajo({
     required this.trabajos,
     required this.privados,
+    required this.filtro,
+    required this.hayFinalizados,
+    required this.onVerFinalizados,
     required this.scrollController,
   });
 
+  /// Ya filtrados por [filtro].
   final List<TrabajoProAgregado> trabajos;
   final List<TrabajoProfesional> privados;
+  final _FiltroEstadoPro filtro;
+  final bool hayFinalizados;
+  final VoidCallback onVerFinalizados;
   final ScrollController scrollController;
 
   @override
   Widget build(BuildContext context) {
     if (trabajos.isEmpty && privados.isEmpty) {
-      return const EmptyHint(
-        message: 'Ningún trabajo con este filtro.',
-        icon: Icons.filter_alt_off_outlined,
+      final mensaje = switch (filtro) {
+        _FiltroEstadoPro.activos => 'No tienes trabajos en marcha.',
+        _FiltroEstadoPro.cobroPendiente => 'No tienes cobros pendientes.',
+        _FiltroEstadoPro.finalizados => 'Aún no has terminado ningún trabajo.',
+      };
+      return ListView(
+        controller: scrollController,
+        padding: const EdgeInsets.symmetric(horizontal: ReparaSpace.s4),
+        children: [
+          EmptyHint(message: mensaje, icon: Icons.inbox_outlined),
+          if (filtro == _FiltroEstadoPro.activos && hayFinalizados)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: onVerFinalizados,
+                child: const Text('Ver finalizados'),
+              ),
+            ),
+        ],
       );
     }
+    // Una sola lista: compartidos con Hogar y privados juntos. Que un
+    // trabajo sea privado es un atributo de la fila, no un grupo aparte.
     return ListView(
       controller: scrollController,
       padding: const EdgeInsets.fromLTRB(
@@ -343,45 +389,33 @@ class _ListaPorTrabajo extends StatelessWidget {
         ReparaSpace.s4,
       ),
       children: [
-        if (trabajos.isNotEmpty)
-          IosSection(
-            rows: trabajos
-                .map(
-                  (t) => IosRow(
-                    icon: Icons.build_outlined,
-                    iconColor: context.colors.brand,
-                    imageUrl: t.ref.fotoUrl,
-                    title: t.ref.registroTitulo,
-                    subtitle:
-                        '${t.ref.casaNombre} · ${nombreColumnaTableroPro(t.columna)}',
-                    onTap: () => _abrirTrabajo(context, t),
-                  ),
-                )
-                .toList(),
-          ),
-        if (privados.isNotEmpty) ...[
-          if (trabajos.isNotEmpty) const SizedBox(height: ReparaSpace.s4),
-          Text('Privados', style: Theme.of(context).textTheme.headlineSmall),
-          const SizedBox(height: 8),
-          IosSection(
-            rows: privados
-                .map(
-                  (t) => IosRow(
-                    icon: t.estaVinculado ? Icons.link : Icons.build_outlined,
-                    iconColor: t.estaVinculado
-                        ? context.colors.success
-                        : context.colors.brand,
-                    title: t.titulo,
-                    subtitle: t.estaVinculado
-                        ? '${t.clienteNombre} · Vinculado a REPARA Hogar'
-                        : '${t.clienteNombre} · ${nombreEstadoTrabajoProfesional(t.estado)}',
-                    onTap: () =>
-                        mostrarEditorTrabajoProfesional(context, existente: t),
-                  ),
-                )
-                .toList(),
-          ),
-        ],
+        IosSection(
+          rows: [
+            for (final t in trabajos)
+              IosRow(
+                icon: Icons.build_outlined,
+                iconColor: context.colors.brand,
+                imageUrl: t.ref.fotoUrl,
+                title: t.ref.registroTitulo,
+                subtitle:
+                    '${t.ref.casaNombre} · ${nombreColumnaTableroPro(t.columna)}',
+                onTap: () => _abrirTrabajo(context, t),
+              ),
+            for (final t in privados)
+              IosRow(
+                icon: t.estaVinculado ? Icons.link : Icons.lock_outline,
+                iconColor: t.estaVinculado
+                    ? context.colors.success
+                    : context.colors.brand,
+                title: t.titulo,
+                subtitle: t.estaVinculado
+                    ? '${t.clienteNombre} · Vinculado a REPARA Hogar'
+                    : '${t.clienteNombre} · Privado · ${nombreEstadoTrabajoProfesional(t.estado)}',
+                onTap: () =>
+                    mostrarEditorTrabajoProfesional(context, existente: t),
+              ),
+          ],
+        ),
       ],
     );
   }
