@@ -2069,6 +2069,9 @@ exports.crearCambioAlcance = onCall({ region: REGION }, async (request) => {
   // FieldValue.increment() con este valor tal cual, así que debe llegar
   // limpio a 2 decimales para no acumular deriva de coma flotante.
   const importe = importeBruto == null ? null : redondear2(importeBruto);
+  if (importe != null && importe < 0) {
+    await comprobarRebajaPresupuesto(null, regRef, registro, importe);
+  }
 
   const motivoLimpio = typeof motivo === 'string' ? motivo.trim().slice(0, 1000) : null;
   const datos = {
@@ -2393,6 +2396,23 @@ exports.eliminarPago = onCall({ region: REGION }, async (request) => {
   return { ok: true };
 });
 
+// BUG-09: suelo del presupuesto tras una rebaja (importe negativo). Con
+// [tx] lee los pagos dentro de la transacción; sin ella, fuera (solo para
+// avisar pronto al crear la solicitud -- la barrera real es la de
+// responderCambioAlcance).
+async function comprobarRebajaPresupuesto(tx, regRef, registroData, importe) {
+  const pagosRef = regRef.collection('pagos');
+  const pagosSnap = tx ? await tx.get(pagosRef) : await pagosRef.get();
+  const totalPagado = redondear2(pagosSnap.docs.reduce((acc, p) => acc + (Number(p.data().importe) || 0), 0));
+  const nuevoPresupuesto = redondear2((Number(registroData.presupuesto) || 0) + importe);
+  if (nuevoPresupuesto < 0) {
+    throw new HttpsError('failed-precondition', 'Este cambio dejaría el presupuesto en negativo.');
+  }
+  if (nuevoPresupuesto + 0.01 < totalPagado) {
+    throw new HttpsError('failed-precondition', `Este cambio dejaría el presupuesto (${nuevoPresupuesto.toFixed(2)} €) por debajo de lo ya pagado (${totalPagado.toFixed(2)} €).`);
+  }
+}
+
 exports.responderCambioAlcance = onCall({ region: REGION }, async (request) => {
   if (!request.auth) throw new HttpsError('unauthenticated', 'Debes estar autenticado.');
   const uid = request.auth.uid;
@@ -2429,6 +2449,14 @@ exports.responderCambioAlcance = onCall({ region: REGION }, async (request) => {
     // unilateralmente el cambio en aprobado").
     if (cambio.creadoPorUid === uid) throw new HttpsError('permission-denied', 'No puedes aprobar tu propia solicitud.');
     if (cambio.estado !== 'pendiente') throw new HttpsError('failed-precondition', 'Esta solicitud ya se respondió.');
+    // BUG-09 (QA conexión Hogar-Pro, diciembre 2026): un cambio con importe
+    // negativo (rebaja) no puede dejar el presupuesto por debajo de lo ya
+    // pagado ni en negativo. Se comprueba aquí, en la misma transacción que
+    // el increment, leyendo los pagos (registrarPago también los lee en
+    // transacción, así que un pago concurrente fuerza el reintento).
+    if (aprobar && cambio.importeAdicional < 0) {
+      await comprobarRebajaPresupuesto(tx, regRef, registroSnap.data(), cambio.importeAdicional);
+    }
 
     tx.update(ref, aprobar
       ? { estado: 'aprobado', aprobadoPorUid: uid, aprobadoAt: FieldValue.serverTimestamp() }

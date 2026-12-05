@@ -237,3 +237,33 @@ test('GAP: un código de profesional (invitacionesHogarAbiertas) pasado a joinCa
   const intentos = await db.collection('intentosCodigo').doc(`${nuevo.uid}_joinCasa_${hoy}`).get();
   assert.equal(intentos.data().intentos, 1);
 });
+
+test('BUG-09 (baja): una rebaja que deja el presupuesto por debajo de lo pagado o en negativo se rechaza; una rebaja válida se aplica', async () => {
+  const e = await escenario();
+  const ids = { casaId: e.casaId, elementoId: e.elementoId, registroId: e.registroId };
+  const c = await llamar('crearPresupuesto', e.pro.idToken, { ...ids, lineas: LINEAS });
+  await llamar('enviarPresupuesto', e.pro.idToken, { ...ids, presupuestoId: c.result.presupuestoId });
+  assert.equal((await llamar('responderPresupuesto', e.propietario.idToken, { ...ids, presupuestoId: c.result.presupuestoId, aceptar: true })).error, undefined);
+  assert.equal((await llamar('registrarPago', e.propietario.idToken, { ...ids, importe: 100, fecha: Date.now() })).error, undefined);
+
+  // Al crear: por debajo de cero, error inmediato.
+  const negativo = await llamar('crearCambioAlcance', e.pro.idToken, { ...ids, titulo: 'Rebaja enorme', importeAdicional: -500 });
+  assert.equal(negativo.error?.status, 'FAILED_PRECONDITION');
+  // Al crear: por debajo de lo pagado (121 - 50 = 71 < 100), error inmediato.
+  const bajoPagado = await llamar('crearCambioAlcance', e.pro.idToken, { ...ids, titulo: 'Rebaja', importeAdicional: -50 });
+  assert.equal(bajoPagado.error?.status, 'FAILED_PRECONDITION');
+
+  // Válida al crearla, pero un pago posterior la deja por debajo: se rechaza al aprobar.
+  const ok = await llamar('crearCambioAlcance', e.pro.idToken, { ...ids, titulo: 'Menos material', importeAdicional: -15 });
+  assert.equal(ok.error, undefined);
+  assert.equal((await llamar('registrarPago', e.propietario.idToken, { ...ids, importe: 15, fecha: Date.now() })).error, undefined);
+  const aprobar = await llamar('responderCambioAlcance', e.propietario.idToken, { ...ids, cambioAlcanceId: ok.result.cambioAlcanceId, aprobar: true });
+  assert.equal(aprobar.error?.status, 'FAILED_PRECONDITION');
+  assert.equal((await leerRegistro(e.casaId, e.elementoId, e.registroId)).presupuesto, 121);
+
+  // Una rebaja que respeta lo pagado sí se aplica (121 - 6 = 115 >= 115).
+  const valida = await llamar('crearCambioAlcance', e.pro.idToken, { ...ids, titulo: 'Ajuste', importeAdicional: -6 });
+  assert.equal(valida.error, undefined);
+  assert.equal((await llamar('responderCambioAlcance', e.propietario.idToken, { ...ids, cambioAlcanceId: valida.result.cambioAlcanceId, aprobar: true })).error, undefined);
+  assert.equal((await leerRegistro(e.casaId, e.elementoId, e.registroId)).presupuesto, 115);
+});
