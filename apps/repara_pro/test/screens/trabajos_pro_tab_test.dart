@@ -359,4 +359,51 @@ void main() {
       expect(find.byTooltip('Nuevo trabajo'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'un privado ya vinculado no se duplica: solo sale su fila compartida, con su estado real',
+    (tester) async {
+      final db = await _seed();
+      _usar(db);
+      // Privado vinculado al registro r3 ("Reparación de tejas"), que en
+      // Hogar ya está terminado aunque el privado siga "abierto".
+      await db
+          .collection('profesionales')
+          .doc(_uid)
+          .collection('trabajosPro')
+          .add({
+            'clienteId': 'cliente-1',
+            'clienteNombre': 'Luis',
+            'titulo': 'Tejas (privado)',
+            'tipo': 'reparacion',
+            'estado': 'abierto',
+            'createdAt': Timestamp.now(),
+            'vinculo': {
+              'casaId': 'c2',
+              'elementoId': 'e2',
+              'elementoNombre': 'Tejado',
+              'registroId': 'r3',
+              'registroTitulo': 'Reparación de tejas',
+              'casaNombre': 'Casa Sur',
+            },
+          });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildReparaLightTheme(),
+          home: const TrabajosProTab(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // En Activos no reaparece con el estado viejo del privado.
+      expect(find.text('Tejas (privado)'), findsNothing);
+      expect(find.textContaining('Vinculado a REPARA Hogar'), findsNothing);
+
+      await tester.tap(find.text('Finalizados'));
+      await tester.pumpAndSettle();
+      expect(find.text('Reparación de tejas'), findsOneWidget);
+      expect(find.text('Tejas (privado)'), findsNothing);
+    },
+  );
 }

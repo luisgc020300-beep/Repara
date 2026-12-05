@@ -62,6 +62,28 @@ bool _pasaFiltroPrivado(TrabajoProfesional t, _FiltroEstadoPro f) =>
       _FiltroEstadoPro.cobroPendiente => false,
     };
 
+/// Un trabajo privado ya vinculado a REPARA Hogar tiene también su fila
+/// compartida (el Registro real, con su estado de verdad): se quita el
+/// privado para que cada trabajo salga una sola vez (BUG-07 de QA,
+/// 2026-12-05). Solo se quita si su Registro está de verdad entre los
+/// compartidos -- si `registrosProRefs` no llegara a cargar, el privado
+/// vinculado sigue visible en vez de desaparecer del todo. Se compara con
+/// todos los compartidos, sin filtrar: así un vinculado ya terminado en
+/// Hogar no reaparece en «Activos» con el estado viejo del privado.
+List<TrabajoProfesional> _sinDuplicados(
+  List<TrabajoProfesional> privados,
+  List<TrabajoProAgregado> compartidos,
+) {
+  final idsCompartidos = {for (final t in compartidos) t.ref.registroId};
+  return privados
+      .where(
+        (t) =>
+            !(t.estaVinculado &&
+                idsCompartidos.contains(t.vinculo!.registroId)),
+      )
+      .toList();
+}
+
 /// Columnas activas del tablero, en el orden en que avanza un trabajo.
 /// `archivado` se deja fuera a propósito -- no tiene sitio en un tablero de
 /// trabajo activo (igual que el resto de listas de la app lo ocultan por
@@ -171,11 +193,13 @@ class _TrabajosProTabState extends State<TrabajosProTab> {
           StreamBuilder<List<TrabajoProfesional>>(
             stream: TrabajoProfesionalService.streamTrabajos(),
             builder: (context, privadosSnapshot) {
-              final privados = privadosSnapshot.data ?? const [];
+              final privadosConVinculados =
+                  privadosSnapshot.data ?? const <TrabajoProfesional>[];
               final privadosCargando =
                   !privadosSnapshot.hasData && !privadosSnapshot.hasError;
               return TrabajosProAgregadosBuilder(
                 builder: (context, todos, cargando) {
+                  final privados = _sinDuplicados(privadosConVinculados, todos);
                   if (todos.isEmpty && privados.isEmpty) {
                     if (cargando || privadosCargando) {
                       return const Center(child: CircularProgressIndicator());
