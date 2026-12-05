@@ -1,0 +1,137 @@
+// functions-tests/qa_conexion_hogar_pro.test.js
+//
+// QA 2026-12-05: flujo completo Pro -> Hogar (invitar -> aceptar ->
+// presupuesto -> aprobar -> cambio de alcance -> finalizar -> pago) y huecos
+// que los tests existentes no cubren. Los tests marcados BUG-xx FALLAN
+// hoy a propósito: demuestran un fallo real (ver
+// ideas/repara/2026-12-05-qa-conexion-hogar-pro.md). No se han podido
+// ejecutar en el entorno de QA (descarga del emulador bloqueada): se
+// ejecutan con `npm run test:emulator` en cuanto haya emulador.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { admin, db, crearUsuario, llamar, idUnico, leerRegistro, leerNotificaciones, esperarA } = require('./helpers');
+
+async function escenario({ presupuestoEstimado } = {}) {
+  const pro = await crearUsuario();
+  const propietario = await crearUsuario();
+  const casaId = idUnico('casa');
+  await db.collection('casas').doc(casaId).set({ nombre: 'Piso de Luis', ownerUid: propietario.uid, members: [propietario.uid] });
+  const trabajoId = idUnico('trabajo-privado');
+  await db.collection('profesionales').doc(pro.uid).collection('trabajosPro').doc(trabajoId).set({
+    clienteId: 'cliente-1', clienteNombre: 'Luis', titulo: 'Reparación pérgola', tipo: 'reparacion', estado: 'abierto',
+    ...(presupuestoEstimado != null ? { presupuestoEstimado } : {}),
+  });
+  const { result: inv } = await llamar('invitarClienteAHogar', pro.idToken, {
+    trabajoProfesionalId: trabajoId, emailCliente: propietario.email,
+  });
+  const { error, result } = await llamar('responderInvitacionHogar', propietario.idToken, {
+    invitacionId: inv.invitacionId, aceptar: true, casaId,
+  });
+  assert.equal(error, undefined);
+  const v = result.vinculo;
+  return { pro, propietario, casaId, trabajoId, elementoId: v.elementoId, registroId: v.registroId, invitacionId: inv.invitacionId };
+}
+
+const LINEAS = [{ descripcion: 'Mano de obra', cantidad: 1, precioUnitario: 100, ivaPorcentaje: 21 }]; // total 121
+
+test('FLUJO: sin importe estimado, presupuesto -> aprobar -> cambio -> finalizar -> pago funciona de punta a punta', async () => {
+  const e = await escenario();
+  const ids = { casaId: e.casaId, elementoId: e.elementoId, registroId: e.registroId };
+
+  const c = await llamar('crearPresupuesto', e.pro.idToken, { ...ids, lineas: LINEAS });
+  assert.equal(c.error, undefined);
+  assert.equal((await llamar('enviarPresupuesto', e.pro.idToken, { ...ids, presupuestoId: c.result.presupuestoId })).error, undefined);
+  // el profesional no puede autoaprobarse
+  const auto = await llamar('responderPresupuesto', e.pro.idToken, { ...ids, presupuestoId: c.result.presupuestoId, aceptar: true });
+  assert.equal(auto.error.status, 'PERMISSION_DENIED');
+  const ok = await llamar('responderPresupuesto', e.propietario.idToken, { ...ids, presupuestoId: c.result.presupuestoId, aceptar: true });
+  assert.equal(ok.error, undefined);
+  assert.equal((await leerRegistro(e.casaId, e.elementoId, e.registroId)).presupuesto, 121);
+
+  const ca = await llamar('crearCambioAlcance', e.pro.idToken, { ...ids, titulo: 'Más madera', importeAdicional: 50 });
+  assert.equal(ca.error, undefined);
+  assert.equal((await llamar('responderCambioAlcance', e.pro.idToken, { ...ids, cambioAlcanceId: ca.result.cambioAlcanceId, aprobar: true })).error.status, 'PERMISSION_DENIED');
+  assert.equal((await llamar('responderCambioAlcance', e.propietario.idToken, { ...ids, cambioAlcanceId: ca.result.cambioAlcanceId, aprobar: true })).error, undefined);
+  assert.equal((await leerRegistro(e.casaId, e.elementoId, e.registroId)).presupuesto, 171);
+
+  assert.equal((await llamar('marcarTrabajoFinalizadoProfesional', e.pro.idToken, ids)).error, undefined);
+  assert.equal((await llamar('finalizarTrabajoPropietario', e.propietario.idToken, ids)).error, undefined);
+  assert.equal((await leerRegistro(e.casaId, e.elementoId, e.registroId)).estado, 'pendientePago');
+
+  assert.equal((await llamar('registrarPago', e.pro.idToken, { ...ids, importe: 171, fecha: Date.now() })).error.status, 'PERMISSION_DENIED');
+  assert.equal((await llamar('registrarPago', e.propietario.idToken, { ...ids, importe: 171, fecha: Date.now() })).error, undefined);
+  assert.equal((await leerRegistro(e.casaId, e.elementoId, e.registroId)).estado, 'terminado');
+});
+
+test('BUG-01 (alta): con importe estimado en el trabajo privado, el propietario NO puede aceptar el presupuesto formal del profesional', async () => {
+  const e = await escenario({ presupuestoEstimado: 220 });
+  const ids = { casaId: e.casaId, elementoId: e.elementoId, registroId: e.registroId };
+  assert.equal((await leerRegistro(e.casaId, e.elementoId, e.registroId)).estado, 'presupuestado');
+
+  const c = await llamar('crearPresupuesto', e.pro.idToken, { ...ids, lineas: LINEAS });
+  assert.equal(c.error, undefined);
+  assert.equal((await llamar('enviarPresupuesto', e.pro.idToken, { ...ids, presupuestoId: c.result.presupuestoId })).error, undefined);
+  const r = await llamar('responderPresupuesto', e.propietario.idToken, { ...ids, presupuestoId: c.result.presupuestoId, aceptar: true });
+  // Esperado: aceptado. Obtenido hoy: failed-precondition "Este registro ya tiene un presupuesto aceptado."
+  assert.equal(r.error, undefined, `aceptar falló: ${r.error && r.error.message}`);
+});
+
+test('BUG-02 (media): el profesional recibe aviso cuando el propietario confirma/finaliza el trabajo', async () => {
+  const e = await escenario();
+  const ids = { casaId: e.casaId, elementoId: e.elementoId, registroId: e.registroId };
+  assert.equal((await llamar('marcarTrabajoFinalizadoProfesional', e.pro.idToken, ids)).error, undefined);
+  assert.equal((await llamar('finalizarTrabajoPropietario', e.propietario.idToken, ids)).error, undefined);
+  let notis = [];
+  try {
+    notis = await esperarA(async () => {
+      const l = await leerNotificaciones(e.pro.uid);
+      return l.some((n) => n.tipo === 'trabajo_finalizado') ? l : null;
+    }, { timeoutMs: 4000 });
+  } catch (_) {
+    notis = await leerNotificaciones(e.pro.uid);
+  }
+  assert.ok(notis.some((n) => n.tipo === 'trabajo_finalizado'), 'el profesional no recibió ningún aviso de finalización');
+});
+
+test('BUG-03 (media): aceptar dos invitaciones del mismo trabajo privado no debe crear dos registros ni pisar el vínculo', async () => {
+  const pro = await crearUsuario();
+  const propietario = await crearUsuario();
+  const casaId = idUnico('casa');
+  await db.collection('casas').doc(casaId).set({ nombre: 'Casa', ownerUid: propietario.uid, members: [propietario.uid] });
+  const trabajoId = idUnico('trabajo-privado');
+  await db.collection('profesionales').doc(pro.uid).collection('trabajosPro').doc(trabajoId).set({
+    clienteId: 'c', clienteNombre: 'Luis', titulo: 'Piscina', tipo: 'reparacion', estado: 'abierto',
+  });
+  // dos códigos/invitaciones sobre el mismo trabajo (el código se pierde al cerrar la hoja y se vuelve a generar)
+  const a = await llamar('invitarClienteAHogar', pro.idToken, { trabajoProfesionalId: trabajoId, emailCliente: propietario.email });
+  const b = await llamar('invitarClienteAHogar', pro.idToken, { trabajoProfesionalId: trabajoId, emailCliente: propietario.email });
+  assert.equal(a.error, undefined);
+  assert.equal(b.error, undefined, 'la segunda invitación sobre el mismo trabajo debería rechazarse (ya hay una pendiente)');
+  const r1 = await llamar('responderInvitacionHogar', propietario.idToken, { invitacionId: a.result.invitacionId, aceptar: true, casaId });
+  assert.equal(r1.error, undefined);
+  const r2 = await llamar('responderInvitacionHogar', propietario.idToken, { invitacionId: b.result.invitacionId, aceptar: true, casaId });
+  assert.notEqual(r2.error, undefined, 'la segunda aceptación debería fallar: el trabajo ya está vinculado');
+});
+
+test('BUG-04 (media): tras aceptar, el custom claim registrosProId del profesional ya incluye el registro (Storage)', async () => {
+  const e = await escenario();
+  const u = await admin.auth().getUser(e.pro.uid);
+  const claims = u.customClaims || {};
+  assert.ok((claims.registrosProId || []).includes(e.registroId),
+    'responderInvitacionHogar no llama a sincronizarClaimsUid(profesionalUid): el pro no accede a fotos/documentos hasta reiniciar la app');
+});
+
+test('GAP: un código de profesional (invitacionesHogarAbiertas) pasado a joinCasa da not-found y gasta un intento (onboarding de Hogar)', async () => {
+  const pro = await crearUsuario();
+  const nuevo = await crearUsuario();
+  const trabajoId = idUnico('trabajo-privado');
+  await db.collection('profesionales').doc(pro.uid).collection('trabajosPro').doc(trabajoId).set({
+    clienteId: 'c', clienteNombre: 'Luis', titulo: 'X', tipo: 'otro', estado: 'abierto',
+  });
+  const { result } = await llamar('invitarClienteAHogar', pro.idToken, { trabajoProfesionalId: trabajoId, emailCliente: 'sin-cuenta-qa@test.local' });
+  const r = await llamar('joinCasa', nuevo.idToken, { joinCode: result.codigo });
+  assert.equal(r.error.status, 'NOT_FOUND');
+  const hoy = new Date().toISOString().slice(0, 10);
+  const intentos = await db.collection('intentosCodigo').doc(`${nuevo.uid}_joinCasa_${hoy}`).get();
+  assert.equal(intentos.data().intentos, 1);
+});
