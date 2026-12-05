@@ -170,8 +170,14 @@ async function generarCodigoUnico() {
     for (let i = 0; i < 6; i++) {
       code += JOIN_CODE_CHARS[Math.floor(Math.random() * JOIN_CODE_CHARS.length)];
     }
-    const existe = await db.collection('joinCodes').doc(code).get();
-    if (!existe.exists) return code;
+    // BUG-10 (diciembre 2026): mismo alfabeto que los códigos de
+    // invitación -- tampoco puede coincidir con uno de ellos.
+    const [existe, esInvitacion, esInvitacionHogar] = await Promise.all([
+      db.collection('joinCodes').doc(code).get(),
+      db.collection('invitacionesAbiertas').doc(code).get(),
+      db.collection('invitacionesHogarAbiertas').doc(code).get(),
+    ]);
+    if (!existe.exists && !esInvitacion.exists && !esInvitacionHogar.exists) return code;
   }
   throw new HttpsError('internal', 'No se pudo generar un código de casa único.');
 }
@@ -432,14 +438,23 @@ exports.activarModoProfesional = onCall({ region: REGION }, async (request) => {
 // -----------------------------------------------------------------------------
 const CODIGO_INVITACION_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
-async function generarCodigoInvitacionUnico() {
+// BUG-10 (QA conexión Hogar-Pro, diciembre 2026): antes comprobaba siempre
+// invitacionesAbiertas, también cuando el código se guardaba en
+// invitacionesHogarAbiertas, y nunca joinCodes (mismo alfabeto y longitud):
+// un mismo código podía ser a la vez de casa y de invitación, y el canje lo
+// trataría como el que no es. Ahora recibe la colección destino y descarta
+// también cualquier código de casa existente.
+async function generarCodigoInvitacionUnico(coleccion) {
   for (let intento = 0; intento < 10; intento++) {
     let code = '';
     for (let i = 0; i < 6; i++) {
       code += CODIGO_INVITACION_CHARS[Math.floor(Math.random() * CODIGO_INVITACION_CHARS.length)];
     }
-    const existe = await db.collection('invitacionesAbiertas').doc(code).get();
-    if (!existe.exists) return code;
+    const [existe, esCodigoCasa] = await Promise.all([
+      db.collection(coleccion).doc(code).get(),
+      db.collection('joinCodes').doc(code).get(),
+    ]);
+    if (!existe.exists && !esCodigoCasa.exists) return code;
   }
   throw new HttpsError('internal', 'No se pudo generar un código de invitación único.');
 }
@@ -587,7 +602,7 @@ exports.invitarProfesional = onCall({ region: REGION }, async (request) => {
   // Sin cuenta profesional encontrada -- código abierto para compartir a
   // mano. Válido 30 días; pasado ese plazo el propietario puede generar
   // otro sin problema (no hay límite de reintentos, es su propio contacto).
-  const codigo = await generarCodigoInvitacionUnico();
+  const codigo = await generarCodigoInvitacionUnico('invitacionesAbiertas');
   await db.collection('invitacionesAbiertas').doc(codigo).set({
     casaId,
     elementoId,
@@ -948,7 +963,7 @@ exports.invitarClienteAHogar = onCall({ region: REGION }, async (request) => {
     return { ok: true, tipo: 'directa', invitacionId: invitacionRef.id };
   }
 
-  const codigo = await generarCodigoInvitacionUnico();
+  const codigo = await generarCodigoInvitacionUnico('invitacionesHogarAbiertas');
   await db.collection('invitacionesHogarAbiertas').doc(codigo).set({
     ...datosTrabajo,
     contactoEmail: email || null,
