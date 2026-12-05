@@ -20,6 +20,14 @@ class AppError {
     _mostrar(context, message, icon: Icons.error_outline);
   }
 
+  /// Solo registra el error en Crashlytics, sin SnackBar. Para errores que
+  /// se muestran dentro de una hoja inferior con `AvisoEnLinea` (un SnackBar
+  /// lanzado desde una hoja modal sale detrás de ella y no se ve; prueba
+  /// del CEO, 2026-12-05).
+  static void registrar(Object error, [StackTrace? stackTrace]) {
+    FirebaseCrashlytics.instance.recordError(error, stackTrace, fatal: false);
+  }
+
   static void showSuccess(BuildContext context, String message) {
     _mostrar(context, message, icon: Icons.check_circle_outline);
   }

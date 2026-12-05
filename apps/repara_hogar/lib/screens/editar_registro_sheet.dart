@@ -36,6 +36,7 @@ import 'package:repara_core/registro.dart';
 import 'package:repara_core/registro_service.dart';
 import 'package:repara_core/design_tokens.dart';
 import 'package:repara_ui/app_error.dart';
+import 'package:repara_ui/aviso_en_linea.dart';
 import '../widgets/selector_profesional_field.dart';
 
 Future<void> mostrarEditarRegistroSheet(
@@ -100,6 +101,9 @@ class _EditarRegistroFormState extends State<_EditarRegistroForm> {
   );
   late bool _pagaAPlazos = widget.registro.plazoFrecuenciaMeses != null;
   bool _guardando = false;
+  // Error al guardar, dentro de la hoja: un SnackBar saldría detrás de
+  // ella y no se vería (prueba del CEO, 2026-12-05).
+  String? _errorAccion;
   bool _mostrarErrorTitulo = false;
 
   @override
@@ -120,7 +124,10 @@ class _EditarRegistroFormState extends State<_EditarRegistroForm> {
       setState(() => _mostrarErrorTitulo = true);
       return;
     }
-    setState(() => _guardando = true);
+    setState(() {
+      _guardando = true;
+      _errorAccion = null;
+    });
     final descripcion = _descripcionCtrl.text.trim();
     // Se escribe explícitamente null (no se omite la clave) cuando el
     // campo queda vacío -- RegistroService.actualizar() pasa el mapa tal
@@ -163,12 +170,8 @@ class _EditarRegistroFormState extends State<_EditarRegistroForm> {
       if (mounted) Navigator.pop(context);
     } catch (e, st) {
       if (mounted) {
-        AppError.show(
-          context,
-          'No se pudieron guardar los cambios.',
-          error: e,
-          stackTrace: st,
-        );
+        AppError.registrar(e, st);
+        setState(() => _errorAccion = 'No se pudieron guardar los cambios.');
       }
     } finally {
       if (mounted) setState(() => _guardando = false);
@@ -269,6 +272,10 @@ class _EditarRegistroFormState extends State<_EditarRegistroForm> {
                 ),
             ],
             const SizedBox(height: ReparaSpace.s5),
+            if (_errorAccion != null) ...[
+              AvisoEnLinea(mensaje: _errorAccion!),
+              const SizedBox(height: ReparaSpace.s3),
+            ],
             FilledButton(
               onPressed: _guardando ? null : _guardar,
               child: _guardando

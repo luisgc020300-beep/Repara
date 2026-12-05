@@ -44,6 +44,7 @@ import 'package:repara_core/profesional_service.dart';
 import 'package:repara_core/design_tokens.dart';
 import 'package:repara_ui/app_dialog.dart';
 import 'package:repara_ui/app_error.dart';
+import 'package:repara_ui/aviso_en_linea.dart';
 import 'package:repara_ui/ayuda_primer_uso.dart';
 import '../widgets/boton_ajustes_pro.dart';
 import 'package:repara_ui/ios_list.dart';
@@ -1058,6 +1059,9 @@ class _EditorCitaSheetState extends State<_EditorCitaSheet> {
   RegistroProRef? _trabajoVinculado;
   late bool _compartida;
   bool _guardando = false;
+  // Error al guardar, dentro de la hoja: un SnackBar saldría detrás de
+  // ella y no se vería (prueba del CEO, 2026-12-05).
+  String? _errorAccion;
   // Aviso en el propio campo: un SnackBar sale detrás de la hoja modal y no
   // se ve (prueba del CEO, 2026-12-05).
   bool _mostrarErrorTitulo = false;
@@ -1154,7 +1158,10 @@ class _EditorCitaSheetState extends State<_EditorCitaSheet> {
       setState(() => _mostrarErrorTitulo = true);
       return;
     }
-    setState(() => _guardando = true);
+    setState(() {
+      _guardando = true;
+      _errorAccion = null;
+    });
     final fechaCompleta = _todoElDia
         ? _fecha
         : DateTime(
@@ -1212,12 +1219,8 @@ class _EditorCitaSheetState extends State<_EditorCitaSheet> {
       if (mounted) Navigator.pop(context);
     } catch (e, st) {
       if (mounted) {
-        AppError.show(
-          context,
-          'No se pudo guardar la cita.',
-          error: e,
-          stackTrace: st,
-        );
+        AppError.registrar(e, st);
+        setState(() => _errorAccion = 'No se pudo guardar la cita.');
       }
     } finally {
       if (mounted) setState(() => _guardando = false);
@@ -1237,12 +1240,8 @@ class _EditorCitaSheetState extends State<_EditorCitaSheet> {
       if (mounted) Navigator.pop(context);
     } catch (e, st) {
       if (mounted) {
-        AppError.show(
-          context,
-          'No se pudo eliminar la cita.',
-          error: e,
-          stackTrace: st,
-        );
+        AppError.registrar(e, st);
+        setState(() => _errorAccion = 'No se pudo eliminar la cita.');
       }
     }
   }
@@ -1254,12 +1253,8 @@ class _EditorCitaSheetState extends State<_EditorCitaSheet> {
       if (mounted) Navigator.pop(context);
     } catch (e, st) {
       if (mounted) {
-        AppError.show(
-          context,
-          'No se pudo actualizar la cita.',
-          error: e,
-          stackTrace: st,
-        );
+        AppError.registrar(e, st);
+        setState(() => _errorAccion = 'No se pudo actualizar la cita.');
       }
     }
   }
@@ -1372,6 +1367,10 @@ class _EditorCitaSheetState extends State<_EditorCitaSheet> {
                   onChanged: (v) => setState(() => _compartida = v),
                 ),
               const SizedBox(height: ReparaSpace.s4),
+              if (_errorAccion != null) ...[
+                AvisoEnLinea(mensaje: _errorAccion!),
+                const SizedBox(height: ReparaSpace.s3),
+              ],
               FilledButton(
                 onPressed: _guardando ? null : _guardar,
                 child: _guardando

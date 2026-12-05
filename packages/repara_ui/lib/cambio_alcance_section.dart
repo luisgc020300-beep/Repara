@@ -32,6 +32,7 @@ import 'package:repara_core/registro.dart' show RolEnTrabajo;
 
 import 'app_dialog.dart';
 import 'app_error.dart';
+import 'aviso_en_linea.dart';
 import 'package:repara_core/design_tokens.dart';
 import 'ios_list.dart';
 
@@ -468,6 +469,9 @@ class _FormularioCambioSheetState extends State<_FormularioCambioSheet> {
   final _importeCtrl = TextEditingController();
   final List<_LineaFoto> _fotos = [];
   bool _guardando = false;
+  // Error al guardar, dentro de la hoja: un SnackBar saldría detrás de
+  // ella y no se vería (prueba del CEO, 2026-12-05).
+  String? _errorAccion;
   // Aviso en el propio campo: un SnackBar sale detrás de la hoja modal y no
   // se ve (prueba del CEO, 2026-12-05).
   bool _mostrarErrorTitulo = false;
@@ -570,7 +574,10 @@ class _FormularioCambioSheetState extends State<_FormularioCambioSheet> {
       setState(() => _mostrarErrorTitulo = true);
       return;
     }
-    setState(() => _guardando = true);
+    setState(() {
+      _guardando = true;
+      _errorAccion = null;
+    });
     try {
       final urls = <String>[];
       for (final f in _fotos) {
@@ -608,21 +615,13 @@ class _FormularioCambioSheetState extends State<_FormularioCambioSheet> {
       }
     } on FirebaseFunctionsException catch (e, st) {
       if (mounted) {
-        AppError.show(
-          context,
-          e.message ?? 'No se pudo enviar la solicitud.',
-          error: e,
-          stackTrace: st,
-        );
+        AppError.registrar(e, st);
+        setState(() => _errorAccion = e.message ?? 'No se pudo enviar la solicitud.');
       }
     } catch (e, st) {
       if (mounted) {
-        AppError.show(
-          context,
-          'No se pudo enviar la solicitud.',
-          error: e,
-          stackTrace: st,
-        );
+        AppError.registrar(e, st);
+        setState(() => _errorAccion = 'No se pudo enviar la solicitud.');
       }
     } finally {
       if (mounted) setState(() => _guardando = false);
@@ -739,6 +738,10 @@ class _FormularioCambioSheetState extends State<_FormularioCambioSheet> {
               label: Text(_fotos.isEmpty ? 'Añadir fotos' : 'Añadir más fotos'),
             ),
             const SizedBox(height: ReparaSpace.s4),
+            if (_errorAccion != null) ...[
+              AvisoEnLinea(mensaje: _errorAccion!),
+              const SizedBox(height: ReparaSpace.s3),
+            ],
             FilledButton(
               onPressed: _guardando ? null : _enviar,
               child: _guardando

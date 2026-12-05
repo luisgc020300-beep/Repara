@@ -14,6 +14,7 @@ import '../services/contacto_service.dart';
 import 'package:repara_core/design_tokens.dart';
 import 'package:repara_ui/app_dialog.dart';
 import 'package:repara_ui/app_error.dart';
+import 'package:repara_ui/aviso_en_linea.dart';
 
 Future<void> mostrarNuevoContactoSheet(
   BuildContext context, {
@@ -54,6 +55,9 @@ class _NuevoContactoFormState extends State<_NuevoContactoForm> {
   );
   late TipoContacto _tipo = widget.existente?.tipo ?? TipoContacto.particular;
   bool _guardando = false;
+  // Error al guardar, dentro de la hoja: un SnackBar saldría detrás de
+  // ella y no se vería (prueba del CEO, 2026-12-05).
+  String? _errorAccion;
 
   /// Aviso en el propio campo. Antes además salía un SnackBar de
   /// AppError.show, pero desde una hoja modal se pinta detrás de la hoja y no
@@ -111,7 +115,10 @@ class _NuevoContactoFormState extends State<_NuevoContactoForm> {
       // guardar, igual que si la comprobación nunca hubiera existido.
     }
     if (!mounted) return;
-    setState(() => _guardando = true);
+    setState(() {
+      _guardando = true;
+      _errorAccion = null;
+    });
     final contacto = Contacto(
       id: widget.existente?.id ?? '',
       nombre: nombre,
@@ -135,12 +142,8 @@ class _NuevoContactoFormState extends State<_NuevoContactoForm> {
       if (mounted) Navigator.pop(context);
     } catch (e, st) {
       if (mounted) {
-        AppError.show(
-          context,
-          'No se pudo guardar el contacto.',
-          error: e,
-          stackTrace: st,
-        );
+        AppError.registrar(e, st);
+        setState(() => _errorAccion = 'No se pudo guardar el contacto.');
       }
     } finally {
       if (mounted) setState(() => _guardando = false);
@@ -226,6 +229,10 @@ class _NuevoContactoFormState extends State<_NuevoContactoForm> {
               ),
             ),
             const SizedBox(height: ReparaSpace.s5),
+            if (_errorAccion != null) ...[
+              AvisoEnLinea(mensaje: _errorAccion!),
+              const SizedBox(height: ReparaSpace.s3),
+            ],
             SizedBox(
               width: double.infinity,
               child: FilledButton(

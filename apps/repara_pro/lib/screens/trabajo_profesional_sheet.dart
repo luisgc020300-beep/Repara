@@ -103,6 +103,9 @@ class _EditorTrabajoProfesionalSheetState
   late final String? _clienteIdInicial =
       widget.existente?.clienteId ?? widget.clienteId;
   bool _guardando = false;
+  // Error al guardar, dentro de la hoja: un SnackBar saldría detrás de
+  // ella y no se vería (prueba del CEO, 2026-12-05).
+  String? _errorAccion;
   bool _mostrarErrorTitulo = false;
   // Avisos de validación en la propia hoja, nunca con AppError.show: el
   // SnackBar sale detrás de la hoja modal y no se ve (prueba del CEO,
@@ -233,7 +236,10 @@ class _EditorTrabajoProfesionalSheetState
       });
       return;
     }
-    setState(() => _guardando = true);
+    setState(() {
+      _guardando = true;
+      _errorAccion = null;
+    });
     final presupuesto = double.tryParse(
       _presupuestoCtrl.text.trim().replaceAll(',', '.'),
     );
@@ -266,12 +272,8 @@ class _EditorTrabajoProfesionalSheetState
       if (mounted) Navigator.pop(context);
     } catch (e, st) {
       if (mounted) {
-        AppError.show(
-          context,
-          'No se pudo guardar el trabajo.',
-          error: e,
-          stackTrace: st,
-        );
+        AppError.registrar(e, st);
+        setState(() => _errorAccion = 'No se pudo guardar el trabajo.');
       }
     } finally {
       if (mounted) setState(() => _guardando = false);
@@ -473,6 +475,10 @@ class _EditorTrabajoProfesionalSheetState
                   ),
                 ],
                 const SizedBox(height: ReparaSpace.s4),
+                if (_errorAccion != null) ...[
+                  AvisoEnLinea(mensaje: _errorAccion!),
+                  const SizedBox(height: ReparaSpace.s3),
+                ],
                 FilledButton(
                   onPressed: _guardando ? null : _guardar,
                   child: _guardando
