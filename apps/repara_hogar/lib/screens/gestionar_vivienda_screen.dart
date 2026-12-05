@@ -9,6 +9,7 @@ import 'dart:async';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:flutter/material.dart';
 import 'package:repara_core/analytics_service.dart';
+import 'package:repara_core/codigo_invitacion.dart';
 import 'package:repara_core/invitacion_service.dart';
 
 import '../models/casa.dart';
@@ -43,14 +44,18 @@ class _GestionarViviendaScreenState extends State<GestionarViviendaScreen> {
   }
 
   Future<void> _canjearCodigoTrabajo() async {
-    final codigo = await AppDialog.promptText(
+    final bruto = await AppDialog.promptText(
       context,
       title: 'Código de invitación',
       hint: 'Ej. AB12CD',
       confirmLabel: 'Canjear',
       textCapitalization: TextCapitalization.characters,
     );
-    if (codigo == null || codigo.isEmpty || !mounted) return;
+    if (bruto == null || !mounted) return;
+    // Pegado desde WhatsApp: espacios, guiones o minúsculas (ver
+    // repara_core/codigo_invitacion.dart).
+    final codigo = normalizarCodigo(bruto);
+    if (codigo.isEmpty) return;
     try {
       final resultado = await InvitacionService.canjearCodigo(codigo);
       if (mounted) {
@@ -75,14 +80,18 @@ class _GestionarViviendaScreenState extends State<GestionarViviendaScreen> {
   // invitación aparece sola en "Solicitudes de profesionales" en Inicio
   // (_SolicitudesProfesionales ya existente, sin cambios).
   Future<void> _canjearCodigoProfesional() async {
-    final codigo = await AppDialog.promptText(
+    final bruto = await AppDialog.promptText(
       context,
       title: 'Código de invitación',
       hint: 'Ej. AB12CD',
       confirmLabel: 'Canjear',
       textCapitalization: TextCapitalization.characters,
     );
-    if (codigo == null || codigo.isEmpty || !mounted) return;
+    if (bruto == null || !mounted) return;
+    // Pegado desde WhatsApp: espacios, guiones o minúsculas (ver
+    // repara_core/codigo_invitacion.dart).
+    final codigo = normalizarCodigo(bruto);
+    if (codigo.isEmpty) return;
     try {
       final resultado = await InvitacionHogarService.canjearCodigo(codigo);
       if (mounted) {
@@ -226,14 +235,18 @@ class _SeccionTusCasasState extends State<_SeccionTusCasas> {
   }
 
   Future<void> _unirseAOtraCasa() async {
-    final codigo = await AppDialog.promptText(
+    final bruto = await AppDialog.promptText(
       context,
       title: 'Código de la casa',
       hint: 'Ej. AB12CD',
       confirmLabel: 'Unirme',
       textCapitalization: TextCapitalization.characters,
     );
-    if (codigo == null || codigo.isEmpty || !mounted) return;
+    if (bruto == null || !mounted) return;
+    // Pegado desde WhatsApp: espacios, guiones o minúsculas (ver
+    // repara_core/codigo_invitacion.dart).
+    final codigo = normalizarCodigo(bruto);
+    if (codigo.isEmpty) return;
     setState(() => _procesando = true);
     try {
       await CasaService.joinCasa(codigo);

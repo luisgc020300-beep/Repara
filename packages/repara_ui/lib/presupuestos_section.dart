@@ -495,7 +495,31 @@ class _LineaEnEdicion {
   final cantidadCtrl = TextEditingController(text: '1');
   final precioCtrl = TextEditingController();
   final ivaCtrl = TextEditingController(text: '21');
+
+  /// Error del campo Precio tras intentar guardar (null si no hay).
+  String? precioError;
 }
+
+/// Precio de una línea tal como lo escribe el profesional ("180", "180,50",
+/// "180.50 €"). Devuelve null si está vacío, no es un número o es negativo
+/// -- antes un precio vacío se guardaba en silencio como 0 € (revisión de
+/// Pro, 2026-12-04). Un 0 escrito a propósito sí vale (p. ej. "Desplazamiento
+/// gratis").
+double? parsearPrecioLinea(String texto) {
+  var limpio = texto.replaceAll('€', '').replaceAll(' ', '');
+  // "1.234,50" (formato español con separador de miles) -> "1234.50".
+  if (limpio.contains(',') && limpio.contains('.')) {
+    limpio = limpio.replaceAll('.', '');
+  }
+  limpio = limpio.replaceAll(',', '.');
+  if (limpio.isEmpty) return null;
+  final valor = double.tryParse(limpio);
+  if (valor == null || valor.isNaN || valor.isInfinite || valor < 0) return null;
+  return valor;
+}
+
+/// Cómo terminó «Enviar al propietario» en el editor.
+enum _ResultadoEnvio { enviado, soloBorrador }
 
 class _EditorPresupuestoSheetState extends State<_EditorPresupuestoSheet> {
   final _notasCtrl = TextEditingController();
@@ -680,7 +704,12 @@ class _EditorPresupuestoSheetState extends State<_EditorPresupuestoSheet> {
     return total;
   }
 
-  Future<void> _guardarYEnviar() async {
+  /// Guarda el presupuesto y, si [enviar], lo envía al propietario en el
+  /// mismo paso (revisión de Pro, 2026-12-04: con "Guardar como borrador"
+  /// como único botón, el profesional creía que lo había mandado y el
+  /// cliente nunca lo recibía). "Guardar como borrador" sigue existiendo
+  /// como acción secundaria.
+  Future<void> _guardar({required bool enviar}) async {
     final lineasValidas = _lineas
         .where((l) => l.descripcionCtrl.text.trim().isNotEmpty)
         .toList();
@@ -688,66 +717,79 @@ class _EditorPresupuestoSheetState extends State<_EditorPresupuestoSheet> {
       AppError.show(context, 'Añade al menos una línea con descripción.');
       return;
     }
+    var hayErrores = false;
+    setState(() {
+      for (final l in _lineas) {
+        final conDescripcion = l.descripcionCtrl.text.trim().isNotEmpty;
+        final precioOk = parsearPrecioLinea(l.precioCtrl.text) != null;
+        l.precioError = conDescripcion && !precioOk ? 'Pon un precio' : null;
+        if (l.precioError != null) hayErrores = true;
+      }
+    });
+    if (hayErrores) return;
+
     setState(() => _guardando = true);
     try {
       final lineas = lineasValidas
           .map(
-            (l) => (
+            (l) => LineaPresupuesto(
               descripcion: l.descripcionCtrl.text.trim(),
               cantidad:
                   double.tryParse(l.cantidadCtrl.text.replaceAll(',', '.')) ??
                   1,
-              precioUnitario:
-                  double.tryParse(l.precioCtrl.text.replaceAll(',', '.')) ?? 0,
+              precioUnitario: parsearPrecioLinea(l.precioCtrl.text)!,
               ivaPorcentaje:
                   double.tryParse(l.ivaCtrl.text.replaceAll(',', '.')) ?? 21,
             ),
           )
           .toList();
+      final notas = _notasCtrl.text.trim().isEmpty
+          ? null
+          : _notasCtrl.text.trim();
+      final String? presupuestoId;
       if (widget.presupuestoAnteriorId != null) {
-        await PresupuestoService.crearNuevaVersion(
+        presupuestoId = await PresupuestoService.crearNuevaVersion(
           casaId: widget.casaId,
           elementoId: widget.elementoId,
           registroId: widget.registroId,
           presupuestoAnteriorId: widget.presupuestoAnteriorId!,
-          lineas: lineas
-              .map(
-                (l) => LineaPresupuesto(
-                  descripcion: l.descripcion,
-                  cantidad: l.cantidad,
-                  precioUnitario: l.precioUnitario,
-                  ivaPorcentaje: l.ivaPorcentaje,
-                ),
-              )
-              .toList(),
-          notas: _notasCtrl.text.trim().isEmpty ? null : _notasCtrl.text.trim(),
+          lineas: lineas,
+          notas: notas,
         );
       } else {
-        await PresupuestoService.crear(
+        presupuestoId = await PresupuestoService.crear(
           casaId: widget.casaId,
           elementoId: widget.elementoId,
           registroId: widget.registroId,
-          lineas: lineas
-              .map(
-                (l) => LineaPresupuesto(
-                  descripcion: l.descripcion,
-                  cantidad: l.cantidad,
-                  precioUnitario: l.precioUnitario,
-                  ivaPorcentaje: l.ivaPorcentaje,
-                ),
-              )
-              .toList(),
-          notas: _notasCtrl.text.trim().isEmpty ? null : _notasCtrl.text.trim(),
+          lineas: lineas,
+          notas: notas,
         );
       }
       unawaited(AnalyticsService.quoteCreated(numLineas: lineasValidas.length));
       if (widget.presupuestoAnteriorId == null) {
         await _guardarPlantilla(lineasValidas);
       }
-      if (mounted) {
-        AppError.showSuccess(context, 'Presupuesto guardado como borrador.');
-        Navigator.pop(context);
+
+      if (!enviar) {
+        if (mounted) {
+          AppError.showSuccess(context, 'Presupuesto guardado como borrador.');
+          Navigator.pop(context);
+        }
+        return;
       }
+
+      // Ya está guardado: pase lo que pase con el envío, la hoja se cierra
+      // para no crear un segundo borrador al reintentar. Si el envío falla,
+      // el borrador queda con su botón «Enviar al propietario» en la tarjeta.
+      final resultado = await _enviarRecienCreado(presupuestoId);
+      if (!mounted) return;
+      if (resultado == _ResultadoEnvio.enviado) {
+        AppError.showSuccess(
+          context,
+          'Presupuesto enviado. Te avisaremos cuando responda.',
+        );
+      }
+      Navigator.pop(context);
     } on FirebaseFunctionsException catch (e, st) {
       if (mounted) {
         AppError.show(
@@ -769,6 +811,38 @@ class _EditorPresupuestoSheetState extends State<_EditorPresupuestoSheet> {
     } finally {
       if (mounted) setState(() => _guardando = false);
     }
+  }
+
+  Future<_ResultadoEnvio> _enviarRecienCreado(String? presupuestoId) async {
+    const aviso =
+        'Presupuesto guardado como borrador, pero no se pudo enviar. '
+        'Envíalo con el botón «Enviar al propietario» de su tarjeta.';
+    if (presupuestoId == null) {
+      if (mounted) AppError.show(context, aviso);
+      return _ResultadoEnvio.soloBorrador;
+    }
+    try {
+      await PresupuestoService.enviar(
+        casaId: widget.casaId,
+        elementoId: widget.elementoId,
+        registroId: widget.registroId,
+        presupuestoId: presupuestoId,
+      );
+      return _ResultadoEnvio.enviado;
+    } on FirebaseFunctionsException catch (e, st) {
+      if (mounted) {
+        final motivo = e.message?.trim() ?? '';
+        AppError.show(
+          context,
+          motivo.isEmpty ? aviso : 'Presupuesto guardado como borrador, pero no se pudo enviar: $motivo',
+          error: e,
+          stackTrace: st,
+        );
+      }
+    } catch (e, st) {
+      if (mounted) AppError.show(context, aviso, error: e, stackTrace: st);
+    }
+    return _ResultadoEnvio.soloBorrador;
   }
 
   @override
@@ -809,7 +883,7 @@ class _EditorPresupuestoSheetState extends State<_EditorPresupuestoSheet> {
                     const SizedBox(width: ReparaSpace.s1),
                     Expanded(
                       child: Text(
-                        'Rellenado con las líneas de tu último presupuesto -- edítalas o bórralas libremente.',
+                        'Rellenado con las líneas de tu último presupuesto. Edítalas o bórralas libremente.',
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
                     ),
@@ -902,9 +976,15 @@ class _EditorPresupuestoSheetState extends State<_EditorPresupuestoSheet> {
                                   const TextInputType.numberWithOptions(
                                     decimal: true,
                                   ),
-                              decoration: const InputDecoration(
+                              onChanged: (_) {
+                                if (l.precioError != null) {
+                                  setState(() => l.precioError = null);
+                                }
+                              },
+                              decoration: InputDecoration(
                                 labelText: 'Precio (€)',
                                 isDense: true,
+                                errorText: l.precioError,
                               ),
                             ),
                           ),
@@ -965,7 +1045,7 @@ class _EditorPresupuestoSheetState extends State<_EditorPresupuestoSheet> {
               ),
               const SizedBox(height: ReparaSpace.s4),
               FilledButton(
-                onPressed: _guardando ? null : _guardarYEnviar,
+                onPressed: _guardando ? null : () => _guardar(enviar: true),
                 child: _guardando
                     ? SizedBox(
                         width: 20,
@@ -975,7 +1055,12 @@ class _EditorPresupuestoSheetState extends State<_EditorPresupuestoSheet> {
                           color: context.colors.brandOn,
                         ),
                       )
-                    : const Text('Guardar como borrador'),
+                    : const Text('Enviar al propietario'),
+              ),
+              const SizedBox(height: ReparaSpace.s2),
+              OutlinedButton(
+                onPressed: _guardando ? null : () => _guardar(enviar: false),
+                child: const Text('Guardar como borrador'),
               ),
             ],
           ),

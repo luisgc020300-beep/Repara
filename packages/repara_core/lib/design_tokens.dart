@@ -467,6 +467,33 @@ ThemeData _buildReparaTheme(Brightness brightness) {
       ),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
     ),
+    // Control segmentado (rediseño de Trabajos en Pro, diciembre 2026): mismo
+    // lenguaje que el chipTheme de arriba -- seleccionado relleno de
+    // brandStrong con texto brandOn, sin seleccionar transparente con borde
+    // fino -- y 48 dp de alto para que se pulse bien con un dedo. Hogar no
+    // usa SegmentedButton todavía: sin riesgo de regresión allí.
+    segmentedButtonTheme: SegmentedButtonThemeData(
+      style: ButtonStyle(
+        backgroundColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.selected)
+              ? palette.brandStrong
+              : Colors.transparent,
+        ),
+        foregroundColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.selected)
+              ? palette.brandOn
+              : palette.ink,
+        ),
+        side: WidgetStatePropertyAll(BorderSide(color: palette.border)),
+        minimumSize: const WidgetStatePropertyAll(Size(0, 48)),
+        padding: const WidgetStatePropertyAll(
+          EdgeInsets.symmetric(horizontal: 8),
+        ),
+        textStyle: const WidgetStatePropertyAll(
+          TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+        ),
+      ),
+    ),
     // Icono y texto de la pestaña activa sobre la barra inferior -> `acento`.
     bottomNavigationBarTheme: BottomNavigationBarThemeData(
       backgroundColor: palette.surface,
