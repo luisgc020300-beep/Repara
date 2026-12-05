@@ -3,7 +3,7 @@
 // «Tengo un código» del onboarding (revisión de Pro, 2026-12-04). El canje
 // real se sustituye con OnboardingCasaScreen.canjearCodigo; la lógica de
 // qué función se llama está en canje_codigo_hogar_test.dart.
-import 'package:cloud_functions/cloud_functions.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:repara_core/design_tokens.dart';
@@ -45,7 +45,11 @@ void main() {
 
   testWidgets('código que no existe: un único error claro', (tester) async {
     await tester.pumpWidget(envolver(
-      (_) async => throw FirebaseFunctionsException(code: 'not-found', message: 'No existe ninguna casa con ese código.'),
+      (_) async => throw FirebaseException(
+        plugin: 'firebase_functions',
+        code: 'not-found',
+        message: 'No existe ninguna casa con ese código.',
+      ),
     ));
     await tester.tap(find.text('Tengo un código'));
     await tester.pumpAndSettle();

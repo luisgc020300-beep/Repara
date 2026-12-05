@@ -5,12 +5,14 @@
 // llamadas reales a las Cloud Functions se sustituyen por funciones falsas;
 // el comportamiento del servidor (límite de intentos, ya usado, caducado)
 // está cubierto en functions-tests.
-import 'package:cloud_functions/cloud_functions.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:repara_hogar/services/canje_codigo_hogar.dart';
 
-FirebaseFunctionsException _error(String code, [String message = 'x']) =>
-    FirebaseFunctionsException(code: code, message: message);
+// FirebaseException (lo que extiende FirebaseFunctionsException): su
+// constructor es público y canjearCodigoHogar solo mira `code`.
+FirebaseException _error(String code, [String message = 'x']) =>
+    FirebaseException(plugin: 'firebase_functions', code: code, message: message);
 
 void main() {
   test('código de profesional: no intenta unirse a ninguna casa', () async {
@@ -75,7 +77,7 @@ void main() {
           return 'casa-1';
         },
       ),
-      throwsA(isA<FirebaseFunctionsException>().having((e) => e.code, 'code', 'failed-precondition')),
+      throwsA(isA<FirebaseException>().having((e) => e.code, 'code', 'failed-precondition')),
     );
     expect(intentosCasa, 0);
   });
@@ -91,7 +93,7 @@ void main() {
           return 'casa-1';
         },
       ),
-      throwsA(isA<FirebaseFunctionsException>()),
+      throwsA(isA<FirebaseException>()),
     );
     expect(intentosCasa, 0);
   });
@@ -103,7 +105,7 @@ void main() {
         canjearProfesional: (c) async => throw _error('not-found'),
         unirseACasa: (c) async => throw _error('not-found', 'No existe ninguna casa con ese código.'),
       ),
-      throwsA(isA<FirebaseFunctionsException>().having((e) => e.code, 'code', 'not-found')),
+      throwsA(isA<FirebaseException>().having((e) => e.code, 'code', 'not-found')),
     );
   });
 
