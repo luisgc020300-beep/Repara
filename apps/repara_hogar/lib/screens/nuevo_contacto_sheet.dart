@@ -55,10 +55,9 @@ class _NuevoContactoFormState extends State<_NuevoContactoForm> {
   late TipoContacto _tipo = widget.existente?.tipo ?? TipoContacto.particular;
   bool _guardando = false;
 
-  /// Eco visual en el propio campo del mismo error que ya muestra el
-  /// snackbar de [AppError.show] -- mismo criterio que nuevo_elemento_
-  /// screen.dart: no sustituye ese aviso, hace más fácil ver qué campo
-  /// exacto falta sin tener que recordar el mensaje que acaba de desaparecer.
+  /// Aviso en el propio campo. Antes además salía un SnackBar de
+  /// AppError.show, pero desde una hoja modal se pinta detrás de la hoja y no
+  /// se ve (prueba del CEO, 2026-12-05): el aviso vive solo en el campo.
   bool _mostrarErrorNombre = false;
   bool _mostrarErrorTelefono = false;
 
@@ -80,10 +79,6 @@ class _NuevoContactoFormState extends State<_NuevoContactoForm> {
         _mostrarErrorNombre = faltaNombre;
         _mostrarErrorTelefono = faltaTelefono;
       });
-      AppError.show(
-        context,
-        'Completa el nombre y el teléfono para guardar el contacto.',
-      );
       return;
     }
     // Evitar duplicados (CEO, noviembre 2026): mismo criterio que ya usa

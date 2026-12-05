@@ -115,8 +115,9 @@ class _EditarRegistroFormState extends State<_EditarRegistroForm> {
   Future<void> _guardar() async {
     final titulo = _tituloCtrl.text.trim();
     if (titulo.isEmpty) {
+      // Solo en el campo: un SnackBar sale detrás de la hoja modal y no se
+      // ve (prueba del CEO, 2026-12-05).
       setState(() => _mostrarErrorTitulo = true);
-      AppError.show(context, 'Escribe un título para el evento.');
       return;
     }
     setState(() => _guardando = true);
@@ -197,7 +198,9 @@ class _EditarRegistroFormState extends State<_EditarRegistroForm> {
               controller: _tituloCtrl,
               decoration: InputDecoration(
                 labelText: 'Título',
-                errorText: _mostrarErrorTitulo ? 'Obligatorio' : null,
+                errorText: _mostrarErrorTitulo
+                    ? 'Escribe un título para el evento.'
+                    : null,
               ),
               onChanged: (_) {
                 if (_mostrarErrorTitulo) {
