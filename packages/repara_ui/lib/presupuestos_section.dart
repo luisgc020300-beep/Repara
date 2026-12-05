@@ -30,6 +30,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app_dialog.dart';
 import 'app_error.dart';
+import 'aviso_en_linea.dart';
 import 'package:repara_core/design_tokens.dart';
 import 'presupuesto_pdf.dart';
 
@@ -498,6 +499,10 @@ class _LineaEnEdicion {
 
   /// Error del campo Precio tras intentar guardar (null si no hay).
   String? precioError;
+
+  /// Error del campo Descripción tras intentar guardar sin ninguna línea
+  /// descrita (null si no hay).
+  String? descripcionError;
 }
 
 /// Precio de una línea tal como lo escribe el profesional ("180", "180,50",
@@ -525,6 +530,9 @@ class _EditorPresupuestoSheetState extends State<_EditorPresupuestoSheet> {
   final _notasCtrl = TextEditingController();
   final List<_LineaEnEdicion> _lineas = [_LineaEnEdicion()];
   bool _guardando = false;
+  // Error al guardar, dentro de la hoja: un SnackBar saldría detrás de
+  // ella y no se vería (prueba del CEO, 2026-12-05).
+  String? _errorAccion;
   bool _desdePlantilla = false;
   List<ConceptoFrecuente> _conceptos = const [];
 
@@ -714,7 +722,12 @@ class _EditorPresupuestoSheetState extends State<_EditorPresupuestoSheet> {
         .where((l) => l.descripcionCtrl.text.trim().isNotEmpty)
         .toList();
     if (lineasValidas.isEmpty) {
-      AppError.show(context, 'Añade al menos una línea con descripción.');
+      // En el campo, no con AppError.show: el SnackBar sale detrás de la
+      // hoja modal y no se ve (prueba del CEO, 2026-12-05).
+      setState(
+        () => _lineas.first.descripcionError =
+            'Añade al menos una línea con descripción.',
+      );
       return;
     }
     var hayErrores = false;
@@ -728,7 +741,10 @@ class _EditorPresupuestoSheetState extends State<_EditorPresupuestoSheet> {
     });
     if (hayErrores) return;
 
-    setState(() => _guardando = true);
+    setState(() {
+      _guardando = true;
+      _errorAccion = null;
+    });
     try {
       final lineas = lineasValidas
           .map(
@@ -792,21 +808,13 @@ class _EditorPresupuestoSheetState extends State<_EditorPresupuestoSheet> {
       Navigator.pop(context);
     } on FirebaseFunctionsException catch (e, st) {
       if (mounted) {
-        AppError.show(
-          context,
-          e.message ?? 'No se pudo guardar el presupuesto.',
-          error: e,
-          stackTrace: st,
-        );
+        AppError.registrar(e, st);
+        setState(() => _errorAccion = e.message ?? 'No se pudo guardar el presupuesto.');
       }
     } catch (e, st) {
       if (mounted) {
-        AppError.show(
-          context,
-          'No se pudo guardar el presupuesto.',
-          error: e,
-          stackTrace: st,
-        );
+        AppError.registrar(e, st);
+        setState(() => _errorAccion = 'No se pudo guardar el presupuesto.');
       }
     } finally {
       if (mounted) setState(() => _guardando = false);
@@ -936,8 +944,15 @@ class _EditorPresupuestoSheetState extends State<_EditorPresupuestoSheet> {
                               controller: l.descripcionCtrl,
                               minLines: 1,
                               maxLines: 3,
-                              decoration: const InputDecoration(
+                              onChanged: (_) {
+                                if (l.descripcionError != null) {
+                                  setState(() => l.descripcionError = null);
+                                }
+                              },
+                              decoration: InputDecoration(
                                 labelText: 'Descripción',
+                                errorText: l.descripcionError,
+                                errorMaxLines: 2,
                               ),
                             ),
                           ),
@@ -1044,6 +1059,10 @@ class _EditorPresupuestoSheetState extends State<_EditorPresupuestoSheet> {
                 ],
               ),
               const SizedBox(height: ReparaSpace.s4),
+              if (_errorAccion != null) ...[
+                AvisoEnLinea(mensaje: _errorAccion!),
+                const SizedBox(height: ReparaSpace.s3),
+              ],
               FilledButton(
                 onPressed: _guardando ? null : () => _guardar(enviar: true),
                 child: _guardando

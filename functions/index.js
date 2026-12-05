@@ -520,7 +520,7 @@ exports.invitarProfesional = onCall({ region: REGION }, async (request) => {
   // de lectura permanente a un registro que ya no debería poder vincular a
   // nadie nuevo.
   if (registro.estado === 'terminado' || registro.estado === 'archivado' || registro.estado === 'pendienteConfirmacion') {
-    throw new HttpsError('failed-precondition', 'Este evento ya está cerrado -- no se puede invitar a un profesional.');
+    throw new HttpsError('failed-precondition', 'Este evento ya está cerrado. No se puede invitar a un profesional.');
   }
   // Apropiación de trabajos (corrección de seguridad, noviembre 2026): un
   // registro que ya tiene profesional asignado no admite invitar a nadie
@@ -723,7 +723,7 @@ exports.responderInvitacion = onCall({ region: REGION }, async (request) => {
       if (!regSnap.exists) throw new HttpsError('not-found', 'El registro ya no existe.');
       const estadoRegistro = regSnap.data().estado;
       if (estadoRegistro === 'terminado' || estadoRegistro === 'archivado' || estadoRegistro === 'pendienteConfirmacion' || estadoRegistro === 'pendientePago') {
-        throw new HttpsError('failed-precondition', 'Este evento ya está cerrado -- no se puede aceptar la invitación.');
+        throw new HttpsError('failed-precondition', 'Este evento ya está cerrado. No se puede aceptar la invitación.');
       }
       // Apropiación de trabajos (corrección de seguridad, noviembre 2026):
       // aceptar nunca sustituye a un profesional que ya tiene el registro.
@@ -855,9 +855,10 @@ exports.cancelarInvitacion = onCall({ region: REGION }, async (request) => {
 // 4a. INVITAR a un cliente privado a vincular un trabajo -- la llama el
 // profesional desde la ficha de un TrabajoProfesional suyo. Mismo patrón
 // que invitarProfesional: si el email corresponde a una cuenta real ya
-// existente, invitación directa; si no, código abierto para compartir a
-// mano (motor del bucle viral, ver CLAUDE.md -- aquí en la dirección que
-// de verdad importa: el profesional trae a SUS clientes a la app).
+// existente, invitación directa; si no (o si no se da email), código
+// abierto para compartir a mano (motor del bucle viral, ver CLAUDE.md --
+// aquí en la dirección que de verdad importa: el profesional trae a SUS
+// clientes a la app).
 // -----------------------------------------------------------------------------
 exports.invitarClienteAHogar = onCall({ region: REGION }, async (request) => {
   if (!request.auth) throw new HttpsError('unauthenticated', 'Debes estar autenticado.');
@@ -865,7 +866,11 @@ exports.invitarClienteAHogar = onCall({ region: REGION }, async (request) => {
   const { trabajoProfesionalId, emailCliente, telefonoCliente } = request.data || {};
   const email = typeof emailCliente === 'string' ? emailCliente.trim().toLowerCase() : '';
   const telefono = typeof telefonoCliente === 'string' ? telefonoCliente.trim() : '';
-  if (!trabajoProfesionalId || (!email && !telefono)) {
+  // Prueba del CEO (2026-12-05): el correo ya no es obligatorio. Sin correo
+  // (ni teléfono) se genera directamente el código abierto para compartirlo
+  // por WhatsApp; el correo solo sirve para la invitación directa a quien ya
+  // tiene cuenta.
+  if (!trabajoProfesionalId) {
     throw new HttpsError('invalid-argument', 'Faltan datos para la invitación.');
   }
 
@@ -1034,8 +1039,10 @@ exports.canjearCodigoInvitacionHogar = onCall({ region: REGION }, async (request
 });
 
 // -----------------------------------------------------------------------------
-// 4c. RESPONDER (lado propietario). Al aceptar: crea un Elemento + Registro
-// reales dentro de la casa que el propietario ya eligió en el cliente,
+// 4c. RESPONDER (lado propietario). Al aceptar: crea un Registro real
+// dentro de un Elemento de la casa que el propietario ya eligió en el
+// cliente (uno existente, [elementoId], o uno nuevo con el nombre y la
+// habitación que da el propietario, [elementoNombre]/[habitacionId]),
 // vincula profesionalUid de inmediato (las dos partes ya han dado su
 // consentimiento: el profesional al invitar, el propietario al aceptar) y
 // marca el TrabajoProfesional original como vinculado.
@@ -1043,11 +1050,18 @@ exports.canjearCodigoInvitacionHogar = onCall({ region: REGION }, async (request
 exports.responderInvitacionHogar = onCall({ region: REGION }, async (request) => {
   if (!request.auth) throw new HttpsError('unauthenticated', 'Debes estar autenticado.');
   const uid = request.auth.uid;
-  const { invitacionId, aceptar, casaId, elementoId } = request.data || {};
+  const { invitacionId, aceptar, casaId, elementoId, elementoNombre, habitacionId } = request.data || {};
   if (!invitacionId || typeof aceptar !== 'boolean') {
     throw new HttpsError('invalid-argument', 'Faltan datos.');
   }
   if (aceptar && !casaId) throw new HttpsError('invalid-argument', 'Falta la casa donde guardar el trabajo.');
+  // Prueba del CEO (2026-12-05): «Crear un elemento nuevo» creaba un
+  // elemento llamado como el trabajo («reparación tele»). Ahora el
+  // propietario da el nombre del elemento («Tele») y su habitación, y el
+  // trabajo queda como evento dentro. Los dos son opcionales para no romper
+  // clientes antiguos (sin ellos, se mantiene el comportamiento anterior).
+  const nombreNuevoElemento = typeof elementoNombre === 'string' ? elementoNombre.trim().slice(0, 100) : '';
+  const habitacionNuevoElemento = typeof habitacionId === 'string' && habitacionId.trim() ? habitacionId.trim() : null;
 
   const invitacionRef = db.collection('invitacionesHogar').doc(invitacionId);
 
@@ -1106,16 +1120,27 @@ exports.responderInvitacionHogar = onCall({ region: REGION }, async (request) =>
     // comportamiento anterior (crear uno nuevo) para cuando de verdad no
     // hay ningún Elemento al que pertenezca.
     let elementoRef;
-    let elementoNombre;
+    let elementoNombreFinal;
     if (elementoId) {
       elementoRef = db.collection('casas').doc(casaId).collection('elementos').doc(elementoId);
       const elementoSnap = await tx.get(elementoRef);
       if (!elementoSnap.exists) throw new HttpsError('not-found', 'Ese elemento ya no existe.');
-      elementoNombre = elementoSnap.data().nombre || inv.titulo;
+      elementoNombreFinal = elementoSnap.data().nombre || inv.titulo;
     } else {
+      // La habitación se lee antes de cualquier escritura de la
+      // transacción (requisito de Firestore) y tiene que ser de esta casa.
+      if (habitacionNuevoElemento) {
+        const habitacionSnap = await tx.get(
+          db.collection('casas').doc(casaId).collection('habitaciones').doc(habitacionNuevoElemento));
+        if (!habitacionSnap.exists) throw new HttpsError('not-found', 'Esa habitación ya no existe.');
+      }
       elementoRef = db.collection('casas').doc(casaId).collection('elementos').doc();
-      elementoNombre = inv.titulo;
-      tx.set(elementoRef, { nombre: elementoNombre, createdAt: FieldValue.serverTimestamp() });
+      elementoNombreFinal = nombreNuevoElemento || inv.titulo;
+      tx.set(elementoRef, {
+        nombre: elementoNombreFinal,
+        ...(habitacionNuevoElemento ? { habitacionId: habitacionNuevoElemento } : {}),
+        createdAt: FieldValue.serverTimestamp(),
+      });
     }
 
     // BUG-01 (QA conexión Hogar-Pro, diciembre 2026): el importe estimado
@@ -1128,7 +1153,7 @@ exports.responderInvitacionHogar = onCall({ region: REGION }, async (request) =>
     // aparte, solo informativo, en `presupuestoEstimado`.
     const registroRefNuevo = elementoRef.collection('registros').doc();
     tx.set(registroRefNuevo, {
-      elementoNombre,
+      elementoNombre: elementoNombreFinal,
       tipo: inv.tipo || 'otro',
       esConProfesional: true,
       titulo: inv.titulo,
@@ -1148,7 +1173,7 @@ exports.responderInvitacionHogar = onCall({ region: REGION }, async (request) =>
     const vinculo = {
       casaId,
       elementoId: elementoRef.id,
-      elementoNombre,
+      elementoNombre: elementoNombreFinal,
       registroId: registroRefNuevo.id,
       registroTitulo: inv.titulo,
       casaNombre: casaSnap.data().nombre || 'Una casa',
@@ -1181,7 +1206,7 @@ exports.responderInvitacionHogar = onCall({ region: REGION }, async (request) =>
     aceptar ? 'invitacion_hogar_aceptada' : 'invitacion_hogar_rechazada',
     aceptar ? 'Invitación aceptada' : 'Invitación rechazada',
     aceptar
-      ? `Tu cliente ha aceptado vincular "${resultado.inv.titulo}" -- ya puedes gestionarlo como un trabajo normal.`
+      ? `Tu cliente ha aceptado vincular "${resultado.inv.titulo}". Ya puedes gestionarlo como un trabajo normal.`
       : `Tu cliente ha rechazado vincular "${resultado.inv.titulo}".`,
     resultado.vinculo
       ? { casaId: resultado.vinculo.casaId, elementoId: resultado.vinculo.elementoId, registroId: resultado.vinculo.registroId }
@@ -1439,7 +1464,7 @@ exports.eliminarCuenta = onCall({ region: REGION }, async (request) => {
   if (bloqueadasEnElMomento.length > 0) {
     throw new HttpsError(
       'failed-precondition',
-      `Alguien se unió a estas casas justo ahora, así que no se han eliminado: ${bloqueadasEnElMomento.join(', ')}. El resto de tu cuenta ya se ha limpiado -- vuelve a intentarlo cuando lo resuelvas.`,
+      `Alguien se unió a estas casas justo ahora, así que no se han eliminado: ${bloqueadasEnElMomento.join(', ')}. El resto de tu cuenta ya se ha limpiado. Vuelve a intentarlo cuando lo resuelvas.`,
     );
   }
   if (fallosDeLimpieza.length > 0) {
@@ -1448,7 +1473,7 @@ exports.eliminarCuenta = onCall({ region: REGION }, async (request) => {
     // función autenticado) para completar la limpieza pendiente.
     throw new HttpsError(
       'internal',
-      `No se ha podido completar la limpieza de estas casas por un fallo técnico (no por otros miembros): ${fallosDeLimpieza.join(', ')}. Tu cuenta NO se ha eliminado todavía -- vuelve a intentarlo en unos minutos.`,
+      `No se ha podido completar la limpieza de estas casas por un fallo técnico (no por otros miembros): ${fallosDeLimpieza.join(', ')}. Tu cuenta NO se ha eliminado todavía. Vuelve a intentarlo en unos minutos.`,
     );
   }
 
@@ -2340,7 +2365,7 @@ exports.actualizarPago = onCall({ region: REGION }, async (request) => {
       // desarchiva nada ni toca el resto de pagos -- solo bloquea ESTA
       // edición concreta si dejaría un saldo pendiente real.
       if (elSnap.exists && elSnap.data().archivado === true && redondear2(presupuesto - nuevoTotal) > 0.01) {
-        throw new HttpsError('failed-precondition', 'Este elemento está archivado -- esta edición dejaría un saldo pendiente de pago.');
+        throw new HttpsError('failed-precondition', 'Este elemento está archivado: esta edición dejaría un saldo pendiente de pago.');
       }
     }
     tx.update(pagoRef, { fecha, importe, ...opcionales });
@@ -2396,7 +2421,7 @@ exports.eliminarPago = onCall({ region: REGION }, async (request) => {
     const totalSinEste = existentesSnap.docs.reduce((acc, d) => (d.id === pagoId ? acc : acc + (Number(d.data().importe) || 0)), 0);
     if (elSnap.exists && elSnap.data().archivado === true && presupuesto != null) {
       if (redondear2(presupuesto - totalSinEste) > 0.01) {
-        throw new HttpsError('failed-precondition', 'Este elemento está archivado -- borrar este pago dejaría un saldo pendiente de pago.');
+        throw new HttpsError('failed-precondition', 'Este elemento está archivado: borrar este pago dejaría un saldo pendiente de pago.');
       }
     }
     tx.delete(pagoRef);
@@ -2631,10 +2656,10 @@ exports.archivarElemento = onCall({ region: REGION }, async (request) => {
     if (!elSnap.exists) throw new HttpsError('not-found', 'El elemento no existe.');
     if (elSnap.data().archivado === true) throw new HttpsError('failed-precondition', 'Este elemento ya está archivado.');
     if (tieneTrabajoActivo(registrosSnap)) {
-      throw new HttpsError('failed-precondition', 'Este elemento tiene un trabajo activo o pendiente de pago -- no se puede archivar todavía.');
+      throw new HttpsError('failed-precondition', 'Este elemento tiene un trabajo activo o pendiente de pago. No se puede archivar todavía.');
     }
     if (await tieneSaldoPendiente(registrosSnap, tx)) {
-      throw new HttpsError('failed-precondition', 'Este elemento tiene un saldo pendiente de pago -- no se puede archivar todavía.');
+      throw new HttpsError('failed-precondition', 'Este elemento tiene un saldo pendiente de pago. No se puede archivar todavía.');
     }
     tx.update(elRef, { archivado: true, archivadoAt: FieldValue.serverTimestamp(), archivadoPorUid: uid });
     // El historial vive bajo cada registro, no bajo el elemento -- una
@@ -2762,7 +2787,7 @@ exports.eliminarRegistro = onCall({ region: REGION }, async (request) => {
   const regSnap = await regRef.get();
   if (!regSnap.exists) return { ok: true }; // idempotente -- ya no existe.
   if (regSnap.data().esConProfesional === true) {
-    throw new HttpsError('failed-precondition', 'Un evento con profesional no se puede eliminar -- solo archivar el elemento.');
+    throw new HttpsError('failed-precondition', 'Un evento con profesional no se puede eliminar, solo archivar el elemento.');
   }
 
   await borrarDocumentosDe(casaId, 'registroId', registroId);
@@ -2785,7 +2810,7 @@ exports.eliminarElemento = onCall({ region: REGION }, async (request) => {
 
   const registrosSnap = await elRef.collection('registros').get();
   if (tieneRegistroConProfesional(registrosSnap)) {
-    throw new HttpsError('failed-precondition', 'Este elemento tiene algún evento con profesional -- no se puede eliminar, solo archivar.');
+    throw new HttpsError('failed-precondition', 'Este elemento tiene algún evento con profesional. No se puede eliminar, solo archivar.');
   }
 
   // Un documento puede estar ligado solo al elemento (elementoId, sin
@@ -3557,7 +3582,7 @@ exports.onCitaEscrita = onDocumentWritten(
 function mensajeCitaCompartida(accion, registroTitulo, fechaTexto) {
   if (accion === 'cancelada') return `Se ha cancelado la visita programada para "${registroTitulo}".`;
   if (accion === 'modificada') return `La visita para "${registroTitulo}" ahora es el ${fechaTexto}.`;
-  if (accion === 'confirmada') return `El profesional ha aceptado tu propuesta -- la visita para "${registroTitulo}" es el ${fechaTexto}.`;
+  if (accion === 'confirmada') return `El profesional ha aceptado tu propuesta: la visita para "${registroTitulo}" es el ${fechaTexto}.`;
   if (accion === 'contrapropuestaRechazada') return `El profesional no ha aceptado tu propuesta de fecha para "${registroTitulo}". Revisa la pestaña Cita.`;
   return `Visita programada para "${registroTitulo}" el ${fechaTexto}.`;
 }

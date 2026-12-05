@@ -11,6 +11,7 @@ import '../models/cliente_profesional.dart';
 import '../services/cliente_profesional_service.dart';
 import 'package:repara_core/design_tokens.dart';
 import 'package:repara_ui/app_error.dart';
+import 'package:repara_ui/aviso_en_linea.dart';
 import 'package:repara_ui/confirmar_salida_formulario.dart';
 
 Future<String?> mostrarEditorClienteProfesional(
@@ -73,6 +74,9 @@ class _EditorClienteProfesionalSheetState
   late final String _direccionInicial = widget.existente?.direccion ?? '';
   late final String _notasInicial = widget.existente?.notas ?? '';
   bool _guardando = false;
+  // Error al guardar, dentro de la hoja: un SnackBar saldría detrás de
+  // ella y no se vería (prueba del CEO, 2026-12-05).
+  String? _errorAccion;
   bool _mostrarErrorNombre = false;
   // Se pone a true justo antes del pop que sigue a un guardado con éxito --
   // sin esto, ConfirmarSalidaFormulario preguntaría "¿Salir sin guardar?"
@@ -103,11 +107,15 @@ class _EditorClienteProfesionalSheetState
   Future<void> _guardar() async {
     final nombre = _nombreCtrl.text.trim();
     if (nombre.isEmpty) {
+      // Solo en el campo: un SnackBar sale detrás de la hoja modal y no se
+      // ve (prueba del CEO, 2026-12-05).
       setState(() => _mostrarErrorNombre = true);
-      AppError.show(context, 'Ponle un nombre al cliente.');
       return;
     }
-    setState(() => _guardando = true);
+    setState(() {
+      _guardando = true;
+      _errorAccion = null;
+    });
     final cliente = ClienteProfesional(
       id: widget.existente?.id ?? '',
       nombre: nombre,
@@ -135,12 +143,8 @@ class _EditorClienteProfesionalSheetState
       if (mounted) Navigator.pop(context, id);
     } catch (e, st) {
       if (mounted) {
-        AppError.show(
-          context,
-          'No se pudo guardar el cliente.',
-          error: e,
-          stackTrace: st,
-        );
+        AppError.registrar(e, st);
+        setState(() => _errorAccion = 'No se pudo guardar el cliente.');
       }
     } finally {
       if (mounted) setState(() => _guardando = false);
@@ -176,7 +180,7 @@ class _EditorClienteProfesionalSheetState
                   decoration: InputDecoration(
                     labelText: 'Nombre',
                     errorText: _mostrarErrorNombre
-                        ? 'Escribe un nombre.'
+                        ? 'Ponle un nombre al cliente.'
                         : null,
                   ),
                   onChanged: (_) {
@@ -218,6 +222,10 @@ class _EditorClienteProfesionalSheetState
                   ),
                 ),
                 const SizedBox(height: ReparaSpace.s4),
+                if (_errorAccion != null) ...[
+                  AvisoEnLinea(mensaje: _errorAccion!),
+                  const SizedBox(height: ReparaSpace.s3),
+                ],
                 FilledButton(
                   onPressed: _guardando ? null : _guardar,
                   child: _guardando

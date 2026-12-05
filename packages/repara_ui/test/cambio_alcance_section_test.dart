@@ -157,4 +157,25 @@ void main() {
   // (éxito o error de la Cloud Function) requiere el emulador de Firebase
   // Functions o añadir mocks de Firebase Core al proyecto -- ninguna de
   // las dos cosas entra en el alcance de esta iteración.
+
+  // Prueba del CEO (2026-12-05): el aviso salía como SnackBar detrás de la
+  // hoja y parecía que «Enviar» no hacía nada.
+  testWidgets('enviar la solicitud sin título avisa en el campo, dentro de la hoja', (
+    tester,
+  ) async {
+    await _prepararCambio(estado: 'aceptado');
+    await tester.pumpWidget(_envolver(RolEnTrabajo.profesional));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Solicitar cambio'));
+    await tester.pumpAndSettle();
+    final enviar = find.widgetWithText(FilledButton, 'Enviar al propietario');
+    await tester.ensureVisible(enviar);
+    await tester.tap(enviar);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Escribe un título para la solicitud.'), findsOneWidget);
+    expect(find.byType(SnackBar), findsNothing);
+    expect(find.text('Solicitar cambio del evento'), findsOneWidget);
+  });
 }

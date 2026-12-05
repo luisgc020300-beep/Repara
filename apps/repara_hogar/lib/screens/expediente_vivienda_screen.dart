@@ -173,7 +173,7 @@ class _ExpedienteViviendaScreenState extends State<ExpedienteViviendaScreen> {
                 'Incluye los elementos registrados, el historial completo de '
                 'trabajos (con su estado real, importes y pagos), los '
                 'documentos guardados y las garantías. Puede contener '
-                'importes y datos de contacto de profesionales -- revísalo '
+                'importes y datos de contacto de profesionales. Revísalo '
                 'antes de compartirlo con otra persona.',
                 style: Theme.of(ctx).textTheme.bodyLarge,
               ),
@@ -356,7 +356,7 @@ class _ExpedienteViviendaScreenState extends State<ExpedienteViviendaScreen> {
       padding: const EdgeInsets.all(16),
       children: [
         Text(
-          'Un resumen de todo lo que hay registrado en Repara sobre esta vivienda -- útil para vender la casa, renovar el seguro o pedir financiación para una reforma.',
+          'Un resumen de todo lo que hay registrado en Repara sobre esta vivienda. Útil para vender la casa, renovar el seguro o pedir financiación para una reforma.',
           style: Theme.of(context).textTheme.bodySmall,
         ),
         const SizedBox(height: 16),
