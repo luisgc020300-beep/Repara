@@ -467,6 +467,27 @@ class _EditorTrabajoProfesionalSheetState
 /// noviembre 2026) -- mismo formulario/patrón que _SeccionInvitarProfesional
 /// en registro_detail_screen.dart (email o teléfono, invitación directa o
 /// código abierto), en la dirección inversa.
+/// Texto que comparte el profesional con un cliente que todavía no tiene
+/// cuenta (revisión de Pro, 2026-12-04, P1): dice exactamente dónde meter
+/// el código. Antes decía "cuando te pida un código de invitación", y lo
+/// primero que pedía un código en Hogar era el onboarding de casa, que no
+/// lo aceptaba. Ahora el onboarding tiene «Tengo un código» (ver
+/// apps/repara_hogar/lib/screens/onboarding_casa_screen.dart) y, para quien
+/// ya usa Hogar, la ruta de Ajustes.
+///
+/// Pendiente: enlace de descarga (APK hoy; enlace de la prueba cerrada de
+/// Google Play desde el 2026-12-15) -- se añade cuando exista uno estable.
+String mensajeInvitacionAHogar({
+  required String titulo,
+  required String codigo,
+}) =>
+    'Voy a llevar "$titulo" en Repara, así tienes todo el historial, '
+    'presupuestos y fotos organizados en un solo sitio.\n\n'
+    '1. Descárgate la app Repara Hogar (es gratis) y crea tu cuenta.\n'
+    '2. Al entrar por primera vez, pulsa "Tengo un código" y escribe: $codigo\n\n'
+    'Si ya usas Repara Hogar: Ajustes > toca tu vivienda > '
+    '"¿Un profesional te ha invitado a un trabajo?" y escribe el mismo código.';
+
 class _VincularHogarSheet extends StatefulWidget {
   const _VincularHogarSheet({required this.trabajo});
 
@@ -490,10 +511,10 @@ class _VincularHogarSheetState extends State<_VincularHogarSheet> {
   }
 
   Future<void> _compartirCodigo(String codigo) async {
-    final mensaje =
-        'Voy a llevar "${widget.trabajo.titulo}" en Repara, así tienes todo el historial, '
-        'presupuestos y fotos organizados en un solo sitio.\n'
-        'Descárgate la app, crea tu cuenta y, cuando te pida un código de invitación, introduce: $codigo';
+    final mensaje = mensajeInvitacionAHogar(
+      titulo: widget.trabajo.titulo,
+      codigo: codigo,
+    );
     if (!mounted) return;
     try {
       await Share.share(

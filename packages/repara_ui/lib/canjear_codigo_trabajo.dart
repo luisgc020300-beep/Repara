@@ -11,6 +11,7 @@
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:flutter/material.dart';
+import 'package:repara_core/codigo_invitacion.dart';
 import 'package:repara_core/invitacion_service.dart';
 
 import 'app_dialog.dart';
@@ -69,14 +70,18 @@ String mensajeErrorCanjeCodigo(String? code, String? mensajeServidor) {
 /// profesional sigue teniendo que aceptar desde Inicio en REPARA Pro.
 Future<({String casaNombre, String registroTitulo})?>
 pedirYCanjearCodigoTrabajo(BuildContext context) async {
-  final codigo = await AppDialog.promptText(
+  final bruto = await AppDialog.promptText(
     context,
     title: 'Código de invitación',
     hint: 'Ej. AB12CD',
     confirmLabel: 'Canjear',
     textCapitalization: TextCapitalization.characters,
   );
-  if (codigo == null || codigo.isEmpty || !context.mounted) return null;
+  if (bruto == null || !context.mounted) return null;
+  // Pegado desde WhatsApp: espacios, guiones o minúsculas -- ver
+  // repara_core/codigo_invitacion.dart.
+  final codigo = normalizarCodigo(bruto);
+  if (codigo.isEmpty) return null;
   try {
     return await InvitacionService.canjearCodigo(codigo);
   } on FirebaseFunctionsException catch (e, st) {
