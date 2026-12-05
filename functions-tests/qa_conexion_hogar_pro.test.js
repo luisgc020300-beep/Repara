@@ -63,17 +63,23 @@ test('FLUJO: sin importe estimado, presupuesto -> aprobar -> cambio -> finalizar
   assert.equal((await leerRegistro(e.casaId, e.elementoId, e.registroId)).estado, 'terminado');
 });
 
-test('BUG-01 (alta): con importe estimado en el trabajo privado, el propietario NO puede aceptar el presupuesto formal del profesional', async () => {
+test('BUG-01 (alta): con importe estimado en el trabajo privado, el propietario puede aceptar el presupuesto formal del profesional', async () => {
   const e = await escenario({ presupuestoEstimado: 220 });
   const ids = { casaId: e.casaId, elementoId: e.elementoId, registroId: e.registroId };
-  assert.equal((await leerRegistro(e.casaId, e.elementoId, e.registroId)).estado, 'presupuestado');
+  const inicial = await leerRegistro(e.casaId, e.elementoId, e.registroId);
+  // El estimado es solo informativo: no es un presupuesto aceptado ni deuda.
+  assert.equal(inicial.estado, 'nuevo');
+  assert.equal(inicial.presupuesto, null);
+  assert.equal(inicial.presupuestoEstimado, 220);
 
   const c = await llamar('crearPresupuesto', e.pro.idToken, { ...ids, lineas: LINEAS });
   assert.equal(c.error, undefined);
   assert.equal((await llamar('enviarPresupuesto', e.pro.idToken, { ...ids, presupuestoId: c.result.presupuestoId })).error, undefined);
   const r = await llamar('responderPresupuesto', e.propietario.idToken, { ...ids, presupuestoId: c.result.presupuestoId, aceptar: true });
-  // Esperado: aceptado. Obtenido hoy: failed-precondition "Este registro ya tiene un presupuesto aceptado."
   assert.equal(r.error, undefined, `aceptar falló: ${r.error && r.error.message}`);
+  const final = await leerRegistro(e.casaId, e.elementoId, e.registroId);
+  assert.equal(final.presupuesto, 121);
+  assert.equal(final.presupuestoEstimado, 220);
 });
 
 test('BUG-02 (media): el profesional recibe aviso cuando el propietario confirma/finaliza el trabajo', async () => {

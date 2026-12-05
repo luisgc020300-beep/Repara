@@ -1025,18 +1025,27 @@ exports.responderInvitacionHogar = onCall({ region: REGION }, async (request) =>
       tx.set(elementoRef, { nombre: elementoNombre, createdAt: FieldValue.serverTimestamp() });
     }
 
+    // BUG-01 (QA conexión Hogar-Pro, diciembre 2026): el importe estimado
+    // del trabajo privado lo puso SOLO el profesional, nunca lo aprobó el
+    // propietario -- antes se copiaba a `presupuesto` y el registro nacía
+    // 'presupuestado', así que responderPresupuesto rechazaba después el
+    // presupuesto formal ("ya tiene un presupuesto aceptado") y ese importe
+    // sin aprobar pasaba a ser la deuda (montoDebido). Ahora el registro
+    // nace siempre 'nuevo', sin `presupuesto`, y el estimado se guarda
+    // aparte, solo informativo, en `presupuestoEstimado`.
     const registroRefNuevo = elementoRef.collection('registros').doc();
     tx.set(registroRefNuevo, {
       elementoNombre,
       tipo: inv.tipo || 'otro',
       esConProfesional: true,
       titulo: inv.titulo,
-      estado: inv.presupuestoEstimado ? 'presupuestado' : 'nuevo',
+      estado: 'nuevo',
       fecha: inv.fechaProgramada || Timestamp.now(),
       descripcion: inv.descripcion || null,
       profesionalUid: inv.profesionalUid,
       profesionalNombre: inv.profesionalNombre || null,
-      presupuesto: inv.presupuestoEstimado ?? null,
+      presupuesto: null,
+      presupuestoEstimado: inv.presupuestoEstimado ?? null,
       createdAt: FieldValue.serverTimestamp(),
       createdBy: uid,
     });
