@@ -38,7 +38,11 @@ class PresupuestoService {
   /// Todas las escrituras pasan por Cloud Functions -- ver
   /// functions/index.js, sección "PRESUPUESTOS". Los totales siempre se
   /// recalculan en servidor, nunca se confía en lo que mande el cliente.
-  static Future<void> crear({
+  /// Devuelve el id del presupuesto creado (borrador), para poder enviarlo
+  /// justo después sin pasar por su tarjeta (presupuestos_section.dart,
+  /// «Enviar al propietario» en un paso). Null solo si el servidor no lo
+  /// devolviera.
+  static Future<String?> crear({
     required String casaId,
     required String elementoId,
     required String registroId,
@@ -46,13 +50,14 @@ class PresupuestoService {
     String? notas,
   }) async {
     final callable = FirebaseFunctions.instanceFor(region: _region).httpsCallable('crearPresupuesto');
-    await callable.call<Map<String, dynamic>>({
+    final result = await callable.call<Map<String, dynamic>>({
       'casaId': casaId,
       'elementoId': elementoId,
       'registroId': registroId,
       'lineas': lineas.map((l) => l.toMap()).toList(),
       'notas': notas,
     });
+    return result.data['presupuestoId'] as String?;
   }
 
   static Future<void> actualizarLineas({
@@ -106,7 +111,8 @@ class PresupuestoService {
     });
   }
 
-  static Future<void> crearNuevaVersion({
+  /// Igual que [crear]: devuelve el id de la nueva versión (borrador).
+  static Future<String?> crearNuevaVersion({
     required String casaId,
     required String elementoId,
     required String registroId,
@@ -115,7 +121,7 @@ class PresupuestoService {
     String? notas,
   }) async {
     final callable = FirebaseFunctions.instanceFor(region: _region).httpsCallable('crearNuevaVersionPresupuesto');
-    await callable.call<Map<String, dynamic>>({
+    final result = await callable.call<Map<String, dynamic>>({
       'casaId': casaId,
       'elementoId': elementoId,
       'registroId': registroId,
@@ -123,5 +129,6 @@ class PresupuestoService {
       'lineas': lineas.map((l) => l.toMap()).toList(),
       'notas': notas,
     });
+    return result.data['presupuestoId'] as String?;
   }
 }

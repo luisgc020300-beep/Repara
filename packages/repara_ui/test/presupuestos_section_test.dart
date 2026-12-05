@@ -119,4 +119,84 @@ void main() {
       expect(find.text('Desplazamiento'), findsWidgets);
     },
   );
+
+  group('parsearPrecioLinea', () {
+    test('acepta coma, punto, símbolo de euro y miles', () {
+      expect(parsearPrecioLinea('180'), 180);
+      expect(parsearPrecioLinea('180,50'), 180.5);
+      expect(parsearPrecioLinea('180.50 €'), 180.5);
+      expect(parsearPrecioLinea('1.234,50'), 1234.5);
+    });
+
+    test('vacío, texto o negativo no valen (ya no se guardan como 0 €)', () {
+      expect(parsearPrecioLinea(''), isNull);
+      expect(parsearPrecioLinea('   '), isNull);
+      expect(parsearPrecioLinea('abc'), isNull);
+      expect(parsearPrecioLinea('-5'), isNull);
+    });
+
+    test('un 0 escrito a propósito sí vale', () {
+      expect(parsearPrecioLinea('0'), 0);
+    });
+  });
+
+  Future<void> abrirEditor(WidgetTester tester) async {
+    PresupuestoService.debugFirestoreOverride = FakeFirebaseFirestore();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildReparaLightTheme(),
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: const PresupuestosSection(
+              casaId: 'c1',
+              elementoId: 'e1',
+              registroId: 'r1',
+              rol: RolEnTrabajo.profesional,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Crear presupuesto'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets(
+    'el editor tiene «Enviar al propietario» como acción principal y el borrador como secundaria',
+    (tester) async {
+      await abrirEditor(tester);
+
+      expect(
+        find.widgetWithText(FilledButton, 'Enviar al propietario'),
+        findsOneWidget,
+      );
+      expect(
+        find.widgetWithText(OutlinedButton, 'Guardar como borrador'),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'una línea con descripción y sin precio no se envía: error en el campo',
+    (tester) async {
+      await abrirEditor(tester);
+
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Descripción'),
+        'Mano de obra',
+      );
+      final enviar = find.widgetWithText(FilledButton, 'Enviar al propietario');
+      await tester.ensureVisible(enviar);
+      await tester.tap(enviar);
+      await tester.pumpAndSettle();
+
+      // Si hubiera llamado a la Cloud Function, sin Firebase inicializado
+      // habría saltado el error genérico de guardar.
+      expect(find.text('Pon un precio'), findsOneWidget);
+      expect(find.text('No se pudo guardar el presupuesto.'), findsNothing);
+      expect(find.text('Nuevo presupuesto'), findsOneWidget);
+    },
+  );
 }
