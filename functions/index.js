@@ -855,9 +855,10 @@ exports.cancelarInvitacion = onCall({ region: REGION }, async (request) => {
 // 4a. INVITAR a un cliente privado a vincular un trabajo -- la llama el
 // profesional desde la ficha de un TrabajoProfesional suyo. Mismo patrón
 // que invitarProfesional: si el email corresponde a una cuenta real ya
-// existente, invitación directa; si no, código abierto para compartir a
-// mano (motor del bucle viral, ver CLAUDE.md -- aquí en la dirección que
-// de verdad importa: el profesional trae a SUS clientes a la app).
+// existente, invitación directa; si no (o si no se da email), código
+// abierto para compartir a mano (motor del bucle viral, ver CLAUDE.md --
+// aquí en la dirección que de verdad importa: el profesional trae a SUS
+// clientes a la app).
 // -----------------------------------------------------------------------------
 exports.invitarClienteAHogar = onCall({ region: REGION }, async (request) => {
   if (!request.auth) throw new HttpsError('unauthenticated', 'Debes estar autenticado.');
@@ -865,7 +866,11 @@ exports.invitarClienteAHogar = onCall({ region: REGION }, async (request) => {
   const { trabajoProfesionalId, emailCliente, telefonoCliente } = request.data || {};
   const email = typeof emailCliente === 'string' ? emailCliente.trim().toLowerCase() : '';
   const telefono = typeof telefonoCliente === 'string' ? telefonoCliente.trim() : '';
-  if (!trabajoProfesionalId || (!email && !telefono)) {
+  // Prueba del CEO (2026-12-05): el correo ya no es obligatorio. Sin correo
+  // (ni teléfono) se genera directamente el código abierto para compartirlo
+  // por WhatsApp; el correo solo sirve para la invitación directa a quien ya
+  // tiene cuenta.
+  if (!trabajoProfesionalId) {
     throw new HttpsError('invalid-argument', 'Faltan datos para la invitación.');
   }
 

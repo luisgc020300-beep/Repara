@@ -246,3 +246,46 @@ test('10. aceptar con un elementoId que no existe falla con not-found', async ()
   });
   assert.equal(error?.status, 'NOT_FOUND');
 });
+
+// Prueba del CEO (2026-12-05): pedir el correo antes de dar el código era
+// fricción. Sin correo ni teléfono se genera directamente el código abierto,
+// y volver a abrir la hoja reutiliza el mismo código (BUG-03).
+test('11. sin correo ni teléfono genera directamente el código abierto y lo reutiliza', async () => {
+  const pro = await crearUsuario();
+  const trabajoId = await sembrarTrabajoPrivado(pro.uid);
+
+  const a = await llamar('invitarClienteAHogar', pro.idToken, { trabajoProfesionalId: trabajoId });
+  assert.equal(a.error, undefined);
+  assert.equal(a.result.tipo, 'abierta');
+  assert.ok(a.result.codigo);
+  const abiertaSnap = await db.collection('invitacionesHogarAbiertas').doc(a.result.codigo).get();
+  assert.equal(abiertaSnap.data().estado, 'pendiente_registro');
+  assert.equal(abiertaSnap.data().contactoEmail, null);
+
+  const b = await llamar('invitarClienteAHogar', pro.idToken, { trabajoProfesionalId: trabajoId });
+  assert.equal(b.error, undefined);
+  assert.equal(b.result.codigo, a.result.codigo, 'debe reutilizar el código pendiente');
+  assert.equal(b.result.reutilizada, true);
+});
+
+test('12. con el código ya generado, el correo opcional de un cliente con cuenta envía invitación directa', async () => {
+  const pro = await crearUsuario();
+  const propietario = await crearUsuario();
+  const trabajoId = await sembrarTrabajoPrivado(pro.uid);
+
+  const a = await llamar('invitarClienteAHogar', pro.idToken, { trabajoProfesionalId: trabajoId });
+  const b = await llamar('invitarClienteAHogar', pro.idToken, {
+    trabajoProfesionalId: trabajoId, emailCliente: propietario.email,
+  });
+  assert.equal(b.error, undefined);
+  assert.equal(b.result.tipo, 'directa');
+  // Una sola invitación viva por trabajo: el código anterior queda cancelado.
+  const abiertaSnap = await db.collection('invitacionesHogarAbiertas').doc(a.result.codigo).get();
+  assert.equal(abiertaSnap.data().estado, 'cancelada');
+});
+
+test('13. sin trabajoProfesionalId sigue fallando con invalid-argument', async () => {
+  const pro = await crearUsuario();
+  const { error } = await llamar('invitarClienteAHogar', pro.idToken, {});
+  assert.equal(error?.status, 'INVALID_ARGUMENT');
+});
