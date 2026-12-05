@@ -1039,8 +1039,10 @@ exports.canjearCodigoInvitacionHogar = onCall({ region: REGION }, async (request
 });
 
 // -----------------------------------------------------------------------------
-// 4c. RESPONDER (lado propietario). Al aceptar: crea un Elemento + Registro
-// reales dentro de la casa que el propietario ya eligió en el cliente,
+// 4c. RESPONDER (lado propietario). Al aceptar: crea un Registro real
+// dentro de un Elemento de la casa que el propietario ya eligió en el
+// cliente (uno existente, [elementoId], o uno nuevo con el nombre y la
+// habitación que da el propietario, [elementoNombre]/[habitacionId]),
 // vincula profesionalUid de inmediato (las dos partes ya han dado su
 // consentimiento: el profesional al invitar, el propietario al aceptar) y
 // marca el TrabajoProfesional original como vinculado.
@@ -1048,11 +1050,18 @@ exports.canjearCodigoInvitacionHogar = onCall({ region: REGION }, async (request
 exports.responderInvitacionHogar = onCall({ region: REGION }, async (request) => {
   if (!request.auth) throw new HttpsError('unauthenticated', 'Debes estar autenticado.');
   const uid = request.auth.uid;
-  const { invitacionId, aceptar, casaId, elementoId } = request.data || {};
+  const { invitacionId, aceptar, casaId, elementoId, elementoNombre, habitacionId } = request.data || {};
   if (!invitacionId || typeof aceptar !== 'boolean') {
     throw new HttpsError('invalid-argument', 'Faltan datos.');
   }
   if (aceptar && !casaId) throw new HttpsError('invalid-argument', 'Falta la casa donde guardar el trabajo.');
+  // Prueba del CEO (2026-12-05): «Crear un elemento nuevo» creaba un
+  // elemento llamado como el trabajo («reparación tele»). Ahora el
+  // propietario da el nombre del elemento («Tele») y su habitación, y el
+  // trabajo queda como evento dentro. Los dos son opcionales para no romper
+  // clientes antiguos (sin ellos, se mantiene el comportamiento anterior).
+  const nombreNuevoElemento = typeof elementoNombre === 'string' ? elementoNombre.trim().slice(0, 100) : '';
+  const habitacionNuevoElemento = typeof habitacionId === 'string' && habitacionId.trim() ? habitacionId.trim() : null;
 
   const invitacionRef = db.collection('invitacionesHogar').doc(invitacionId);
 
@@ -1111,16 +1120,27 @@ exports.responderInvitacionHogar = onCall({ region: REGION }, async (request) =>
     // comportamiento anterior (crear uno nuevo) para cuando de verdad no
     // hay ningún Elemento al que pertenezca.
     let elementoRef;
-    let elementoNombre;
+    let elementoNombreFinal;
     if (elementoId) {
       elementoRef = db.collection('casas').doc(casaId).collection('elementos').doc(elementoId);
       const elementoSnap = await tx.get(elementoRef);
       if (!elementoSnap.exists) throw new HttpsError('not-found', 'Ese elemento ya no existe.');
-      elementoNombre = elementoSnap.data().nombre || inv.titulo;
+      elementoNombreFinal = elementoSnap.data().nombre || inv.titulo;
     } else {
+      // La habitación se lee antes de cualquier escritura de la
+      // transacción (requisito de Firestore) y tiene que ser de esta casa.
+      if (habitacionNuevoElemento) {
+        const habitacionSnap = await tx.get(
+          db.collection('casas').doc(casaId).collection('habitaciones').doc(habitacionNuevoElemento));
+        if (!habitacionSnap.exists) throw new HttpsError('not-found', 'Esa habitación ya no existe.');
+      }
       elementoRef = db.collection('casas').doc(casaId).collection('elementos').doc();
-      elementoNombre = inv.titulo;
-      tx.set(elementoRef, { nombre: elementoNombre, createdAt: FieldValue.serverTimestamp() });
+      elementoNombreFinal = nombreNuevoElemento || inv.titulo;
+      tx.set(elementoRef, {
+        nombre: elementoNombreFinal,
+        ...(habitacionNuevoElemento ? { habitacionId: habitacionNuevoElemento } : {}),
+        createdAt: FieldValue.serverTimestamp(),
+      });
     }
 
     // BUG-01 (QA conexión Hogar-Pro, diciembre 2026): el importe estimado
@@ -1133,7 +1153,7 @@ exports.responderInvitacionHogar = onCall({ region: REGION }, async (request) =>
     // aparte, solo informativo, en `presupuestoEstimado`.
     const registroRefNuevo = elementoRef.collection('registros').doc();
     tx.set(registroRefNuevo, {
-      elementoNombre,
+      elementoNombre: elementoNombreFinal,
       tipo: inv.tipo || 'otro',
       esConProfesional: true,
       titulo: inv.titulo,
@@ -1153,7 +1173,7 @@ exports.responderInvitacionHogar = onCall({ region: REGION }, async (request) =>
     const vinculo = {
       casaId,
       elementoId: elementoRef.id,
-      elementoNombre,
+      elementoNombre: elementoNombreFinal,
       registroId: registroRefNuevo.id,
       registroTitulo: inv.titulo,
       casaNombre: casaSnap.data().nombre || 'Una casa',

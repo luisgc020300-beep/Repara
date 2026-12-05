@@ -289,3 +289,53 @@ test('13. sin trabajoProfesionalId sigue fallando con invalid-argument', async (
   const { error } = await llamar('invitarClienteAHogar', pro.idToken, {});
   assert.equal(error?.status, 'INVALID_ARGUMENT');
 });
+
+// Prueba del CEO (2026-12-05): «Crear un elemento nuevo» convertía el
+// trabajo en elemento («reparación tele»). Ahora el propietario nombra el
+// elemento y elige su habitación; el trabajo queda como evento dentro.
+test('14. aceptar con elementoNombre y habitacionId crea ese elemento en esa habitación con el trabajo dentro', async () => {
+  const pro = await crearUsuario();
+  const propietario = await crearUsuario();
+  const casaId = idUnico('casa');
+  const habitacionId = idUnico('habitacion');
+  await db.collection('casas').doc(casaId).set({ nombre: 'Mi casa', ownerUid: propietario.uid, members: [propietario.uid] });
+  await db.collection('casas').doc(casaId).collection('habitaciones').doc(habitacionId).set({ nombre: 'Salón', orden: 0 });
+  const trabajoId = await sembrarTrabajoPrivado(pro.uid, { titulo: 'reparación tele' });
+
+  const { result: invResult } = await llamar('invitarClienteAHogar', pro.idToken, {
+    trabajoProfesionalId: trabajoId, emailCliente: propietario.email,
+  });
+  const { error, result } = await llamar('responderInvitacionHogar', propietario.idToken, {
+    invitacionId: invResult.invitacionId, aceptar: true, casaId, elementoNombre: '  Tele  ', habitacionId,
+  });
+  assert.equal(error, undefined);
+  assert.equal(result.vinculo.elementoNombre, 'Tele');
+
+  const elementoSnap = await db.collection('casas').doc(casaId).collection('elementos').doc(result.vinculo.elementoId).get();
+  assert.equal(elementoSnap.data().nombre, 'Tele');
+  assert.equal(elementoSnap.data().habitacionId, habitacionId);
+
+  const registro = await leerRegistro(casaId, result.vinculo.elementoId, result.vinculo.registroId);
+  assert.equal(registro.titulo, 'reparación tele', 'el trabajo conserva su título como evento');
+  assert.equal(registro.elementoNombre, 'Tele');
+});
+
+test('15. aceptar con una habitación que no es de esa casa falla con not-found y no crea nada', async () => {
+  const pro = await crearUsuario();
+  const propietario = await crearUsuario();
+  const casaId = idUnico('casa');
+  await db.collection('casas').doc(casaId).set({ nombre: 'Mi casa', ownerUid: propietario.uid, members: [propietario.uid] });
+  const trabajoId = await sembrarTrabajoPrivado(pro.uid);
+  const { result: invResult } = await llamar('invitarClienteAHogar', pro.idToken, {
+    trabajoProfesionalId: trabajoId, emailCliente: propietario.email,
+  });
+
+  const { error } = await llamar('responderInvitacionHogar', propietario.idToken, {
+    invitacionId: invResult.invitacionId, aceptar: true, casaId, elementoNombre: 'Tele', habitacionId: 'habitacion-fantasma',
+  });
+  assert.equal(error?.status, 'NOT_FOUND');
+  const elementosSnap = await db.collection('casas').doc(casaId).collection('elementos').get();
+  assert.equal(elementosSnap.size, 0);
+  const invSnap = await db.collection('invitacionesHogar').doc(invResult.invitacionId).get();
+  assert.equal(invSnap.data().estado, 'pendiente', 'la invitación sigue pendiente para reintentar');
+});
