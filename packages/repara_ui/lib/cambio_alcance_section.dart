@@ -468,6 +468,9 @@ class _FormularioCambioSheetState extends State<_FormularioCambioSheet> {
   final _importeCtrl = TextEditingController();
   final List<_LineaFoto> _fotos = [];
   bool _guardando = false;
+  // Aviso en el propio campo: un SnackBar sale detrás de la hoja modal y no
+  // se ve (prueba del CEO, 2026-12-05).
+  bool _mostrarErrorTitulo = false;
 
   /// Generado una sola vez por instancia de esta hoja (no en cada tap de
   /// "Enviar") -- si el envío falla y el usuario reintenta sobre esta misma
@@ -564,7 +567,7 @@ class _FormularioCambioSheetState extends State<_FormularioCambioSheet> {
   Future<void> _enviar() async {
     final titulo = _tituloCtrl.text.trim();
     if (titulo.isEmpty) {
-      AppError.show(context, 'Escribe un título para la solicitud.');
+      setState(() => _mostrarErrorTitulo = true);
       return;
     }
     setState(() => _guardando = true);
@@ -647,9 +650,17 @@ class _FormularioCambioSheetState extends State<_FormularioCambioSheet> {
             const SizedBox(height: ReparaSpace.s4),
             TextField(
               controller: _tituloCtrl,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 labelText: 'Título (p.ej. Sustituir válvula adicional)',
+                errorText: _mostrarErrorTitulo
+                    ? 'Escribe un título para la solicitud.'
+                    : null,
               ),
+              onChanged: (_) {
+                if (_mostrarErrorTitulo) {
+                  setState(() => _mostrarErrorTitulo = false);
+                }
+              },
             ),
             const SizedBox(height: ReparaSpace.s3),
             TextField(

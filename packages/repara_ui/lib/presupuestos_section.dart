@@ -498,6 +498,10 @@ class _LineaEnEdicion {
 
   /// Error del campo Precio tras intentar guardar (null si no hay).
   String? precioError;
+
+  /// Error del campo Descripción tras intentar guardar sin ninguna línea
+  /// descrita (null si no hay).
+  String? descripcionError;
 }
 
 /// Precio de una línea tal como lo escribe el profesional ("180", "180,50",
@@ -714,7 +718,12 @@ class _EditorPresupuestoSheetState extends State<_EditorPresupuestoSheet> {
         .where((l) => l.descripcionCtrl.text.trim().isNotEmpty)
         .toList();
     if (lineasValidas.isEmpty) {
-      AppError.show(context, 'Añade al menos una línea con descripción.');
+      // En el campo, no con AppError.show: el SnackBar sale detrás de la
+      // hoja modal y no se ve (prueba del CEO, 2026-12-05).
+      setState(
+        () => _lineas.first.descripcionError =
+            'Añade al menos una línea con descripción.',
+      );
       return;
     }
     var hayErrores = false;
@@ -936,8 +945,15 @@ class _EditorPresupuestoSheetState extends State<_EditorPresupuestoSheet> {
                               controller: l.descripcionCtrl,
                               minLines: 1,
                               maxLines: 3,
-                              decoration: const InputDecoration(
+                              onChanged: (_) {
+                                if (l.descripcionError != null) {
+                                  setState(() => l.descripcionError = null);
+                                }
+                              },
+                              decoration: InputDecoration(
                                 labelText: 'Descripción',
+                                errorText: l.descripcionError,
+                                errorMaxLines: 2,
                               ),
                             ),
                           ),
