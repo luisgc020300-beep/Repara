@@ -1,0 +1,86 @@
+name: Firebase ops
+# Operaciones sobre el proyecto Firebase lanzadas a mano (desde el móvil o
+# por Claude). Necesita el secret FIREBASE_SERVICE_ACCOUNT (JSON de una
+# cuenta de servicio del proyecto repara-hogar-app).
+#
+# OJO: el repo es público y estos logs también. Nada de lo que se imprime
+# aquí debe contener datos personales completos (ver
+# scripts/diagnostico_firebase.js).
+on:
+  workflow_dispatch:
+    inputs:
+      accion:
+        description: 'Qué hacer'
+        required: true
+        default: 'diagnostico'
+        type: choice
+        options:
+          - diagnostico
+          - logs-functions
+          - desplegar-reglas
+          - desplegar-functions
+      confirmar:
+        description: 'Para desplegar escribe SI (las acciones de solo lectura lo ignoran)'
+        required: false
+        default: ''
+
+concurrency:
+  group: firebase-ops
+  cancel-in-progress: false
+
+env:
+  FIREBASE_PROJECT: repara-hogar-app
+
+jobs:
+  ops:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Autenticar con Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+
+      - name: Instalar herramientas
+        run: |
+          npm install -g firebase-tools
+          npm install --no-save firebase-admin
+
+      # ── Solo lectura ──────────────────────────────────────────────────────
+      - name: Diagnóstico (Auth, claims, Firestore, Storage)
+        if: inputs.accion == 'diagnostico'
+        run: node scripts/diagnostico_firebase.js
+
+      - name: Functions desplegadas
+        if: inputs.accion == 'diagnostico'
+        continue-on-error: true
+        run: firebase functions:list --project "$FIREBASE_PROJECT"
+
+      - name: Logs recientes de Functions (correos enmascarados)
+        if: inputs.accion == 'diagnostico' || inputs.accion == 'logs-functions'
+        continue-on-error: true
+        run: |
+          firebase functions:log --project "$FIREBASE_PROJECT" -n 200 \
+            | sed -E 's/([A-Za-z0-9._%+-]{2})[A-Za-z0-9._%+-]*@/\1***@/g'
+
+      # ── Despliegues (requieren confirmar = SI) ────────────────────────────
+      - name: Comprobar confirmación de despliegue
+        if: startsWith(inputs.accion, 'desplegar') && inputs.confirmar != 'SI'
+        run: |
+          echo "Despliegue cancelado: escribe SI en 'confirmar'."
+          exit 1
+
+      - name: Desplegar reglas (Firestore + Storage)
+        if: inputs.accion == 'desplegar-reglas' && inputs.confirmar == 'SI'
+        run: firebase deploy --only firestore:rules,storage --project "$FIREBASE_PROJECT" --non-interactive
+
+      - name: Desplegar Cloud Functions
+        if: inputs.accion == 'desplegar-functions' && inputs.confirmar == 'SI'
+        run: |
+          (cd functions && npm ci)
+          firebase deploy --only functions --project "$FIREBASE_PROJECT" --non-interactive --force
