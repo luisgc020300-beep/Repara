@@ -179,6 +179,9 @@ Future<DocumentoGuardado?> iniciarNuevoDocumento(
   String? elementoId,
   String? registroId,
   String? habitacionId,
+  // Preselecciona el tipo por encima de lo que diga la IA -- p. ej.
+  // "Subir PDF del presupuesto" (Pro) siempre es un presupuesto.
+  TipoDocumento? tipoInicial,
   CargarElementosDisponibles? cargarElementosDisponibles,
   CrearElementoNuevo? crearElementoNuevo,
   CargarProveedoresSugeridos? cargarProveedoresSugeridos,
@@ -298,6 +301,7 @@ Future<DocumentoGuardado?> iniciarNuevoDocumento(
         elementoIdInicial: elementoId,
         registroIdInicial: registroId,
         habitacionIdInicial: habitacionId,
+        tipoInicial: tipoInicial,
         crearElementoNuevo: crearElementoNuevo,
         cargarProveedoresSugeridos: cargarProveedoresSugeridos,
       ),

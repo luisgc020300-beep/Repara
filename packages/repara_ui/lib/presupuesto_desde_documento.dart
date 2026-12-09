@@ -98,13 +98,29 @@ Future<void> ofrecerEnviarComoPresupuesto(
   required String elementoId,
   required String registroId,
   required Documento documento,
+  // false cuando el profesional ya eligió expresamente "Subir PDF del
+  // presupuesto" -- volver a preguntar sería redundante.
+  bool preguntar = true,
+  // Si el último presupuesto fue rechazado, el nuevo es una versión suya
+  // (mismo criterio que "Nueva versión" en PresupuestosSection).
+  String? presupuestoAnteriorId,
 }) async {
   if (documento.tipo != TipoDocumento.presupuesto) return;
   if (documento.estadoIA == EstadoIA.pendiente) return;
   final linea = lineaDesdeDocumento(documento);
-  if (linea == null || !context.mounted) return;
+  if (linea == null) {
+    if (!preguntar && context.mounted) {
+      AppError.show(
+        context,
+        'El documento se guardó, pero sin importe no se puede enviar como '
+        'presupuesto. Edítalo en Documentos y añade el importe.',
+      );
+    }
+    return;
+  }
+  if (!context.mounted) return;
 
-  final enviar = await AppDialog.confirm(
+  final enviar = !preguntar || await AppDialog.confirm(
     context,
     title: '¿Enviarlo como presupuesto?',
     message:
@@ -116,14 +132,24 @@ Future<void> ofrecerEnviarComoPresupuesto(
   if (!enviar || !context.mounted) return;
 
   try {
-    final presupuestoId = await PresupuestoService.crear(
-      casaId: casaId,
-      elementoId: elementoId,
-      registroId: registroId,
-      lineas: [linea],
-      notas: 'Detalle completo en el documento adjunto '
-          '«${documento.nombreArchivo}» (pestaña Documentos).',
-    );
+    final notas = 'Detalle completo en el documento adjunto '
+        '«${documento.nombreArchivo}» (pestaña Documentos).';
+    final presupuestoId = presupuestoAnteriorId != null
+        ? await PresupuestoService.crearNuevaVersion(
+            casaId: casaId,
+            elementoId: elementoId,
+            registroId: registroId,
+            presupuestoAnteriorId: presupuestoAnteriorId,
+            lineas: [linea],
+            notas: notas,
+          )
+        : await PresupuestoService.crear(
+            casaId: casaId,
+            elementoId: elementoId,
+            registroId: registroId,
+            lineas: [linea],
+            notas: notas,
+          );
     if (presupuestoId == null) {
       throw StateError('crearPresupuesto no devolvió presupuestoId');
     }

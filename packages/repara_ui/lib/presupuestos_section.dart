@@ -23,6 +23,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:repara_core/analytics_service.dart';
 import 'package:repara_core/conceptos_frecuentes_service.dart';
+import 'package:repara_core/documento.dart' show TipoDocumento;
 import 'package:repara_core/presupuesto.dart';
 import 'package:repara_core/presupuesto_service.dart';
 import 'package:repara_core/registro.dart' show RolEnTrabajo;
@@ -31,6 +32,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'app_dialog.dart';
 import 'app_error.dart';
 import 'aviso_en_linea.dart';
+import 'nuevo_documento_flow.dart';
+import 'presupuesto_desde_documento.dart';
 import 'package:repara_core/design_tokens.dart';
 import 'presupuesto_pdf.dart';
 
@@ -139,7 +142,9 @@ class PresupuestosSection extends StatelessWidget {
     BuildContext context, {
     String? presupuestoAnteriorId,
   }) async {
-    await showModalBottomSheet<void>(
+    // true = el profesional eligió "Subir PDF del presupuesto" en vez de
+    // escribir las líneas (CEO, diciembre 2026).
+    final subirPdf = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
@@ -153,6 +158,24 @@ class PresupuestosSection extends StatelessWidget {
         registroId: registroId,
         presupuestoAnteriorId: presupuestoAnteriorId,
       ),
+    );
+    if (subirPdf != true || !context.mounted) return;
+    final guardado = await iniciarNuevoDocumento(
+      context,
+      casaId: casaId,
+      elementoId: elementoId,
+      registroId: registroId,
+      tipoInicial: TipoDocumento.presupuesto,
+    );
+    if (guardado == null || !context.mounted) return;
+    await ofrecerEnviarComoPresupuesto(
+      context,
+      casaId: casaId,
+      elementoId: elementoId,
+      registroId: registroId,
+      documento: guardado.documento,
+      preguntar: false,
+      presupuestoAnteriorId: presupuestoAnteriorId,
     );
   }
 }
@@ -878,6 +901,21 @@ class _EditorPresupuestoSheetState extends State<_EditorPresupuestoSheet> {
               Text(
                 'Nuevo presupuesto',
                 style: Theme.of(context).textTheme.displaySmall,
+              ),
+              const SizedBox(height: ReparaSpace.s3),
+              // Presupuesto ya hecho en PDF (CEO, diciembre 2026): mismo
+              // patrón que "Adjuntar documento (PDF)" en Cambios.
+              OutlinedButton.icon(
+                key: const ValueKey('presupuesto-subir-pdf'),
+                onPressed: () => Navigator.pop(context, true),
+                icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
+                label: const Text('Subir PDF del presupuesto'),
+              ),
+              const SizedBox(height: ReparaSpace.s1),
+              Text(
+                'Si ya lo tienes hecho, súbelo y se envía con su importe. '
+                'O escríbelo aquí línea a línea:',
+                style: Theme.of(context).textTheme.bodySmall,
               ),
               if (_desdePlantilla) ...[
                 const SizedBox(height: ReparaSpace.s1),

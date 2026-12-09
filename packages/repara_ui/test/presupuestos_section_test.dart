@@ -179,6 +179,18 @@ void main() {
   );
 
   testWidgets(
+    'el editor ofrece subir el presupuesto ya hecho en PDF',
+    (tester) async {
+      await abrirEditor(tester);
+
+      expect(
+        find.widgetWithText(OutlinedButton, 'Subir PDF del presupuesto'),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
     'una línea con descripción y sin precio no se envía: error en el campo',
     (tester) async {
       await abrirEditor(tester);
