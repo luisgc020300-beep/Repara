@@ -1540,6 +1540,14 @@ class _DocumentosTab extends StatelessWidget {
                       icon: Icons.insert_drive_file_outlined,
                       iconColor: context.colors.brand,
                       title: d.proveedor ?? d.nombreArchivo,
+                      // Registro compartido (CEO, diciembre 2026): lo que
+                      // sube el profesional desde Pro aparece aquí solo --
+                      // se marca para saber quién lo aportó.
+                      subtitle:
+                          d.createdBy != null &&
+                              d.createdBy == registro.profesionalUid
+                          ? 'Subido por el profesional'
+                          : null,
                       trailing: d.importe != null
                           ? Text(
                               '${d.importe!.euros} €',

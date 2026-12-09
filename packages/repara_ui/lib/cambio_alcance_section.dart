@@ -22,11 +22,15 @@ import 'dart:io';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:repara_core/analytics_service.dart';
 import 'package:repara_core/cambio_alcance.dart';
 import 'package:repara_core/cambio_alcance_service.dart';
+import 'package:repara_core/documento.dart';
+import 'package:repara_core/documento_service.dart';
 import 'package:repara_core/idempotency.dart';
 import 'package:repara_core/registro.dart' show RolEnTrabajo;
 
@@ -468,6 +472,12 @@ class _FormularioCambioSheetState extends State<_FormularioCambioSheet> {
   final _motivoCtrl = TextEditingController();
   final _importeCtrl = TextEditingController();
   final List<_LineaFoto> _fotos = [];
+  // Documento del cambio (CEO, diciembre 2026: "añadir cambio añadiendo
+  // documento") -- p. ej. el PDF del presupuesto ampliado. No va en
+  // `fotos` (que se pintan como imágenes): se guarda como Documento del
+  // evento, así el propietario lo ve en su pestaña Documentos.
+  File? _documento;
+  String? _documentoNombre;
   bool _guardando = false;
   // Error al guardar, dentro de la hoja: un SnackBar saldría detrás de
   // ella y no se vería (prueba del CEO, 2026-12-05).
@@ -568,6 +578,19 @@ class _FormularioCambioSheetState extends State<_FormularioCambioSheet> {
     );
   }
 
+  Future<void> _elegirDocumento() async {
+    final res = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: const ['pdf'],
+    );
+    final path = res?.files.single.path;
+    if (!mounted || path == null) return;
+    setState(() {
+      _documento = File(path);
+      _documentoNombre = res!.files.single.name;
+    });
+  }
+
   Future<void> _enviar() async {
     final titulo = _tituloCtrl.text.trim();
     if (titulo.isEmpty) {
@@ -591,6 +614,22 @@ class _FormularioCambioSheetState extends State<_FormularioCambioSheet> {
           ),
         );
       }
+      // Se sube ANTES de crear el cambio (si falla, no queda un cambio sin
+      // su documento), pero el registro del Documento se crea DESPUÉS
+      // (si el cambio falla, no queda un documento huérfano en la lista).
+      String? documentoUrl;
+      if (_documento != null) {
+        documentoUrl = await DocumentoService.subirArchivo(
+          widget.casaId,
+          _documento!,
+          _documentoNombre ?? 'cambio.pdf',
+          elementoId: widget.elementoId,
+          registroId: widget.registroId,
+        );
+      }
+      final importeAdicional = double.tryParse(
+        _importeCtrl.text.replaceAll(',', '.'),
+      );
       await CambioAlcanceService.crear(
         casaId: widget.casaId,
         elementoId: widget.elementoId,
@@ -602,12 +641,28 @@ class _FormularioCambioSheetState extends State<_FormularioCambioSheet> {
         motivo: _motivoCtrl.text.trim().isEmpty
             ? null
             : _motivoCtrl.text.trim(),
-        importeAdicional: double.tryParse(
-          _importeCtrl.text.replaceAll(',', '.'),
-        ),
+        importeAdicional: importeAdicional,
         fotos: urls,
         clientRequestId: _clientRequestId,
       );
+      if (documentoUrl != null) {
+        // Sin importe a propósito: el dinero del cambio lo lleva el propio
+        // cambio de alcance (aprobado en servidor), no se duplica aquí.
+        await DocumentoService.crear(
+          widget.casaId,
+          Documento(
+            id: '',
+            url: documentoUrl,
+            nombreArchivo: _documentoNombre ?? 'cambio.pdf',
+            tipo: TipoDocumento.otro,
+            fecha: DateTime.now(),
+            descripcionTrabajo: 'Cambio: $titulo',
+            elementoId: widget.elementoId,
+            registroId: widget.registroId,
+          ),
+          createdBy: FirebaseAuth.instance.currentUser?.uid ?? '',
+        );
+      }
       unawaited(AnalyticsService.scopeChangeCreated());
       if (mounted) {
         AppError.showSuccess(context, 'Solicitud enviada al propietario.');
@@ -737,6 +792,34 @@ class _FormularioCambioSheetState extends State<_FormularioCambioSheet> {
               icon: const Icon(Icons.add_a_photo_outlined, size: 18),
               label: Text(_fotos.isEmpty ? 'Añadir fotos' : 'Añadir más fotos'),
             ),
+            const SizedBox(height: ReparaSpace.s2),
+            if (_documento == null)
+              OutlinedButton.icon(
+                key: const ValueKey('cambio-adjuntar-pdf'),
+                onPressed: _elegirDocumento,
+                icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
+                label: const Text('Adjuntar documento (PDF)'),
+              )
+            else
+              IosSection(
+                rows: [
+                  IosRow(
+                    icon: Icons.picture_as_pdf_outlined,
+                    iconColor: context.colors.brand,
+                    title: _documentoNombre ?? 'Documento',
+                    subtitle: 'Se guardará en Documentos del evento',
+                    showChevron: false,
+                    trailing: IconButton(
+                      tooltip: 'Quitar documento',
+                      icon: const Icon(Icons.close, size: 18),
+                      onPressed: () => setState(() {
+                        _documento = null;
+                        _documentoNombre = null;
+                      }),
+                    ),
+                  ),
+                ],
+              ),
             const SizedBox(height: ReparaSpace.s4),
             if (_errorAccion != null) ...[
               AvisoEnLinea(mensaje: _errorAccion!),

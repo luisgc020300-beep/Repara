@@ -27,6 +27,7 @@ import 'package:repara_ui/pagos_section.dart';
 import 'package:repara_ui/progreso_pago.dart';
 import 'package:repara_ui/nuevo_documento_flow.dart';
 import 'package:repara_ui/presupuestos_section.dart';
+import 'package:repara_ui/presupuesto_desde_documento.dart';
 
 class RegistroProDetailScreen extends StatelessWidget {
   const RegistroProDetailScreen({
@@ -387,12 +388,26 @@ class RegistroProDetailScreen extends StatelessWidget {
                     style: Theme.of(context).textTheme.headlineSmall,
                   ),
                   TextButton.icon(
-                    onPressed: () => iniciarNuevoDocumento(
-                      context,
-                      casaId: casaId,
-                      elementoId: elementoId,
-                      registroId: registroId,
-                    ),
+                    // Presupuesto desde documento (CEO, diciembre 2026): si
+                    // lo que se sube es un presupuesto con importe, se
+                    // ofrece enviarlo al cliente como presupuesto formal
+                    // sin reescribirlo línea a línea.
+                    onPressed: () async {
+                      final guardado = await iniciarNuevoDocumento(
+                        context,
+                        casaId: casaId,
+                        elementoId: elementoId,
+                        registroId: registroId,
+                      );
+                      if (guardado == null || !context.mounted) return;
+                      await ofrecerEnviarComoPresupuesto(
+                        context,
+                        casaId: casaId,
+                        elementoId: elementoId,
+                        registroId: registroId,
+                        documento: guardado.documento,
+                      );
+                    },
                     icon: const Icon(Icons.document_scanner_outlined, size: 18),
                     label: const Text('Añadir'),
                   ),
@@ -419,6 +434,14 @@ class RegistroProDetailScreen extends StatelessWidget {
                             icon: Icons.insert_drive_file_outlined,
                             iconColor: context.colors.brand,
                             title: d.proveedor ?? d.nombreArchivo,
+                            // Registro compartido (CEO, diciembre 2026):
+                            // distinguir lo que sube el cliente de lo tuyo.
+                            subtitle:
+                                registro.profesionalUid != null &&
+                                    d.createdBy != null &&
+                                    d.createdBy != registro.profesionalUid
+                                ? 'Subido por el cliente'
+                                : null,
                             trailing: d.importe != null
                                 ? Text(
                                     '${d.importe!.toStringAsFixed(0)} €',

@@ -167,7 +167,13 @@ class SugerenciaContactoProveedor extends StatelessWidget {
   }
 }
 
-Future<void> iniciarNuevoDocumento(
+/// Lo que devuelve el flujo de documento al guardar (CEO, diciembre 2026:
+/// "añadir presupuesto/cambio añadiendo documento") -- el llamador decide si
+/// hace algo más con él (p. ej. Pro ofrece enviarlo como presupuesto formal,
+/// ver presupuesto_desde_documento.dart). Null si se canceló o falló.
+typedef DocumentoGuardado = ({String id, Documento documento});
+
+Future<DocumentoGuardado?> iniciarNuevoDocumento(
   BuildContext context, {
   required String casaId,
   String? elementoId,
@@ -179,7 +185,7 @@ Future<void> iniciarNuevoDocumento(
   CargarContactosDisponibles? cargarContactosDisponibles,
 }) async {
   final paginas = await _elegirPaginas(context);
-  if (paginas == null || paginas.isEmpty || !context.mounted) return;
+  if (paginas == null || paginas.isEmpty || !context.mounted) return null;
 
   final confirmadas = await Navigator.push<List<PaginaDocumento>>(
     context,
@@ -187,7 +193,9 @@ Future<void> iniciarNuevoDocumento(
       builder: (_) => _VistaPreviaScreen(paginasIniciales: paginas),
     ),
   );
-  if (confirmadas == null || confirmadas.isEmpty || !context.mounted) return;
+  if (confirmadas == null || confirmadas.isEmpty || !context.mounted) {
+    return null;
+  }
 
   // Un profesional invitado a un registro concreto no tiene permiso para
   // listar TODOS los elementos de la casa (solo lee su propio registro) --
@@ -213,7 +221,7 @@ Future<void> iniciarNuevoDocumento(
       // sin acceso a la libreta de contactos -- se continúa sin sugerencias.
     }
   }
-  if (!context.mounted) return;
+  if (!context.mounted) return null;
 
   SugerenciaIA? sugerencia;
   String? errorIA;
@@ -275,10 +283,10 @@ Future<void> iniciarNuevoDocumento(
     ),
   );
 
-  if (!context.mounted) return;
+  if (!context.mounted) return null;
   if (errorIA != null) AppError.show(context, errorIA);
 
-  await Navigator.push<void>(
+  return Navigator.push<DocumentoGuardado>(
     context,
     MaterialPageRoute(
       builder: (_) => _RevisionDocumentoScreen(
@@ -303,7 +311,7 @@ Future<void> iniciarNuevoDocumento(
 /// documento, pero a mano, sin archivo obligatorio"). Mismo formulario de
 /// revisión que el flujo con IA (_RevisionDocumentoScreen), sin páginas ni
 /// sugerencia -- paginas: const [] es la señal de "sin archivo adjunto".
-Future<void> iniciarNuevoDocumentoManual(
+Future<DocumentoGuardado?> iniciarNuevoDocumentoManual(
   BuildContext context, {
   required String casaId,
   String? elementoId,
@@ -332,8 +340,8 @@ Future<void> iniciarNuevoDocumentoManual(
       // sin acceso a la libreta de contactos -- se continúa sin sugerencias.
     }
   }
-  if (!context.mounted) return;
-  await Navigator.push<void>(
+  if (!context.mounted) return null;
+  return Navigator.push<DocumentoGuardado>(
     context,
     MaterialPageRoute(
       builder: (_) => _RevisionDocumentoScreen(
@@ -1258,7 +1266,10 @@ class _RevisionDocumentoScreenState extends State<_RevisionDocumentoScreen> {
               ? 'Guardado como borrador.'
               : 'Documento archivado en el historial.',
         );
-        Navigator.pop(context);
+        Navigator.pop<DocumentoGuardado>(context, (
+          id: documentoId,
+          documento: documento,
+        ));
       }
     } catch (e, st) {
       if (mounted) {

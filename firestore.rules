@@ -407,12 +407,18 @@ service cloud.firestore {
           (resource.data.registroId != null && resource.data.elementoId != null &&
            get(/databases/$(database)/documents/casas/$(cid)/elementos/$(resource.data.elementoId)/registros/$(resource.data.registroId)).data.profesionalUid == request.auth.uid)
         );
-        allow create: if isAuth() && (
+        // createdBy siempre es quien lo crea (diciembre 2026): las dos apps
+        // muestran "Subido por el profesional / por el cliente" a partir de
+        // este campo -- sin esto, cualquiera podía atribuirle un documento
+        // al otro. Por lo mismo, nadie puede cambiarlo después.
+        allow create: if isAuth() && request.resource.data.createdBy == request.auth.uid && (
           isMember(cid) ||
           (request.resource.data.registroId != null && request.resource.data.elementoId != null &&
            get(/databases/$(database)/documents/casas/$(cid)/elementos/$(request.resource.data.elementoId)/registros/$(request.resource.data.registroId)).data.profesionalUid == request.auth.uid)
         );
-        allow update, delete: if isAuth() && isMember(cid);
+        allow update: if isAuth() && isMember(cid) &&
+          request.resource.data.get('createdBy', null) == resource.data.get('createdBy', null);
+        allow delete: if isAuth() && isMember(cid);
       }
 
       // Resumen de "pendientes" para el banner de Inicio (octubre 2026) --
