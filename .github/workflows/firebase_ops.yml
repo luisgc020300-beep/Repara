@@ -59,7 +59,12 @@ jobs:
       - name: Functions desplegadas
         if: inputs.accion == 'diagnostico'
         continue-on-error: true
-        run: firebase functions:list --project "$FIREBASE_PROJECT"
+        run: |
+          firebase functions:list --project "$FIREBASE_PROJECT" && exit 0
+          echo "--- Motivo del fallo (solo códigos y mensajes de error de la API) ---"
+          firebase functions:list --project "$FIREBASE_PROJECT" --debug 2>&1 \
+            | grep -E '"(code|status|message)"|HTTP Error' | grep -viE 'token|bearer|private' | head -20
+          exit 1
 
       - name: Logs recientes de Functions (correos enmascarados)
         if: inputs.accion == 'diagnostico' || inputs.accion == 'logs-functions'
