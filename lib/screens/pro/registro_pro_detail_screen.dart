@@ -14,6 +14,7 @@ import 'package:repara_core/registro.dart';
 
 import 'package:repara_core/documento_gate.dart';
 import 'package:repara_core/pago_service.dart';
+import 'package:repara_core/mensajes_error.dart';
 import 'package:repara_core/registro_service.dart';
 import 'package:repara_core/design_tokens.dart';
 import 'package:repara_ui/app_dialog.dart';
@@ -105,24 +106,32 @@ class RegistroProDetailScreen extends StatelessWidget {
         // en registro_detail_screen.dart. Aquí importa igual o más: el
         // profesional pierde el acceso de lectura (permission-denied) en
         // cuanto esMiembroCasa/profesionalUid deja de cumplirse (p.ej. si el
-        // propietario revoca la asignación), y eso no debe confundirse con
-        // "el registro ya no existe".
+        // propietario revoca la asignación). Desde 2026-12-09 ese caso SÍ se
+        // muestra como "Este trabajo ya no existe.": para el profesional el
+        // trabajo ha desaparecido, y Firestore no distingue borrado de
+        // acceso perdido (ver más abajo).
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const Scaffold(
             body: Center(child: CircularProgressIndicator()),
           );
         }
-        if (snapshot.hasError) {
+        // Trabajos fantasma (prueba del CEO, 2026-12-09): un registro
+        // borrado llega como permission-denied (la regla evalúa
+        // resource.data sobre un documento que ya no existe), no como
+        // snapshot vacío -- se trata igual que "no existe". Solo un error
+        // de otro tipo (red...) mantiene el aviso genérico.
+        if (snapshot.hasError &&
+            !esErrorDeDocumentoNoDisponible(snapshot.error)) {
           return Scaffold(
             appBar: AppBar(),
             body: const Center(child: Text('No se pudo cargar este evento.')),
           );
         }
-        final registro = snapshot.data;
+        final registro = snapshot.hasError ? null : snapshot.data;
         if (registro == null) {
           return Scaffold(
             appBar: AppBar(),
-            body: const Center(child: Text('Este evento ya no existe.')),
+            body: const Center(child: Text('Este trabajo ya no existe.')),
           );
         }
         return Scaffold(

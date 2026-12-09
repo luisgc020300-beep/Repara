@@ -26,6 +26,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:repara_core/cambio_alcance.dart';
 import 'package:repara_core/cambio_alcance_service.dart';
+import 'package:repara_core/mensajes_error.dart';
 import 'package:repara_core/pago.dart';
 import 'package:repara_core/presupuesto.dart';
 import 'package:repara_core/presupuesto_service.dart';
@@ -182,6 +183,14 @@ class TrabajosProAgregadosController extends ChangeNotifier {
   final Map<String, List<Pago>> _pagosPorId = {};
   final Map<String, List<CambioAlcance>> _cambiosPorId = {};
 
+  /// Trabajos fantasma (prueba del CEO, 2026-12-09): ids de refs cuyo
+  /// Registro ya no se puede leer -- no existe (snapshot vacío) o las
+  /// reglas lo niegan (un registro borrado llega como permission-denied
+  /// para el profesional, porque la regla evalúa resource.data). Se ocultan
+  /// de [trabajos]. Mientras un Registro todavía está cargando NO entra
+  /// aquí: solo se oculta cuando hay una respuesta definitiva.
+  final Set<String> _noDisponibles = {};
+
   bool cargando = true;
 
   void iniciar() {
@@ -211,6 +220,7 @@ class TrabajosProAgregadosController extends ChangeNotifier {
         _presupuestosPorId.remove(id);
         _pagosPorId.remove(id);
         _cambiosPorId.remove(id);
+        _noDisponibles.remove(id);
       }
     }
     for (final r in refs) {
@@ -220,40 +230,70 @@ class TrabajosProAgregadosController extends ChangeNotifier {
           r.casaId,
           r.elementoId,
           r.registroId,
-        ).listen((registro) {
-          _registrosPorId[r.registroId] = registro;
-          notifyListeners();
-        });
+        ).listen(
+          (registro) {
+            _registrosPorId[r.registroId] = registro;
+            if (registro == null) {
+              _noDisponibles.add(r.registroId);
+            } else {
+              _noDisponibles.remove(r.registroId);
+            }
+            notifyListeners();
+          },
+          onError: (Object error) {
+            // Ya registrado en Crashlytics por conRegistroDeErrores. Un
+            // error de red u otro fallo transitorio NO oculta el trabajo.
+            if (esErrorDeDocumentoNoDisponible(error)) {
+              _noDisponibles.add(r.registroId);
+              notifyListeners();
+            }
+          },
+        );
       });
       _presupuestoSubs.putIfAbsent(r.registroId, () {
         return PresupuestoService.streamPresupuestos(
           r.casaId,
           r.elementoId,
           r.registroId,
-        ).listen((lista) {
-          _presupuestosPorId[r.registroId] = lista;
-          notifyListeners();
-        });
+        ).listen(
+          (lista) {
+            _presupuestosPorId[r.registroId] = lista;
+            notifyListeners();
+          },
+          // Si el Registro ya no existe, estas subcolecciones también dan
+          // permission-denied: sin onError sería un error no capturado.
+          onError: (Object _) {},
+        );
       });
       _pagoSubs.putIfAbsent(r.registroId, () {
         return PagoService.streamPagos(
           r.casaId,
           r.elementoId,
           r.registroId,
-        ).listen((lista) {
-          _pagosPorId[r.registroId] = lista;
-          notifyListeners();
-        });
+        ).listen(
+          (lista) {
+            _pagosPorId[r.registroId] = lista;
+            notifyListeners();
+          },
+          // Si el Registro ya no existe, estas subcolecciones también dan
+          // permission-denied: sin onError sería un error no capturado.
+          onError: (Object _) {},
+        );
       });
       _cambioSubs.putIfAbsent(r.registroId, () {
         return CambioAlcanceService.streamCambios(
           r.casaId,
           r.elementoId,
           r.registroId,
-        ).listen((lista) {
-          _cambiosPorId[r.registroId] = lista;
-          notifyListeners();
-        });
+        ).listen(
+          (lista) {
+            _cambiosPorId[r.registroId] = lista;
+            notifyListeners();
+          },
+          // Si el Registro ya no existe, estas subcolecciones también dan
+          // permission-denied: sin onError sería un error no capturado.
+          onError: (Object _) {},
+        );
       });
     }
     cargando = false;
@@ -261,6 +301,7 @@ class TrabajosProAgregadosController extends ChangeNotifier {
   }
 
   List<TrabajoProAgregado> get trabajos => _refsPorId.values
+      .where((r) => !_noDisponibles.contains(r.registroId))
       .map(
         (r) => TrabajoProAgregado(
           ref: r,

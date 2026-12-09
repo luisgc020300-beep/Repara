@@ -153,6 +153,53 @@ async function sincronizarClaimsUid(uid) {
   const casaIds = casasSnap.docs.map((d) => d.id);
   const registrosProId = registrosSnap.docs.map((d) => d.id);
   await getAuth().setCustomUserClaims(uid, { casaIds, registrosProId });
+  // Trabajos fantasma en Pro (prueba del CEO, 2026-12-09): limpia las refs
+  // que quedaron huérfanas antes de que existiera
+  // onRegistroProBorradoQuitaRef. Se reutiliza la consulta de arriba para
+  // no leer nada más en el caso normal (sin huérfanas). Un fallo aquí nunca
+  // debe romper la sincronización de claims.
+  try {
+    const vivos = new Set(registrosSnap.docs.map((d) => `${d.ref.parent.parent.parent.parent.id}/${d.id}`));
+    await podarRegistrosProRefs(uid, (r) => !vivos.has(`${r.casaId}/${r.registroId}`));
+  } catch (e) {
+    console.error('sincronizarClaimsUid: no se pudieron podar registrosProRefs', e);
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Limpieza de users/{uid}.registrosProRefs (trabajos fantasma en Pro, prueba
+// del CEO 2026-12-09). Las refs se añaden con arrayUnion al aceptar una
+// invitación y nunca se quitaban: si el registro (o su elemento, o su casa)
+// se borraba, Pro seguía listando un trabajo que ya no podía abrir.
+//
+// `esCandidata(ref)` preselecciona sin lecturas; dentro de la transacción se
+// confirma cada candidata releyendo su registro, y solo se quita si ya no
+// existe o ya no es de este profesional. Así una invitación aceptada justo
+// entre la consulta y la poda (mismo arrayUnion + profesionalUid en una sola
+// transacción, ver responderInvitacion) nunca se borra por error. No se usa
+// arrayRemove porque las refs no tienen siempre la misma forma (fotoUrl,
+// etc.): se filtra por casaId + registroId.
+// -----------------------------------------------------------------------------
+async function podarRegistrosProRefs(uid, esCandidata) {
+  const userRef = db.collection('users').doc(uid);
+  await db.runTransaction(async (tx) => {
+    const userSnap = await tx.get(userRef);
+    if (!userSnap.exists) return;
+    const refs = userSnap.data().registrosProRefs;
+    if (!Array.isArray(refs) || refs.length === 0) return;
+    const candidatas = refs.filter((r) => r && r.casaId && r.elementoId && r.registroId && esCandidata(r));
+    if (candidatas.length === 0) return;
+    const snaps = await tx.getAll(...candidatas.map((r) => registroRef(r.casaId, r.elementoId, r.registroId)));
+    const quitar = new Set();
+    candidatas.forEach((r, i) => {
+      const s = snaps[i];
+      if (!s.exists || s.data().profesionalUid !== uid) quitar.add(`${r.casaId}/${r.registroId}`);
+    });
+    if (quitar.size === 0) return;
+    tx.update(userRef, {
+      registrosProRefs: refs.filter((r) => !(r && quitar.has(`${r.casaId}/${r.registroId}`))),
+    });
+  });
 }
 
 // Llamable por el propio cliente -- backfill para cuentas que ya tenían
@@ -398,6 +445,26 @@ exports.onRegistroEstadoCambiado = onDocumentWritten(
       registros: pendientes,
       actualizadoEn: FieldValue.serverTimestamp(),
     });
+  }
+);
+
+// -----------------------------------------------------------------------------
+// Trabajos fantasma en Pro (prueba del CEO, 2026-12-09): cuando un registro
+// con profesional desaparece (borrado directo, eliminarElemento/
+// eliminarCuenta con recursiveDelete, que también dispara este trigger por
+// cada documento) o deja de estar asignado a ese profesional, se quita su
+// ref de users/{profesionalUid}.registrosProRefs. Ver podarRegistrosProRefs.
+// -----------------------------------------------------------------------------
+exports.onRegistroProBorradoQuitaRef = onDocumentWritten(
+  { region: REGION, document: 'casas/{casaId}/elementos/{elementoId}/registros/{registroId}' },
+  async (event) => {
+    const antes = event.data?.before?.exists ? event.data.before.data() : null;
+    const profesionalUid = antes?.profesionalUid;
+    if (!profesionalUid) return;
+    const despues = event.data?.after?.exists ? event.data.after.data() : null;
+    if (despues && despues.profesionalUid === profesionalUid) return;
+    const { casaId, registroId } = event.params;
+    await podarRegistrosProRefs(profesionalUid, (r) => r.casaId === casaId && r.registroId === registroId);
   }
 );
 

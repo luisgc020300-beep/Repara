@@ -64,5 +64,9 @@
 	<true/>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>Repara Pro necesita la cámara para hacer fotos de tus trabajos, extras y tickets.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Repara Pro necesita acceso a tus fotos para adjuntarlas a tus trabajos, extras y presupuestos.</string>
 </dict>
 </plist>
