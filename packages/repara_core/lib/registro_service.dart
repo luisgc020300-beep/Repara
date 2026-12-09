@@ -22,6 +22,18 @@ class RegistroService {
   @visibleForTesting
   static FirebaseFirestore? debugFirestoreOverride;
 
+  /// Seam de solo test para [streamRegistro]: FakeFirebaseFirestore no
+  /// aplica reglas, así que no hay otra forma de simular el
+  /// permission-denied que da un registro borrado al profesional (trabajos
+  /// fantasma en Pro, 2026-12-09). Nunca se asigna en producción.
+  @visibleForTesting
+  static Stream<Registro?> Function(
+    String casaId,
+    String elementoId,
+    String registroId,
+  )?
+  debugStreamRegistroOverride;
+
   static FirebaseFirestore get _db =>
       debugFirestoreOverride ?? FirebaseFirestore.instance;
   static const _region = 'europe-west1';
@@ -52,6 +64,8 @@ class RegistroService {
     String elementoId,
     String registroId,
   ) {
+    final override = debugStreamRegistroOverride;
+    if (override != null) return override(casaId, elementoId, registroId);
     return _col(casaId, elementoId)
         .doc(registroId)
         .snapshots()

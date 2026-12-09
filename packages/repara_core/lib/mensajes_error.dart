@@ -63,3 +63,14 @@ String mensajeErrorStorage(Object error, {String porDefecto = 'No se pudo subir 
       return porDefecto;
   }
 }
+
+/// true si el error de lectura de Firestore significa que el documento ya
+/// no está disponible para este usuario: se borró (not-found) o se perdió
+/// el acceso (permission-denied; las reglas de un registro evalúan
+/// resource.data, así que un registro borrado que el profesional ya no
+/// puede ver llega como permission-denied, no como "no existe"). Trabajos
+/// fantasma en Pro, prueba del CEO 2026-12-09.
+bool esErrorDeDocumentoNoDisponible(Object? error) {
+  if (error is! FirebaseException) return false;
+  return error.code == 'permission-denied' || error.code == 'not-found';
+}
