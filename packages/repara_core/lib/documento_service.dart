@@ -208,19 +208,41 @@ class DocumentoService {
   /// mismo importe (±1 céntimo) y misma fecha exacta. No es infalible --
   /// solo evita el caso más común de volver a escanear la misma factura sin
   /// darse cuenta, no sustituye un sistema de deduplicación real.
+  ///
+  /// Bug real (CEO, diciembre 2026): en Pro, guardar un documento con
+  /// proveedor+importe+fecha fallaba con "No se pudo guardar el documento".
+  /// Esta consulta recorría TODOS los documentos de la casa y el profesional
+  /// solo puede leer los de su registro -- las reglas rechazaban la
+  /// consulta entera. Ahora: si no hay permiso para toda la casa, se
+  /// comprueba solo dentro del registro; y si aun así falla, se guarda sin
+  /// comprobar (es una ayuda, nunca debe impedir guardar).
   static Future<bool> posibleDuplicado(
     String casaId, {
     required String? proveedor,
     required double? importe,
     required DateTime? fecha,
+    String? registroId,
   }) async {
     if (proveedor == null || importe == null || fecha == null) return false;
-    final snap = await _col(casaId).where('proveedor', isEqualTo: proveedor).get();
-    return snap.docs.any((doc) {
-      final d = Documento.fromDoc(doc);
-      if (d.importe == null || d.fecha == null) return false;
-      final mismaFecha = d.fecha!.year == fecha.year && d.fecha!.month == fecha.month && d.fecha!.day == fecha.day;
-      return mismaFecha && (d.importe! - importe).abs() < 0.01;
-    });
+    bool coincide(QuerySnapshot<Map<String, dynamic>> snap) => snap.docs.any((doc) {
+          final d = Documento.fromDoc(doc);
+          if (d.importe == null || d.fecha == null) return false;
+          final mismaFecha = d.fecha!.year == fecha.year && d.fecha!.month == fecha.month && d.fecha!.day == fecha.day;
+          return mismaFecha && (d.importe! - importe).abs() < 0.01;
+        });
+    try {
+      return coincide(await _col(casaId).where('proveedor', isEqualTo: proveedor).get());
+    } catch (_) {
+      if (registroId == null) return false;
+    }
+    try {
+      return coincide(await _col(casaId)
+          .where('registroId', isEqualTo: registroId)
+          .where('proveedor', isEqualTo: proveedor)
+          .get());
+    } catch (e) {
+      debugPrint('posibleDuplicado: no se pudo comprobar ($e) -- se guarda sin comprobar');
+      return false;
+    }
   }
 }
