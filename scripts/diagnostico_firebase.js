@@ -9,12 +9,16 @@
 //
 // Uso: node scripts/diagnostico_firebase.js (con GOOGLE_APPLICATION_CREDENTIALS)
 
-const admin = require('firebase-admin');
+// API modular: firebase-admin v13+ ya no expone getAuth()/firestore()/storage().
+const { initializeApp } = require('firebase-admin/app');
+const { getAuth } = require('firebase-admin/auth');
+const { getFirestore } = require('firebase-admin/firestore');
+const { getStorage } = require('firebase-admin/storage');
 
 const PROJECT_ID = process.env.FIREBASE_PROJECT || 'repara-hogar-app';
 const BUCKET = process.env.FIREBASE_BUCKET || `${PROJECT_ID}.firebasestorage.app`;
 
-admin.initializeApp({ projectId: PROJECT_ID, storageBucket: BUCKET });
+initializeApp({ projectId: PROJECT_ID, storageBucket: BUCKET });
 
 const enmascararCorreo = (email) => {
   if (!email) return '(sin correo)';
@@ -36,22 +40,22 @@ async function seccion(titulo, fn) {
   console.log(`Proyecto: ${PROJECT_ID}`);
 
   await seccion('Storage (bucket)', async () => {
-    const [existe] = await admin.storage().bucket().exists();
+    const [existe] = await getStorage().bucket().exists();
     console.log(`Bucket ${BUCKET}: ${existe ? 'EXISTE' : 'NO EXISTE'}`);
     if (existe) {
-      const [archivos] = await admin.storage().bucket().getFiles({ maxResults: 1000 });
+      const [archivos] = await getStorage().bucket().getFiles({ maxResults: 1000 });
       console.log(`Archivos (hasta 1000): ${archivos.length}`);
     }
   });
 
   await seccion('Firestore', async () => {
-    const casas = await admin.firestore().collection('casas').count().get();
-    const users = await admin.firestore().collection('users').count().get();
+    const casas = await getFirestore().collection('casas').count().get();
+    const users = await getFirestore().collection('users').count().get();
     console.log(`casas: ${casas.data().count} | users: ${users.data().count}`);
   });
 
   await seccion('Authentication (usuarios, enmascarados)', async () => {
-    const { users } = await admin.auth().listUsers(1000);
+    const { users } = await getAuth().listUsers(1000);
     console.log(`Total usuarios: ${users.length}`);
     const sinClaims = [];
     for (const u of users) {
@@ -70,7 +74,7 @@ async function seccion(titulo, fn) {
     // Comprueba si las claims coinciden con la membresía real en Firestore.
     console.log('\nCoherencia claims ↔ Firestore (casas.members):');
     for (const u of users) {
-      const real = await admin.firestore().collection('casas').where('members', 'array-contains', u.uid).get();
+      const real = await getFirestore().collection('casas').where('members', 'array-contains', u.uid).get();
       const enClaim = (u.customClaims && u.customClaims.casaIds) || [];
       const idsReales = real.docs.map((d) => d.id).sort();
       const coincide = JSON.stringify(idsReales) === JSON.stringify([...enClaim].sort());

@@ -18,6 +18,7 @@ on:
           - diagnostico
           - logs-functions
           - desplegar-reglas
+          - desplegar-indices
           - desplegar-functions
       confirmar:
         description: 'Para desplegar escribe SI (las acciones de solo lectura lo ignoran)'
@@ -59,7 +60,12 @@ jobs:
       - name: Functions desplegadas
         if: inputs.accion == 'diagnostico'
         continue-on-error: true
-        run: firebase functions:list --project "$FIREBASE_PROJECT"
+        run: |
+          firebase functions:list --project "$FIREBASE_PROJECT" && exit 0
+          echo "--- Motivo del fallo (solo códigos y mensajes de error de la API) ---"
+          firebase functions:list --project "$FIREBASE_PROJECT" --debug 2>&1 \
+            | grep -E '"(code|status|message)"|HTTP Error' | grep -viE 'token|bearer|private' | head -20
+          exit 1
 
       - name: Logs recientes de Functions (correos enmascarados)
         if: inputs.accion == 'diagnostico' || inputs.accion == 'logs-functions'
@@ -78,6 +84,10 @@ jobs:
       - name: Desplegar reglas (Firestore + Storage)
         if: inputs.accion == 'desplegar-reglas' && inputs.confirmar == 'SI'
         run: firebase deploy --only firestore:rules,storage --project "$FIREBASE_PROJECT" --non-interactive
+
+      - name: Desplegar índices de Firestore (no borra los que no estén en el archivo)
+        if: inputs.accion == 'desplegar-indices' && inputs.confirmar == 'SI'
+        run: firebase deploy --only firestore:indexes --project "$FIREBASE_PROJECT" --non-interactive
 
       - name: Desplegar Cloud Functions
         if: inputs.accion == 'desplegar-functions' && inputs.confirmar == 'SI'
