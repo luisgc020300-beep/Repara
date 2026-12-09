@@ -8,6 +8,7 @@ import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_storage/firebase_storage.dart';
+import 'package:repara_core/storage_upload.dart';
 import 'package:flutter/foundation.dart';
 import 'package:repara_core/registro.dart';
 import 'package:repara_core/stream_error_logging.dart';
@@ -159,8 +160,7 @@ class RegistroService {
         'casas/$casaId/elementos/$elementoId/registros/$registroId/fotos/'
         '${DateTime.now().microsecondsSinceEpoch}_${urls.length}',
       );
-      await ref.putFile(archivo);
-      urls.add(await ref.getDownloadURL());
+      urls.add(await subirArchivoConReintento(ref, archivo));
     }
     // fotoUrl (campo antiguo) se borra aquí -- a partir de la primera vez
     // que se toca la galería nueva, [fotoUrls] pasa a ser la única fuente

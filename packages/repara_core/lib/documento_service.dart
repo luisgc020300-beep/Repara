@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_storage/firebase_storage.dart';
+import 'package:repara_core/storage_upload.dart';
 import 'package:flutter/foundation.dart';
 import 'package:repara_core/documento.dart';
 import 'package:repara_core/stream_error_logging.dart';
@@ -136,8 +137,7 @@ class DocumentoService {
     final ref = FirebaseStorage.instance
         .ref()
         .child('casas/$casaId/documentos/$carpeta/${DateTime.now().millisecondsSinceEpoch}_$nombreArchivo');
-    await ref.putFile(archivo);
-    return ref.getDownloadURL();
+    return subirArchivoConReintento(ref, archivo);
   }
 
   /// Pide a la IA una sugerencia a partir de las páginas del propio

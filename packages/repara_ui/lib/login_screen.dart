@@ -9,6 +9,7 @@ import 'package:repara_core/analytics_service.dart';
 import 'package:repara_core/cuenta_service.dart';
 
 import 'package:repara_core/design_tokens.dart';
+import 'package:repara_core/mensajes_error.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({
@@ -96,7 +97,7 @@ class _LoginScreenState extends State<LoginScreen> {
       // del sistema no siempre llega a mostrarse tras cambiar de pantalla.
       TextInput.finishAutofillContext();
     } on FirebaseAuthException catch (e) {
-      setState(() => _error = e.message ?? 'Error de autenticación');
+      setState(() => _error = mensajeErrorAuth(e));
     } finally {
       if (mounted) setState(() => _cargando = false);
     }
@@ -141,7 +142,7 @@ class _LoginScreenState extends State<LoginScreen> {
         unawaited(AnalyticsService.authLogin());
       }
     } on FirebaseAuthException catch (e) {
-      setState(() => _error = e.message ?? 'Error al iniciar sesión con Google');
+      setState(() => _error = mensajeErrorAuth(e, porDefecto: 'No se pudo iniciar sesión con Google.'));
     } catch (_) {
       setState(() => _error = 'No se pudo iniciar sesión con Google.');
     } finally {
@@ -175,7 +176,7 @@ class _LoginScreenState extends State<LoginScreen> {
       }
     } on FirebaseAuthException catch (e) {
       setState(
-        () => _error = e.message ?? 'No se pudo enviar el correo de recuperación.',
+        () => _error = mensajeErrorAuth(e, porDefecto: 'No se pudo enviar el correo de recuperación.'),
       );
     } catch (_) {
       setState(() => _error = 'No se pudo enviar el correo de recuperación.');
