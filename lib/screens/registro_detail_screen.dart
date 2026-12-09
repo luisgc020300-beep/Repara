@@ -31,6 +31,7 @@ import '../models/elemento.dart';
 import '../services/elemento_service.dart';
 import 'package:repara_core/documento_gate.dart';
 import 'package:repara_core/pago_service.dart';
+import 'package:repara_core/mensajes_error.dart';
 import 'package:repara_core/registro_service.dart';
 import 'package:repara_core/design_tokens.dart';
 import 'package:repara_ui/app_dialog.dart';
@@ -287,13 +288,19 @@ class RegistroDetailScreen extends StatelessWidget {
             body: Center(child: CircularProgressIndicator()),
           );
         }
-        if (snapshot.hasError) {
+        // Trabajos fantasma (prueba del CEO, 2026-12-09): un registro
+        // borrado llega como permission-denied (la regla evalúa
+        // resource.data sobre un documento que ya no existe), no como
+        // snapshot vacío -- se trata igual que "no existe". Solo un error
+        // de otro tipo (red...) mantiene el aviso genérico.
+        if (snapshot.hasError &&
+            !esErrorDeDocumentoNoDisponible(snapshot.error)) {
           return Scaffold(
             appBar: AppBar(),
             body: const Center(child: Text('No se pudo cargar este evento.')),
           );
         }
-        final registro = snapshot.data;
+        final registro = snapshot.hasError ? null : snapshot.data;
         if (registro == null) {
           return Scaffold(
             appBar: AppBar(),
