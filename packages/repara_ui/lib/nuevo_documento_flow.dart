@@ -407,7 +407,7 @@ Future<void> elegirFormaDeAnadirDocumento(
               iconColor: ctx.colors.brand,
               title: 'Rellenar a mano',
               subtitle:
-                  'Sin escanear nada -- p.ej. lo que te han dicho de palabra',
+                  'Sin escanear nada, p. ej. lo que te han dicho de palabra',
               onTap: () {
                 Navigator.pop(ctx);
                 iniciarNuevoDocumentoManual(
@@ -1297,7 +1297,7 @@ class _RevisionDocumentoScreenState extends State<_RevisionDocumentoScreen> {
             const SizedBox(height: ReparaSpace.s1),
             Text(
               sinArchivo
-                  ? 'Sin archivo, solo los datos que tengas a mano -- p.ej. un presupuesto que te hayan dado de palabra o en papel.'
+                  ? 'Sin archivo, solo los datos que tengas a mano, p. ej. un presupuesto que te hayan dado de palabra o en papel.'
                   : widget.sugerencia != null
                   ? 'Revisa los datos y corrige lo que haga falta antes de guardar.'
                   : 'Rellena los datos a mano.',
@@ -1321,7 +1321,7 @@ class _RevisionDocumentoScreenState extends State<_RevisionDocumentoScreen> {
                     const SizedBox(width: ReparaSpace.s2),
                     Expanded(
                       child: Text(
-                        'La IA no está muy segura de estos datos -- revísalos con más cuidado.',
+                        'La IA no está muy segura de estos datos. Revísalos con más cuidado.',
                         style: Theme.of(context).textTheme.bodyLarge?.copyWith(
                           color: context.colors.ink,
                         ),

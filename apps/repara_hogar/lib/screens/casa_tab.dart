@@ -174,7 +174,7 @@ class _CasaTabState extends State<CasaTab> {
                               ),
                               const SizedBox(height: 16),
                               Text(
-                                'Organiza tu casa por habitaciones -- salón, cocina, baño...\n'
+                                'Organiza tu casa por habitaciones: salón, cocina, baño...\n'
                                 'Dentro de cada una irás guardando sus elementos (electrodomésticos, '
                                 'muebles, instalaciones) para encontrarlos después más rápido.',
                                 textAlign: TextAlign.center,

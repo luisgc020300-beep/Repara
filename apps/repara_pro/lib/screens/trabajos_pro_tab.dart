@@ -130,7 +130,7 @@ class _TrabajosProTabState extends State<TrabajosProTab> {
       titulo: '¿Qué es un trabajo privado?',
       mensaje:
           'Un trabajo que lleva tú, sin depender de ninguna invitación de '
-          'REPARA Hogar -- para un cliente que todavía no tiene la app. '
+          'REPARA Hogar, para un cliente que todavía no tiene la app. '
           'Más tarde, si quiere, puedes vincularlo con su cuenta de REPARA '
           'Hogar desde la propia ficha del trabajo.',
     );

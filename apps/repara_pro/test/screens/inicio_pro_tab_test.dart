@@ -163,7 +163,7 @@ void main() {
       expect(find.text('Revisión caldera'), findsOneWidget);
       expect(find.text('Gotera'), findsOneWidget);
       expect(
-        find.textContaining('Pendiente de cobro -- 120.00 €'),
+        find.textContaining('Pendiente de cobro: 120.00 €'),
         findsOneWidget,
       );
     },

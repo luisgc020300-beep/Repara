@@ -73,7 +73,7 @@ class _ClientesProTabState extends State<ClientesProTab> {
       titulo: '¿Qué es un cliente privado?',
       mensaje:
           'Un cliente que anotas tú mismo, para alguien que todavía no '
-          'tiene REPARA Hogar -- guardas su nombre y contacto para llevar '
+          'tiene REPARA Hogar: guardas su nombre y contacto para llevar '
           'organizados sus trabajos. Se distingue con la insignia '
           '"PRIVADO" de los clientes que vienen de una invitación ya '
           'aceptada.',
@@ -125,7 +125,7 @@ class _ClientesProTabState extends State<ClientesProTab> {
                   if (!cargando && trabajos.isEmpty && privados.isEmpty) {
                     return const EmptyHint(
                       message:
-                          'Todavía no tienes clientes -- crea uno nuevo o acepta una invitación.',
+                          'Todavía no tienes clientes. Crea uno nuevo o acepta una invitación.',
                       icon: Icons.people_outline,
                     );
                   }

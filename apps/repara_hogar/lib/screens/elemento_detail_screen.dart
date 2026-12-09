@@ -778,7 +778,7 @@ class _AccionesElementoState extends State<_AccionesElemento> {
           if (coste != null) '${coste.euros} €',
         ].join(' · ');
         buffer.writeln(
-          '- ${r.titulo} ($detalleR) -- ${DateFormat('d MMM yyyy', 'es_ES').format(r.fecha)}',
+          '- ${r.titulo} ($detalleR) · ${DateFormat('d MMM yyyy', 'es_ES').format(r.fecha)}',
         );
       }
       buffer.writeln();
@@ -821,7 +821,7 @@ class _AccionesElementoState extends State<_AccionesElemento> {
                 'Incluye los datos de "${widget.elemento.nombre}" (ubicación, '
                 'marca/modelo, coste, profesional, garantía) y su historial '
                 'completo de trabajos, con importes y pagos. Puede contener '
-                'datos de contacto de profesionales -- revísalo antes de '
+                'datos de contacto de profesionales. Revísalo antes de '
                 'compartirlo con otra persona.',
                 style: Theme.of(ctx).textTheme.bodyLarge,
               ),

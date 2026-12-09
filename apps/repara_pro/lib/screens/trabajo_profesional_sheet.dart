@@ -15,6 +15,7 @@ import '../services/cliente_profesional_service.dart';
 import '../services/trabajo_profesional_service.dart';
 import 'package:repara_core/design_tokens.dart';
 import 'package:repara_ui/app_error.dart';
+import 'package:repara_ui/aviso_en_linea.dart';
 import 'package:repara_ui/confirmar_salida_formulario.dart';
 import 'package:repara_ui/ios_list.dart';
 import 'cliente_profesional_sheet.dart';
@@ -102,7 +103,14 @@ class _EditorTrabajoProfesionalSheetState
   late final String? _clienteIdInicial =
       widget.existente?.clienteId ?? widget.clienteId;
   bool _guardando = false;
+  // Error al guardar, dentro de la hoja: un SnackBar saldría detrás de
+  // ella y no se vería (prueba del CEO, 2026-12-05).
+  String? _errorAccion;
   bool _mostrarErrorTitulo = false;
+  // Avisos de validación en la propia hoja, nunca con AppError.show: el
+  // SnackBar sale detrás de la hoja modal y no se ve (prueba del CEO,
+  // 2026-12-05).
+  bool _mostrarErrorCliente = false;
   // Se pone a true justo antes del pop que sigue a un guardado con éxito --
   // sin esto, ConfirmarSalidaFormulario preguntaría "¿Salir sin guardar?"
   // aunque los datos ya estén guardados (mismo criterio que nuevo_registro_
@@ -188,6 +196,7 @@ class _EditorTrabajoProfesionalSheetState
       setState(() {
         _clienteId = elegido.id;
         _clienteNombre = elegido.nombre;
+        _mostrarErrorCliente = false;
       });
     }
   }
@@ -201,7 +210,7 @@ class _EditorTrabajoProfesionalSheetState
           top: Radius.circular(ReparaRadius.lg),
         ),
       ),
-      builder: (_) => _VincularHogarSheet(trabajo: trabajo),
+      builder: (_) => VincularHogarSheet(trabajo: trabajo),
     );
   }
 
@@ -219,16 +228,18 @@ class _EditorTrabajoProfesionalSheetState
     final titulo = _tituloCtrl.text.trim();
     final clienteId = _clienteId;
     final clienteNombre = _clienteNombre;
-    if (titulo.isEmpty) {
-      setState(() => _mostrarErrorTitulo = true);
-      AppError.show(context, 'Ponle un título al trabajo.');
+    final faltaCliente = clienteId == null || clienteNombre == null;
+    if (titulo.isEmpty || faltaCliente) {
+      setState(() {
+        _mostrarErrorTitulo = titulo.isEmpty;
+        _mostrarErrorCliente = faltaCliente;
+      });
       return;
     }
-    if (clienteId == null || clienteNombre == null) {
-      AppError.show(context, 'Elige un cliente para este trabajo.');
-      return;
-    }
-    setState(() => _guardando = true);
+    setState(() {
+      _guardando = true;
+      _errorAccion = null;
+    });
     final presupuesto = double.tryParse(
       _presupuestoCtrl.text.trim().replaceAll(',', '.'),
     );
@@ -261,12 +272,8 @@ class _EditorTrabajoProfesionalSheetState
       if (mounted) Navigator.pop(context);
     } catch (e, st) {
       if (mounted) {
-        AppError.show(
-          context,
-          'No se pudo guardar el trabajo.',
-          error: e,
-          stackTrace: st,
-        );
+        AppError.registrar(e, st);
+        setState(() => _errorAccion = 'No se pudo guardar el trabajo.');
       }
     } finally {
       if (mounted) setState(() => _guardando = false);
@@ -353,10 +360,28 @@ class _EditorTrabajoProfesionalSheetState
                 if (!clienteFijo)
                   Padding(
                     padding: const EdgeInsets.only(bottom: ReparaSpace.s3),
-                    child: OutlinedButton.icon(
-                      onPressed: _elegirCliente,
-                      icon: const Icon(Icons.person_outline, size: 16),
-                      label: Text(_clienteNombre ?? 'Elige un cliente'),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        OutlinedButton.icon(
+                          onPressed: _elegirCliente,
+                          style: _mostrarErrorCliente
+                              ? OutlinedButton.styleFrom(
+                                  side: BorderSide(color: context.colors.error),
+                                )
+                              : null,
+                          icon: const Icon(Icons.person_outline, size: 16),
+                          label: Text(_clienteNombre ?? 'Elige un cliente'),
+                        ),
+                        if (_mostrarErrorCliente) ...[
+                          const SizedBox(height: ReparaSpace.s1),
+                          Text(
+                            'Elige un cliente para este trabajo.',
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(color: context.colors.errorText),
+                          ),
+                        ],
+                      ],
                     ),
                   )
                 else if (_clienteNombre != null)
@@ -366,13 +391,22 @@ class _EditorTrabajoProfesionalSheetState
                       'Cliente: ${_clienteNombre!}',
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
+                  )
+                else if (_mostrarErrorCliente)
+                  // Cliente fijo pero sin nombre (no debería pasar): el aviso
+                  // tiene que verse igualmente.
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: ReparaSpace.s3),
+                    child: AvisoEnLinea(
+                      mensaje: 'Elige un cliente para este trabajo.',
+                    ),
                   ),
                 TextField(
                   controller: _tituloCtrl,
                   decoration: InputDecoration(
                     labelText: 'Título',
                     errorText: _mostrarErrorTitulo
-                        ? 'Escribe un título.'
+                        ? 'Ponle un título al trabajo.'
                         : null,
                   ),
                   onChanged: (_) {
@@ -441,6 +475,10 @@ class _EditorTrabajoProfesionalSheetState
                   ),
                 ],
                 const SizedBox(height: ReparaSpace.s4),
+                if (_errorAccion != null) ...[
+                  AvisoEnLinea(mensaje: _errorAccion!),
+                  const SizedBox(height: ReparaSpace.s3),
+                ],
                 FilledButton(
                   onPressed: _guardando ? null : _guardar,
                   child: _guardando
@@ -463,10 +501,6 @@ class _EditorTrabajoProfesionalSheetState
   }
 }
 
-/// Vincular un trabajo privado con una cuenta real de REPARA Hogar (Fase 2,
-/// noviembre 2026) -- mismo formulario/patrón que _SeccionInvitarProfesional
-/// en registro_detail_screen.dart (email o teléfono, invitación directa o
-/// código abierto), en la dirección inversa.
 /// Texto que comparte el profesional con un cliente que todavía no tiene
 /// cuenta (revisión de Pro, 2026-12-04, P1): dice exactamente dónde meter
 /// el código. Antes decía "cuando te pida un código de invitación", y lo
@@ -488,26 +522,71 @@ String mensajeInvitacionAHogar({
     'Si ya usas Repara Hogar: Ajustes > toca tu vivienda > '
     '"¿Un profesional te ha invitado a un trabajo?" y escribe el mismo código.';
 
-class _VincularHogarSheet extends StatefulWidget {
-  const _VincularHogarSheet({required this.trabajo});
+/// Vincular un trabajo privado con una cuenta real de REPARA Hogar (Fase 2,
+/// noviembre 2026).
+///
+/// Prueba del CEO (2026-12-05): antes pedía el correo del cliente antes de
+/// dar el código, algo raro y con fricción para un cliente que aún no tiene
+/// la app. Ahora la hoja genera el código nada más abrirse (o reutiliza el
+/// pendiente, ver invitarClienteAHogar) con el botón de compartir a la
+/// vista; el correo queda como opción para quien ya usa Repara, que recibe
+/// la invitación directamente en su app.
+@visibleForTesting
+class VincularHogarSheet extends StatefulWidget {
+  const VincularHogarSheet({required this.trabajo, super.key});
 
   final TrabajoProfesional trabajo;
 
   @override
-  State<_VincularHogarSheet> createState() => _VincularHogarSheetState();
+  State<VincularHogarSheet> createState() => _VincularHogarSheetState();
 }
 
-class _VincularHogarSheetState extends State<_VincularHogarSheet> {
+class _VincularHogarSheetState extends State<VincularHogarSheet> {
   final _emailCtrl = TextEditingController();
-  final _telefonoCtrl = TextEditingController();
-  bool _enviando = false;
-  String? _ultimoCodigoGenerado;
+  bool _generando = true;
+  String? _codigo;
+  String? _errorCodigo;
+  bool _enviandoCorreo = false;
+  String? _errorCorreo;
+  String? _avisoCorreo;
+  String? _correoInvitado;
+
+  @override
+  void initState() {
+    super.initState();
+    _generarCodigo();
+  }
 
   @override
   void dispose() {
     _emailCtrl.dispose();
-    _telefonoCtrl.dispose();
     super.dispose();
+  }
+
+  void _reintentar() {
+    setState(() {
+      _generando = true;
+      _errorCodigo = null;
+    });
+    _generarCodigo();
+  }
+
+  Future<void> _generarCodigo() async {
+    try {
+      final resultado = await TrabajoProfesionalService.invitarAHogar(
+        trabajoProfesionalId: widget.trabajo.id,
+      );
+      if (!mounted) return;
+      setState(() => _codigo = resultado.codigo);
+    } catch (_) {
+      if (!mounted) return;
+      setState(
+        () => _errorCodigo =
+            'No se pudo generar el código. Revisa tu conexión e inténtalo de nuevo.',
+      );
+    } finally {
+      if (mounted) setState(() => _generando = false);
+    }
   }
 
   Future<void> _compartirCodigo(String codigo) async {
@@ -527,44 +606,115 @@ class _VincularHogarSheetState extends State<_VincularHogarSheet> {
     }
   }
 
-  Future<void> _invitar() async {
+  Future<void> _enviarPorCorreo() async {
     final email = _emailCtrl.text.trim();
-    final telefono = _telefonoCtrl.text.trim();
-    if (email.isEmpty && telefono.isEmpty) return;
-    setState(() => _enviando = true);
+    if (email.isEmpty) {
+      setState(() => _errorCorreo = 'Escribe el correo de tu cliente.');
+      return;
+    }
+    if (!email.contains('@') || !email.contains('.')) {
+      setState(() => _errorCorreo = 'Ese correo no parece válido.');
+      return;
+    }
+    setState(() {
+      _enviandoCorreo = true;
+      _errorCorreo = null;
+      _avisoCorreo = null;
+    });
     try {
       final resultado = await TrabajoProfesionalService.invitarAHogar(
         trabajoProfesionalId: widget.trabajo.id,
-        emailCliente: email.isEmpty ? null : email,
-        telefonoCliente: telefono.isEmpty ? null : telefono,
+        emailCliente: email,
       );
-      _emailCtrl.clear();
-      _telefonoCtrl.clear();
-      if (resultado.esDirecta) {
-        if (mounted) {
-          AppError.showSuccess(context, 'Invitación enviada.');
-          Navigator.pop(context);
+      if (!mounted) return;
+      setState(() {
+        if (resultado.esDirecta) {
+          // La invitación directa sustituye al código (una sola invitación
+          // viva por trabajo, ver invitarClienteAHogar).
+          _correoInvitado = email;
+          _codigo = null;
+        } else {
+          _codigo = resultado.codigo ?? _codigo;
+          _avisoCorreo =
+              'Ese correo todavía no tiene cuenta en Repara. Compártele el código para que se registre.';
         }
-      } else if (mounted) {
-        setState(() => _ultimoCodigoGenerado = resultado.codigo);
-        await _compartirCodigo(resultado.codigo!);
-      }
-    } catch (e, st) {
-      if (mounted) {
-        AppError.show(
-          context,
-          'No se pudo enviar la invitación.',
-          error: e,
-          stackTrace: st,
-        );
-      }
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(
+        () => _errorCorreo =
+            'No se pudo enviar la invitación. Inténtalo de nuevo.',
+      );
     } finally {
-      if (mounted) setState(() => _enviando = false);
+      if (mounted) setState(() => _enviandoCorreo = false);
     }
+  }
+
+  Widget _spinner(Color color) => SizedBox(
+    width: 20,
+    height: 20,
+    child: CircularProgressIndicator(strokeWidth: 2, color: color),
+  );
+
+  List<Widget> _bloqueCodigo(BuildContext context) {
+    if (_generando) {
+      return [
+        const SizedBox(height: ReparaSpace.s4),
+        const Center(child: CircularProgressIndicator()),
+        const SizedBox(height: ReparaSpace.s2),
+        Text(
+          'Generando el código…',
+          textAlign: TextAlign.center,
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+        const SizedBox(height: ReparaSpace.s4),
+      ];
+    }
+    if (_errorCodigo != null || _codigo == null) {
+      return [
+        AvisoEnLinea(
+          mensaje:
+              _errorCodigo ??
+              'No se pudo generar el código. Inténtalo de nuevo.',
+        ),
+        const SizedBox(height: ReparaSpace.s2),
+        OutlinedButton.icon(
+          onPressed: _reintentar,
+          icon: const Icon(Icons.refresh, size: 18),
+          label: const Text('Reintentar'),
+        ),
+      ];
+    }
+    final codigo = _codigo!;
+    return [
+      Text(
+        'Código para tu cliente',
+        textAlign: TextAlign.center,
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+          color: context.colors.inkMuted,
+        ),
+      ),
+      const SizedBox(height: ReparaSpace.s1),
+      SelectableText(
+        codigo,
+        textAlign: TextAlign.center,
+        style: Theme.of(context).textTheme.displaySmall?.copyWith(
+          letterSpacing: 4,
+          color: context.colors.brand,
+        ),
+      ),
+      const SizedBox(height: ReparaSpace.s3),
+      FilledButton.icon(
+        onPressed: () => _compartirCodigo(codigo),
+        icon: const Icon(Icons.share_outlined, size: 18),
+        label: const Text('Compartir por WhatsApp u otra app'),
+      ),
+    ];
   }
 
   @override
   Widget build(BuildContext context) {
+    final correoInvitado = _correoInvitado;
     return SafeArea(
       child: Padding(
         padding: EdgeInsets.only(
@@ -587,63 +737,68 @@ class _VincularHogarSheetState extends State<_VincularHogarSheet> {
                 'Tu cliente verá este trabajo, su estado, presupuesto y cualquier cambio directamente en su cuenta de Repara.',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
-              const SizedBox(height: ReparaSpace.s3),
-              if (_ultimoCodigoGenerado != null) ...[
+              const SizedBox(height: ReparaSpace.s4),
+              if (correoInvitado != null) ...[
                 Row(
                   children: [
-                    Icon(Icons.qr_code_2_outlined, color: context.colors.brand),
-                    const SizedBox(width: 8),
+                    Icon(
+                      Icons.check_circle_outline,
+                      color: context.colors.success,
+                    ),
+                    const SizedBox(width: ReparaSpace.s2),
                     Expanded(
                       child: Text(
-                        'Código para compartir: $_ultimoCodigoGenerado',
-                        style: Theme.of(
-                          context,
-                        ).textTheme.titleMedium?.copyWith(letterSpacing: 1),
+                        'Invitación enviada a $correoInvitado. Le llegará en su app de Repara.',
+                        style: Theme.of(context).textTheme.bodyMedium,
                       ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.share_outlined, size: 20),
-                      tooltip: 'Compartir código',
-                      onPressed: () => _compartirCodigo(_ultimoCodigoGenerado!),
                     ),
                   ],
                 ),
-                const SizedBox(height: ReparaSpace.s2),
-                FilledButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text('Listo'),
-                ),
               ] else ...[
+                ..._bloqueCodigo(context),
+                const SizedBox(height: ReparaSpace.s4),
+                const Divider(height: 1),
+                const SizedBox(height: ReparaSpace.s3),
+                Text(
+                  'Si tu cliente ya usa Repara, pon su correo y le llega directamente.',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                const SizedBox(height: ReparaSpace.s2),
                 TextField(
                   controller: _emailCtrl,
                   keyboardType: TextInputType.emailAddress,
-                  decoration: const InputDecoration(
-                    labelText: 'Email de tu cliente',
+                  autocorrect: false,
+                  decoration: InputDecoration(
+                    labelText: 'Correo de tu cliente (opcional)',
+                    errorText: _errorCorreo,
+                    errorMaxLines: 2,
                   ),
+                  onChanged: (_) {
+                    if (_errorCorreo != null || _avisoCorreo != null) {
+                      setState(() {
+                        _errorCorreo = null;
+                        _avisoCorreo = null;
+                      });
+                    }
+                  },
                 ),
+                if (_avisoCorreo != null) ...[
+                  const SizedBox(height: ReparaSpace.s2),
+                  AvisoEnLinea(mensaje: _avisoCorreo!, esError: false),
+                ],
                 const SizedBox(height: ReparaSpace.s2),
-                TextField(
-                  controller: _telefonoCtrl,
-                  keyboardType: TextInputType.phone,
-                  decoration: const InputDecoration(
-                    labelText: 'o teléfono (opcional)',
-                  ),
-                ),
-                const SizedBox(height: ReparaSpace.s3),
-                FilledButton(
-                  onPressed: _enviando ? null : _invitar,
-                  child: _enviando
-                      ? SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: context.colors.brandOn,
-                          ),
-                        )
-                      : const Text('Enviar invitación'),
+                OutlinedButton(
+                  onPressed: _enviandoCorreo ? null : _enviarPorCorreo,
+                  child: _enviandoCorreo
+                      ? _spinner(context.colors.brand)
+                      : const Text('Enviar a su cuenta'),
                 ),
               ],
+              const SizedBox(height: ReparaSpace.s3),
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Listo'),
+              ),
             ],
           ),
         ),

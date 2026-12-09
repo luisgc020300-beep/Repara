@@ -173,7 +173,7 @@ pw.Widget fichaTrabajoPdf(
           pw.SizedBox(height: 3),
           pw.Text(
             '· ${formatoFechaCorta.format(p.fecha)}'
-            '${p.concepto != null ? ' -- ${p.concepto}' : ''}'
+            '${p.concepto != null ? ' · ${p.concepto}' : ''}'
             '${p.metodo != null ? ' (${nombreMetodoPagoPdf(p.metodo)})' : ''}'
             ': ${formatoImportePdf(p.importe)}',
             style: const pw.TextStyle(fontSize: 8.5, color: pdfInkMuted),
@@ -184,7 +184,7 @@ pw.Widget fichaTrabajoPdf(
           pw.Text(
             '+ Cambio de alcance: ${c.titulo}'
             '${c.importeAdicional != null ? ' (${formatoImportePdf(c.importeAdicional!)})' : ''}'
-            ' -- ${switch (c.estado) {
+            ' · ${switch (c.estado) {
               EstadoCambioAlcance.aprobado => 'aprobado',
               EstadoCambioAlcance.rechazado => 'rechazado',
               EstadoCambioAlcance.cancelado => 'cancelado',

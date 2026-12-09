@@ -199,4 +199,25 @@ void main() {
       expect(find.text('Nuevo presupuesto'), findsOneWidget);
     },
   );
+
+  // Prueba del CEO (2026-12-05): el aviso salía como SnackBar detrás de la
+  // hoja y parecía que «Enviar» no hacía nada.
+  testWidgets(
+    'enviar sin ninguna línea descrita avisa en el campo, dentro de la hoja',
+    (tester) async {
+      await abrirEditor(tester);
+
+      final enviar = find.widgetWithText(FilledButton, 'Enviar al propietario');
+      await tester.ensureVisible(enviar);
+      await tester.tap(enviar);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Añade al menos una línea con descripción.'),
+        findsOneWidget,
+      );
+      expect(find.byType(SnackBar), findsNothing);
+      expect(find.text('Nuevo presupuesto'), findsOneWidget);
+    },
+  );
 }

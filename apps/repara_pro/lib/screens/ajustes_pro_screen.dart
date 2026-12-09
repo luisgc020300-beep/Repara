@@ -43,7 +43,7 @@ const _emailSoporte = 'luisgc020300@gmail.com';
 // perfil, no una acción del día a día) y la invitación como su propia
 // sección independiente, para que Inicio se quede solo con lo operativo.
 const _mensajeInvitarCliente =
-    'Llevo el mantenimiento de tus trabajos con Repara -- así queda todo el historial, '
+    'Llevo el mantenimiento de tus trabajos con Repara. Así queda todo el historial, '
     'presupuestos y fotos organizados en un solo sitio, no perdido entre WhatsApps. '
     'Créate una cuenta gratis y así te puedo mandar presupuestos y avisarte de cambios directamente ahí.';
 

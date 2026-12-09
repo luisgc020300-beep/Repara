@@ -62,7 +62,7 @@ class _SeccionSeguridadDocumentosState
           AppError.show(
             context,
             resultado == BiometricAuthResult.cancelled
-                ? 'Verificación cancelada -- no se ha activado.'
+                ? 'Verificación cancelada. No se ha activado.'
                 : 'No se pudo verificar tu identidad. Inténtalo de nuevo.',
           );
         }

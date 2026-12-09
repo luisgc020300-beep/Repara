@@ -260,7 +260,7 @@ class RegistroDetailScreen extends StatelessWidget {
     double? pagado,
   ) async {
     final partes = <String>[
-      'Expediente de "${registro.titulo}" -- ${casa.nombre}',
+      'Expediente de "${registro.titulo}" · ${casa.nombre}',
     ];
     if (registro.presupuesto != null) {
       partes.add('Presupuesto: ${_formatoImporte(registro.presupuesto!)} €');
@@ -2006,7 +2006,7 @@ class _SeccionProximaVisita extends StatelessWidget {
                           if (pendiente) ...[
                             const SizedBox(height: 4),
                             Text(
-                              'Pendiente de confirmar -- ve a la pestaña "Cita" para responder.',
+                              'Pendiente de confirmar. Ve a la pestaña "Cita" para responder.',
                               style: Theme.of(context).textTheme.bodySmall
                                   ?.copyWith(color: context.colors.warningText),
                             ),
@@ -2371,7 +2371,7 @@ class _SeccionInvitarProfesionalState
                 iconColor: context.colors.success,
                 title: nombreProfesional,
                 subtitle:
-                    'Puede ver este evento y actualizar su estado -- toca para ver su perfil',
+                    'Puede ver este evento y actualizar su estado. Toca para ver su perfil.',
                 onTap: () => Navigator.push(
                   context,
                   MaterialPageRoute(
@@ -2476,7 +2476,7 @@ class _SeccionInvitarProfesionalState
                   const SizedBox(height: 8),
                 ],
                 Text(
-                  'Invita a tu profesional de confianza -- si ya tiene cuenta en Repara, le llega directo; si no, te doy un código para que se lo mandes tú.',
+                  'Invita a tu profesional de confianza. Si ya tiene cuenta en Repara, le llega directo; si no, te doy un código para que se lo mandes tú.',
                   style: Theme.of(context).textTheme.bodyLarge,
                 ),
                 const SizedBox(height: 10),

@@ -105,11 +105,29 @@ class TrabajoProfesionalService {
 
   static const _region = 'europe-west1';
 
+  /// Seam de solo test para [invitarAHogar] (la llamada a la Cloud Function
+  /// no se puede simular con FakeFirebaseFirestore).
+  @visibleForTesting
+  static Future<ResultadoInvitacionHogar> Function({
+    required String trabajoProfesionalId,
+    String? emailCliente,
+  })?
+  debugInvitarAHogarOverride;
+
+  /// Sin [emailCliente] ni [telefonoCliente] la función genera directamente
+  /// el código abierto para compartir (prueba del CEO, 2026-12-05).
   static Future<ResultadoInvitacionHogar> invitarAHogar({
     required String trabajoProfesionalId,
     String? emailCliente,
     String? telefonoCliente,
   }) async {
+    final override = debugInvitarAHogarOverride;
+    if (override != null) {
+      return override(
+        trabajoProfesionalId: trabajoProfesionalId,
+        emailCliente: emailCliente,
+      );
+    }
     final callable = FirebaseFunctions.instanceFor(
       region: _region,
     ).httpsCallable('invitarClienteAHogar');
