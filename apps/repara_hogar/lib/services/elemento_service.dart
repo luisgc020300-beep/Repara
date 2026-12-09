@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_storage/firebase_storage.dart';
+import 'package:repara_core/storage_upload.dart';
 import 'package:flutter/foundation.dart';
 import 'package:repara_core/stream_error_logging.dart';
 import 'package:repara_core/stream_sharing.dart';
@@ -178,8 +179,7 @@ class ElementoService {
     final ref = FirebaseStorage.instance.ref().child(
       'casas/$casaId/elementos/$elementoId/foto',
     );
-    await ref.putFile(archivo);
-    return ref.getDownloadURL();
+    return subirArchivoConReintento(ref, archivo);
   }
 
   /// [fotoUrl] null borra la foto (no el archivo en Storage, solo la

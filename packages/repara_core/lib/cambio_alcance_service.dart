@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_storage/firebase_storage.dart';
+import 'package:repara_core/storage_upload.dart';
 import 'package:flutter/foundation.dart';
 import 'package:repara_core/cambio_alcance.dart';
 import 'package:repara_core/stream_error_logging.dart';
@@ -36,8 +37,7 @@ class CambioAlcanceService {
   static Future<String> subirFoto(String casaId, String elementoId, String registroId, File archivo, String nombreArchivo) async {
     final ref = FirebaseStorage.instance.ref().child(
         'casas/$casaId/elementos/$elementoId/registros/$registroId/cambiosAlcance/${DateTime.now().millisecondsSinceEpoch}_$nombreArchivo');
-    await ref.putFile(archivo);
-    return ref.getDownloadURL();
+    return subirArchivoConReintento(ref, archivo);
   }
 
   static Stream<List<CambioAlcance>> streamCambios(String casaId, String elementoId, String registroId) {
