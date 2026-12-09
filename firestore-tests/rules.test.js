@@ -555,8 +555,8 @@ describe('documentos -- acceso acotado al registro concreto del profesional', ()
   });
 
   it('ALLOW: el profesional consulta los documentos de SU registro (duplicados y listado de Pro)', async () => {
-    await assertSucceeds(getDocs(query(collection(as(PRO), `casas/${CASA_A}/documentos`), where('registroId', '==', REGISTRO_A1), where('proveedor', '==', 'Metalis'))));
-    await assertSucceeds(getDocs(query(collection(as(PRO), `casas/${CASA_A}/documentos`), where('registroId', '==', REGISTRO_A1), orderBy('createdAt', 'desc'))));
+    await assertSucceeds(getDocs(query(collection(as(PRO), `casas/${CASA_A}/documentos`), where('elementoId', '==', ELEMENTO_A1), where('registroId', '==', REGISTRO_A1), where('proveedor', '==', 'Metalis'))));
+    await assertSucceeds(getDocs(query(collection(as(PRO), `casas/${CASA_A}/documentos`), where('elementoId', '==', ELEMENTO_A1), where('registroId', '==', REGISTRO_A1))));
   });
 
   it('ALLOW: el propietario sigue pudiendo corregir los datos de un documento', async () => {

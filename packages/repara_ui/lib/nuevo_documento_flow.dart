@@ -1127,6 +1127,7 @@ class _RevisionDocumentoScreenState extends State<_RevisionDocumentoScreen> {
           proveedor: _proveedor,
           importe: _importe,
           fecha: _fecha,
+          elementoId: _elementoId,
           registroId: _registroId,
         );
         if (duplicado && mounted) {

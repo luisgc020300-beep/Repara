@@ -415,8 +415,11 @@ class RegistroProDetailScreen extends StatelessWidget {
               ),
               StreamBuilder<List<Documento>>(
                 key: const ValueKey('pro-documentos'),
+                // elementoId + registroId: las reglas solo dejan al
+                // profesional listar si la consulta fija los dos.
                 stream: DocumentoService.streamDocumentos(
                   casaId,
+                  elementoId: elementoId,
                   registroId: registroId,
                 ),
                 builder: (context, snapshot) {

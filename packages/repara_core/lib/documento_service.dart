@@ -95,17 +95,39 @@ class DocumentoService {
   static CollectionReference<Map<String, dynamic>> _col(String casaId) =>
       _db.collection('casas').doc(casaId).collection('documentos');
 
+  /// Con [elementoId] Y [registroId] a la vez (lo que usa Pro), la consulta
+  /// va SIN orderBy y se ordena aquí: las reglas solo dejan al profesional
+  /// listar documentos si la consulta fija las dos cosas (la regla hace un
+  /// get() del registro a partir de ambas), y con dos igualdades + orderBy
+  /// Firestore pediría un índice compuesto nuevo. Sin orderBy no hace falta
+  /// ninguno (bug real, diciembre 2026: la lista de Documentos de Pro salía
+  /// siempre vacía porque solo filtraba por registroId).
   static Stream<List<Documento>> streamDocumentos(
     String casaId, {
     String? elementoId,
     String? registroId,
   }) {
-    Query<Map<String, dynamic>> q = _col(casaId).orderBy('createdAt', descending: true);
+    final ambos = elementoId != null && registroId != null;
+    Query<Map<String, dynamic>> q = ambos ? _col(casaId) : _col(casaId).orderBy('createdAt', descending: true);
     if (elementoId != null) q = q.where('elementoId', isEqualTo: elementoId);
     if (registroId != null) q = q.where('registroId', isEqualTo: registroId);
     return q
         .snapshots()
-        .map((s) => s.docs.map(Documento.fromDoc).toList())
+        .map((s) {
+          final docs = s.docs.map(Documento.fromDoc).toList();
+          if (ambos) {
+            // Más recientes primero; createdAt null (escritura pendiente de
+            // confirmar en servidor) arriba, como haría el orderBy.
+            docs.sort((a, b) {
+              final ca = a.createdAt, cb = b.createdAt;
+              if (ca == null && cb == null) return 0;
+              if (ca == null) return -1;
+              if (cb == null) return 1;
+              return cb.compareTo(ca);
+            });
+          }
+          return docs;
+        })
         .conRegistroDeErrores()
         .compartido('documentos:$casaId:${elementoId ?? ''}:${registroId ?? ''}');
   }
@@ -221,6 +243,7 @@ class DocumentoService {
     required String? proveedor,
     required double? importe,
     required DateTime? fecha,
+    String? elementoId,
     String? registroId,
   }) async {
     if (proveedor == null || importe == null || fecha == null) return false;
@@ -233,10 +256,12 @@ class DocumentoService {
     try {
       return coincide(await _col(casaId).where('proveedor', isEqualTo: proveedor).get());
     } catch (_) {
-      if (registroId == null) return false;
+      if (elementoId == null || registroId == null) return false;
     }
     try {
+      // Las dos igualdades hacen falta para que las reglas lo permitan.
       return coincide(await _col(casaId)
+          .where('elementoId', isEqualTo: elementoId)
           .where('registroId', isEqualTo: registroId)
           .where('proveedor', isEqualTo: proveedor)
           .get());
