@@ -14,6 +14,7 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:intl/intl.dart';
+import 'package:repara_core/aceptacion_legal.dart';
 import 'package:repara_core/analytics_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -26,6 +27,7 @@ import 'services/notificacion_router.dart';
 import 'package:repara_core/design_tokens.dart';
 import 'package:repara_core/theme_controller.dart';
 import 'package:repara_ui/keyboard_dismiss_bar.dart';
+import 'package:repara_ui/legal/aceptacion_legal_gate.dart';
 
 final navigatorKey = GlobalKey<NavigatorState>();
 
@@ -177,8 +179,16 @@ class ReparaApp extends StatelessWidget {
                 body: Center(child: CircularProgressIndicator()),
               );
             }
-            if (snapshot.hasData) return const CasaGateScreen();
-            return const LoginScreen();
+            // Aceptación de Términos/Privacidad (feat/legal-nativo,
+            // diciembre 2026) -- el monolito cuenta como Hogar.
+            if (snapshot.hasData) {
+              return AceptacionLegalGate(
+                key: ValueKey(snapshot.data!.uid),
+                app: AppRepara.hogar,
+                child: const CasaGateScreen(),
+              );
+            }
+            return const LoginScreen(app: AppRepara.hogar);
           },
         ),
       ),
