@@ -44,6 +44,7 @@ Future<List<String>> _abrir(
   WidgetTester tester,
   Documento documento, {
   String? miUid = 'pro-1',
+  List<AccionDocumento> acciones = const [],
 }) async {
   final abiertos = <String>[];
   await tester.binding.setSurfaceSize(const Size(800, 1600));
@@ -53,7 +54,8 @@ Future<List<String>> _abrir(
       theme: buildReparaLightTheme(),
       home: DocumentoFichaScreen(
         documento: documento,
-        miUid: miUid,
+        subidoPor: textoSubidoPor(documento, miUid: miUid),
+        acciones: acciones,
         // El gate de la app real (biometría); aquí registra y no deja
         // abrir, así el test no lanza el visor externo.
         verificarAcceso: (_) async {
@@ -168,5 +170,55 @@ void main() {
       containsSemantics(isButton: true, hasTapAction: true),
     );
     handle.dispose();
+  });
+
+  // Hogar (CEO, 2026-12-10): la misma ficha, con las acciones del propietario.
+  testWidgets('con acciones (Hogar): se ven, y al tocar se cierra la ficha y se ejecuta', (tester) async {
+    final pulsadas = <String>[];
+    await tester.binding.setSurfaceSize(const Size(800, 1600));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildReparaLightTheme(),
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => DocumentoFichaScreen(
+                    documento: _documento(),
+                    subidoPor: 'Subido por el profesional',
+                    acciones: [
+                      AccionDocumento(icono: Icons.edit_outlined, titulo: 'Editar datos', alPulsar: () => pulsadas.add('editar')),
+                      AccionDocumento(
+                        icono: Icons.delete_outline,
+                        titulo: 'Eliminar documento',
+                        destructiva: true,
+                        alPulsar: () => pulsadas.add('eliminar'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              child: const Text('abrir'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('abrir'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Subido por el profesional'), findsWidgets);
+    expect(find.text('Editar datos'), findsOneWidget);
+    expect(find.text('Eliminar documento'), findsOneWidget);
+    expect(find.text(textoDocumentoSoloLectura), findsNothing);
+    // Todas las páginas también en Hogar.
+    expect(find.text('Ver PDF'), findsOneWidget);
+
+    await tester.tap(find.text('Editar datos'));
+    await tester.pumpAndSettle();
+    expect(pulsadas, ['editar']);
+    expect(find.byType(DocumentoFichaScreen), findsNothing);
   });
 }

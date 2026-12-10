@@ -1,14 +1,15 @@
 // packages/repara_ui/lib/documento_ficha.dart
 //
-// Ficha de un documento del evento, solo lectura (CEO, 2026-12-10: «que en
-// documentos la lista se pueda abrir para ver los documentos y los datos;
-// ahora mismo solo es una lista en la que no puedes entrar»). La usa Pro:
-// el profesional ve los datos (tipo, proveedor, fecha, importe, notas,
-// garantía, quién lo subió) y abre el archivo -- todas las páginas o fotos,
-// o el PDF --, pero nunca edita ni borra (las reglas de Firestore solo dejan
-// actualizar y borrar documentos a los miembros de la casa). Hogar sigue
-// con su propio menú de acciones (apps/repara_hogar/lib/widgets/
-// documento_abrir.dart), que sí edita y borra.
+// Ficha de un documento (CEO, 2026-12-10: «que en documentos la lista se
+// pueda abrir para ver los documentos y los datos; ahora mismo solo es una
+// lista en la que no puedes entrar»). La misma ficha en las dos apps: los
+// datos (tipo, proveedor, fecha, importe, notas, garantía, quién lo subió)
+// y el archivo -- todas las páginas o fotos, o el PDF.
+//
+// - Pro: solo lectura (sin [acciones]). Las reglas de Firestore solo dejan
+//   actualizar y borrar documentos a los miembros de la casa.
+// - Hogar: con [acciones] (adjuntar/sustituir archivo, editar, eliminar), que
+//   pone apps/repara_hogar/lib/widgets/documento_abrir.dart.
 //
 // Abrir cualquier archivo pasa por [verificarAcceso] (el gate biométrico de
 // repara_core/documento_gate.dart, el mismo que Hogar): una foto se amplía
@@ -28,6 +29,25 @@ const textoDocumentoSinArchivo =
     'Este documento se guardó solo con datos, sin ningún archivo adjunto.';
 const textoDocumentoSoloLectura =
     'Solo puedes verlo. Los documentos solo los edita o elimina el propietario de la vivienda.';
+
+/// Una acción de la ficha (solo Hogar). [alPulsar] se llama DESPUÉS de
+/// cerrar la ficha: tras editar, sustituir o eliminar, los datos que
+/// enseñaba ya no valdrían.
+class AccionDocumento {
+  const AccionDocumento({
+    required this.icono,
+    required this.titulo,
+    required this.alPulsar,
+    this.subtitulo,
+    this.destructiva = false,
+  });
+
+  final IconData icono;
+  final String titulo;
+  final String? subtitulo;
+  final bool destructiva;
+  final VoidCallback alPulsar;
+}
 
 /// Quién subió [documento], visto por el usuario [miUid] del lado Pro:
 /// «Subido por ti» o «Subido por el cliente». null si no se sabe (documento
@@ -63,15 +83,20 @@ bool esUrlPdf(String url) {
 class DocumentoFichaScreen extends StatelessWidget {
   const DocumentoFichaScreen({
     required this.documento,
-    required this.miUid,
+    this.subidoPor,
     this.verificarAcceso,
+    this.acciones = const [],
     super.key,
   });
 
   final Documento documento;
 
-  /// Uid de quien mira, para «Subido por ti / por el cliente».
-  final String? miUid;
+  /// «Subido por ti», «Subido por el cliente»… (cada app sabe quién es el
+  /// otro lado; ver [textoSubidoPor]). null: no se muestra.
+  final String? subidoPor;
+
+  /// Vacío: solo lectura (Pro). Con acciones: Hogar.
+  final List<AccionDocumento> acciones;
 
   /// Gate antes de abrir un archivo (biometría en la app real).
   final VerificarAccesoDocumento? verificarAcceso;
@@ -102,7 +127,22 @@ class DocumentoFichaScreen extends StatelessWidget {
       if ((d.garantiaTexto?.trim() ?? '').isNotEmpty) d.garantiaTexto!.trim(),
       if (vence != null) 'Hasta el $vence',
     ].join(' · ');
-    final subidoPor = textoSubidoPor(d, miUid: miUid);
+    final subidoPor = this.subidoPor;
+    final normales = acciones.where((a) => !a.destructiva).toList();
+    final destructivas = acciones.where((a) => a.destructiva).toList();
+    Widget fila(AccionDocumento a) => IosRow(
+      key: ValueKey('documento-accion-${a.titulo}'),
+      icon: a.icono,
+      iconColor: a.destructiva ? context.colors.errorText : context.colors.brand,
+      title: a.titulo,
+      titleColor: a.destructiva ? context.colors.errorText : null,
+      subtitle: a.subtitulo,
+      showChevron: false,
+      onTap: () {
+        Navigator.of(context).pop();
+        a.alPulsar();
+      },
+    );
     final archivos = archivosDelDocumento(d);
 
     // Datos cortos en «etiqueta  valor» (IosValueRow, como el resto de
@@ -180,7 +220,12 @@ class DocumentoFichaScreen extends StatelessWidget {
                   ),
             ],
           ),
-          Text(textoDocumentoSoloLectura, style: textTheme.bodySmall),
+          if (acciones.isEmpty)
+            Text(textoDocumentoSoloLectura, style: textTheme.bodySmall)
+          else ...[
+            IosSection(rows: [for (final a in normales) fila(a)]),
+            IosSection(rows: [for (final a in destructivas) fila(a)]),
+          ],
         ],
       ),
     );
