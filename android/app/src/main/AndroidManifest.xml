@@ -45,6 +45,11 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+        <!-- Analytics apagado por decisión del CEO (2026-12-10): sin consentimiento
+             no se recoge (LSSI art. 22.2). Crashlytics sigue activo. -->
+        <meta-data
+            android:name="firebase_analytics_collection_enabled"
+            android:value="false" />
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and
