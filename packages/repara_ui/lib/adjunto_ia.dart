@@ -1,0 +1,354 @@
+// packages/repara_ui/lib/adjunto_ia.dart
+//
+// «Añadir foto o documento» con lectura por IA (CEO, diciembre 2026), para
+// las hojas «Nuevo presupuesto» y «Solicitar cambio del evento» de Pro. El
+// profesional adjunta su presupuesto (foto o PDF) y la IA (classifyDocument)
+// rellena el formulario: líneas, notas, título, descripción, coste.
+//
+// La IA solo PROPONE: rellena campos editables y nada se envía solo. El
+// dinero que cuenta lo siguen calculando y validando crearPresupuesto y
+// crearCambioAlcance en Cloud Functions. El archivo se guarda como Documento
+// del evento (visible en Hogar y Pro), igual que en PR #12.
+
+import 'package:cloud_functions/cloud_functions.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:repara_core/design_tokens.dart';
+import 'package:repara_core/documento.dart';
+import 'package:repara_core/documento_service.dart';
+import 'package:repara_core/presupuesto.dart';
+
+import 'aviso_en_linea.dart';
+import 'nuevo_documento_flow.dart' show elegirPaginasDocumento;
+import 'presupuesto_desde_documento.dart' show lineaDesdeImporte;
+
+typedef ElegirPaginasAdjunto =
+    Future<List<PaginaDocumento>?> Function(BuildContext context);
+typedef ClasificarPaginasAdjunto =
+    Future<SugerenciaIA?> Function(List<PaginaDocumento> paginas);
+
+/// Seams de solo test -- nunca se asignan en código de producción (mismo
+/// criterio que `debugFirestoreOverride` en los servicios). Sin ellos, un
+/// test de widget no puede abrir la cámara ni llamar a la Cloud Function.
+class AdjuntoIA {
+  AdjuntoIA._();
+
+  @visibleForTesting
+  static ElegirPaginasAdjunto? debugElegir;
+
+  @visibleForTesting
+  static ClasificarPaginasAdjunto? debugClasificar;
+
+  @visibleForTesting
+  static void debugReset() {
+    debugElegir = null;
+    debugClasificar = null;
+  }
+}
+
+/// Texto del botón en las dos hojas.
+const textoBotonAdjuntoIA = 'Añadir foto o documento';
+
+bool esPaginaPdf(PaginaDocumento p) => p.mediaType == 'application/pdf';
+
+/// Cámara, galería o PDF (la misma hoja que el escaneo de documentos).
+Future<List<PaginaDocumento>?> elegirFotoODocumento(BuildContext context) =>
+    (AdjuntoIA.debugElegir ?? elegirPaginasDocumento)(context);
+
+/// Resultado de pedir a la IA que lea un adjunto: [sugerencia] null y
+/// [error] con el mensaje para el usuario si no se pudo.
+typedef LecturaIA = ({SugerenciaIA? sugerencia, String? error});
+
+const _sufijoAMano = 'Puedes rellenarlo a mano.';
+
+/// Llama a classifyDocument con las páginas. Nunca lanza: cualquier fallo
+/// (sin conexión, límite diario, respuesta ilegible) vuelve como [error]
+/// para mostrarlo en la propia hoja y que el profesional siga a mano.
+Future<LecturaIA> leerAdjuntoConIA(List<PaginaDocumento> paginas) async {
+  try {
+    final ClasificarPaginasAdjunto clasificar =
+        AdjuntoIA.debugClasificar ?? DocumentoService.clasificarConIA;
+    // 55 s: por encima de los 45 s del servidor contra Anthropic, por
+    // debajo de su timeoutSeconds: 60 (ver iniciarNuevoDocumento).
+    final sugerencia = await clasificar(paginas).timeout(const Duration(seconds: 55));
+    if (sugerencia == null) {
+      return (
+        sugerencia: null,
+        error: 'No se pudieron leer los datos del documento. $_sufijoAMano',
+      );
+    }
+    return (sugerencia: sugerencia, error: null);
+  } on FirebaseFunctionsException catch (e) {
+    return (sugerencia: null, error: mensajeErrorLecturaIA(e.code, e.message));
+  } catch (_) {
+    return (sugerencia: null, error: mensajeErrorLecturaIA(null, null));
+  }
+}
+
+/// Texto claro para cada fallo de classifyDocument. El límite diario
+/// (`resource-exhausted`) y el servicio caído (`unavailable`) ya traen un
+/// mensaje del servidor; se les añade que se puede seguir a mano.
+@visibleForTesting
+String mensajeErrorLecturaIA(String? codigo, String? mensaje) {
+  final delServidor = mensaje?.trim() ?? '';
+  if ((codigo == 'resource-exhausted' || codigo == 'unavailable') &&
+      delServidor.isNotEmpty) {
+    return delServidor.contains('a mano')
+        ? delServidor
+        : '$delServidor $_sufijoAMano';
+  }
+  return 'No se pudo contactar con el servicio de IA. $_sufijoAMano';
+}
+
+/// Líneas de presupuesto a partir de lo que leyó la IA:
+/// 1. Sus partidas, tal cual (IVA 21 % si el documento no lo dice).
+/// 2. Sin partidas pero con total: UNA línea «<título o tipo del
+///    documento>» cuyo total recalculado en Functions cuadra al céntimo
+///    (misma lógica que PR #12, ver lineaDesdeImporte).
+/// 3. Ni partidas ni total: lista vacía (el profesional sigue a mano).
+List<LineaPresupuesto> lineasDesdeSugerencia(SugerenciaIA s) {
+  final partidas = s.lineas;
+  if (partidas != null && partidas.isNotEmpty) {
+    return partidas
+        .map(
+          (l) => LineaPresupuesto(
+            descripcion: l.descripcion,
+            cantidad: l.cantidad,
+            precioUnitario: l.precioUnitario,
+            ivaPorcentaje: l.ivaPorcentaje ?? 21,
+          ),
+        )
+        .toList();
+  }
+  final titulo = s.titulo?.trim() ?? '';
+  final linea = lineaDesdeImporte(
+    importe: s.importe,
+    baseImponible: s.baseImponible,
+    impuestos: s.impuestos,
+    descripcion: titulo.isNotEmpty ? titulo : nombreTipoDocumento(s.tipo),
+  );
+  return linea == null ? const [] : [linea];
+}
+
+/// Número como lo vería el profesional en un campo: sin ".0" sobrante.
+String numeroParaCampo(double n, {int decimales = 2}) {
+  if (n == n.roundToDouble()) return n.toStringAsFixed(0);
+  final texto = n.toStringAsFixed(decimales);
+  return texto.contains('.')
+      ? texto.replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '')
+      : texto;
+}
+
+/// Sube las páginas a la carpeta del registro -- la única donde las reglas
+/// de Storage dejan escribir al profesional.
+Future<List<String>> subirPaginasDelRegistro({
+  required String casaId,
+  required String elementoId,
+  required String registroId,
+  required List<PaginaDocumento> paginas,
+}) async {
+  final urls = <String>[];
+  for (final p in paginas) {
+    urls.add(
+      await DocumentoService.subirArchivo(
+        casaId,
+        p.archivo,
+        p.nombre,
+        elementoId: elementoId,
+        registroId: registroId,
+      ),
+    );
+  }
+  return urls;
+}
+
+/// Crea el Documento del evento con las páginas ya subidas ([urls]), para
+/// que el propietario lo vea en su pestaña Documentos. [conImporte] false
+/// en un cambio de alcance: su dinero lo lleva el propio cambio (aprobado en
+/// servidor) y no se duplica aquí (mismo criterio que PR #12).
+Future<String> crearDocumentoDelEvento({
+  required String casaId,
+  required String elementoId,
+  required String registroId,
+  required List<PaginaDocumento> paginas,
+  required List<String> urls,
+  required TipoDocumento tipo,
+  required String? descripcionTrabajo,
+  SugerenciaIA? sugerencia,
+  bool conImporte = true,
+  EstadoIA estadoIA = EstadoIA.confirmado,
+}) {
+  final s = sugerencia;
+  return DocumentoService.crear(
+    casaId,
+    Documento(
+      id: '',
+      url: urls.first,
+      nombreArchivo: paginas.first.nombre,
+      tipo: tipo,
+      fecha: s?.fecha ?? DateTime.now(),
+      proveedor: s?.proveedor,
+      importe: conImporte ? s?.importe : null,
+      numeroReferencia: s?.numeroReferencia,
+      fechaVencimiento: s?.fechaVencimiento,
+      nifCif: s?.nifCif,
+      baseImponible: conImporte ? s?.baseImponible : null,
+      impuestos: conImporte ? s?.impuestos : null,
+      moneda: conImporte ? s?.moneda : null,
+      descripcionTrabajo: descripcionTrabajo,
+      garantiaTexto: s?.garantiaTexto,
+      archivosAdicionales: urls.skip(1).toList(),
+      elementoId: elementoId,
+      registroId: registroId,
+      estadoIA: estadoIA,
+      creadoPorIA: s != null,
+    ),
+    createdBy: FirebaseAuth.instance.currentUser?.uid ?? '',
+  );
+}
+
+enum EstadoLecturaIA { leyendo, leido, error }
+
+/// Estado de la lectura bajo el adjunto: «Leyendo…», aviso de que la IA ha
+/// rellenado (revísalo) o el error. Dentro de la hoja, nunca un SnackBar
+/// (saldría detrás, prueba del CEO 2026-12-05).
+class EstadoLecturaIAView extends StatelessWidget {
+  const EstadoLecturaIAView({required this.estado, this.mensaje, super.key});
+
+  final EstadoLecturaIA estado;
+  final String? mensaje;
+
+  @override
+  Widget build(BuildContext context) {
+    switch (estado) {
+      case EstadoLecturaIA.leyendo:
+        return Semantics(
+          liveRegion: true,
+          child: Row(
+            children: [
+              const SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+              const SizedBox(width: ReparaSpace.s2),
+              Text('Leyendo…', style: Theme.of(context).textTheme.bodySmall),
+            ],
+          ),
+        );
+      case EstadoLecturaIA.leido:
+        return AvisoEnLinea(
+          esError: false,
+          mensaje:
+              mensaje ?? 'Datos rellenados con la IA. Revísalos antes de enviar.',
+        );
+      case EstadoLecturaIA.error:
+        return AvisoEnLinea(
+          mensaje: mensaje ?? 'No se pudo leer el documento. $_sufijoAMano',
+        );
+    }
+  }
+}
+
+/// Miniatura (foto) o icono (PDF) + nombre del adjunto, con el estado de la
+/// lectura debajo y un botón para quitarlo.
+class AdjuntoIATile extends StatelessWidget {
+  const AdjuntoIATile({
+    required this.paginas,
+    required this.estado,
+    this.mensaje,
+    this.onQuitar,
+    super.key,
+  });
+
+  final List<PaginaDocumento> paginas;
+  final EstadoLecturaIA estado;
+  final String? mensaje;
+  final VoidCallback? onQuitar;
+
+  @override
+  Widget build(BuildContext context) {
+    final primera = paginas.first;
+    final nombre = paginas.length > 1
+        ? '${primera.nombre} (+${paginas.length - 1})'
+        : primera.nombre;
+    return Container(
+      padding: const EdgeInsets.all(ReparaSpace.s3),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(ReparaRadius.sm),
+        border: Border.all(color: context.colors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              _Miniatura(pagina: primera),
+              const SizedBox(width: ReparaSpace.s3),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      nombre,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodyLarge,
+                    ),
+                    Text(
+                      'Se guardará en Documentos del evento',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+              if (onQuitar != null)
+                IconButton(
+                  tooltip: 'Quitar documento',
+                  icon: const Icon(Icons.close, size: 18),
+                  onPressed: onQuitar,
+                ),
+            ],
+          ),
+          const SizedBox(height: ReparaSpace.s2),
+          EstadoLecturaIAView(estado: estado, mensaje: mensaje),
+        ],
+      ),
+    );
+  }
+}
+
+class _Miniatura extends StatelessWidget {
+  const _Miniatura({required this.pagina});
+
+  final PaginaDocumento pagina;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget icono() => Icon(
+      esPaginaPdf(pagina)
+          ? Icons.picture_as_pdf_outlined
+          : Icons.image_outlined,
+      color: context.colors.brand,
+    );
+    return Container(
+      width: 48,
+      height: 48,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: context.colors.surfaceMuted,
+        borderRadius: BorderRadius.circular(ReparaRadius.xs),
+        border: Border.all(color: context.colors.border),
+      ),
+      child: esPaginaPdf(pagina)
+          ? icono()
+          : Image.file(
+              pagina.archivo,
+              fit: BoxFit.cover,
+              cacheWidth: 144,
+              errorBuilder: (_, _, _) => icono(),
+            ),
+    );
+  }
+}

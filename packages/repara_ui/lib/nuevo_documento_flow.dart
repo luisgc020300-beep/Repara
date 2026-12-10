@@ -633,6 +633,13 @@ Future<void> iniciarEscaneoPago(
 // =============================================================================
 // SELECCIÓN DE ORIGEN: cámara, galería (varias páginas) o archivo (PDF)
 // =============================================================================
+
+/// La misma hoja de origen (cámara, galería o archivo) que usa el escaneo de
+/// documentos, para «Añadir foto o documento» en el presupuesto y el cambio
+/// de alcance de Pro (ver adjunto_ia.dart).
+Future<List<PaginaDocumento>?> elegirPaginasDocumento(BuildContext context) =>
+    _elegirPaginas(context);
+
 Future<List<PaginaDocumento>?> _elegirPaginas(BuildContext context) async {
   final picker = ImagePicker();
   return showModalBottomSheet<List<PaginaDocumento>>(
