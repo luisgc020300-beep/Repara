@@ -149,3 +149,79 @@ test('finalizarTrabajoPro: el propietario sigue confirmando como siempre', async
   assert.equal(r.estado, 'terminado');
   assert.equal(r.garantiaMeses, 24);
 });
+
+// Rechazo de la finalización (CEO, 2026-12-10, decisión 5): la garantía y la
+// revisión se escriben en el elemento al DECLARAR (no al confirmar), así que
+// rechazar tiene que devolver el elemento a como estaba.
+test('rechazar la finalización devuelve el elemento a como estaba antes de la declaración', async () => {
+  const { Timestamp } = require('firebase-admin/firestore');
+  const garantiaVieja = Date.now() + 30 * 24 * 3600 * 1000;
+  const revisionVencida = Date.now() - 10 * 24 * 3600 * 1000;
+  const otraDeclaracion = { uid: 'otro', nombre: 'Clima Sur', registroId: 'rx', hasta: Timestamp.fromMillis(garantiaVieja) };
+  const { pro, owner, casaId, elementoId, registroId } = await escenario({
+    elemento: {
+      garantiaHasta: Timestamp.fromMillis(garantiaVieja),
+      garantiaDeclaradaPor: otraDeclaracion,
+      proximoMantenimiento: Timestamp.fromMillis(revisionVencida),
+    },
+  });
+  await llamar('finalizarTrabajoPro', pro.idToken, { casaId, elementoId, registroId, garantiaMeses: 24, revisionMeses: 6 });
+  let el = (await elementoDoc(casaId, elementoId).get()).data();
+  assert.equal(el.garantiaDeclaradaPor.registroId, registroId);
+  assert.equal(el.intervaloMantenimientoMeses, 6);
+
+  const { error } = await llamar('rechazarFinalizacionProfesional', owner.idToken, { casaId, elementoId, registroId });
+  assert.equal(error, undefined);
+
+  el = (await elementoDoc(casaId, elementoId).get()).data();
+  assert.equal(el.garantiaHasta.toMillis(), garantiaVieja);
+  assert.equal(el.garantiaDeclaradaPor.registroId, 'rx');
+  assert.equal(el.proximoMantenimiento.toMillis(), revisionVencida);
+  assert.equal(el.revisionRecomendadaPor, undefined);
+  assert.equal(el.intervaloMantenimientoMeses, undefined);
+
+  const r = await leerRegistro(casaId, elementoId, registroId);
+  assert.equal(r.estado, 'enCurso');
+  assert.equal(r.garantiaMeses, undefined);
+  assert.equal(r.garantiaHasta, undefined);
+  assert.equal(r.proximaRevision, undefined);
+  assert.equal(r.garantiaDeclaradaPor, undefined);
+  assert.equal(r.deshacerFinalizacion, undefined);
+});
+
+test('rechazar sin nada previo en el elemento lo deja vacío', async () => {
+  const { pro, owner, casaId, elementoId, registroId } = await escenario();
+  await llamar('finalizarTrabajoPro', pro.idToken, { casaId, elementoId, registroId, garantiaMeses: 12, revisionMeses: 12 });
+  await llamar('rechazarFinalizacionProfesional', owner.idToken, { casaId, elementoId, registroId });
+  const el = (await elementoDoc(casaId, elementoId).get()).data();
+  assert.equal(el.garantiaHasta, undefined);
+  assert.equal(el.garantiaDeclaradaPor, undefined);
+  assert.equal(el.proximoMantenimiento, undefined);
+  assert.equal(el.revisionRecomendadaPor, undefined);
+  assert.equal(el.intervaloMantenimientoMeses, undefined);
+});
+
+test('rechazar no toca lo que el propietario cambió a mano después de la declaración', async () => {
+  const { Timestamp } = require('firebase-admin/firestore');
+  const { pro, owner, casaId, elementoId, registroId } = await escenario();
+  await llamar('finalizarTrabajoPro', pro.idToken, { casaId, elementoId, registroId, garantiaMeses: 12, revisionMeses: 12 });
+  const aMano = Date.now() + 100 * 24 * 3600 * 1000;
+  await elementoDoc(casaId, elementoId).update({
+    garantiaHasta: Timestamp.fromMillis(aMano), proximoMantenimiento: Timestamp.fromMillis(aMano), intervaloMantenimientoMeses: 3,
+  });
+  await llamar('rechazarFinalizacionProfesional', owner.idToken, { casaId, elementoId, registroId });
+  const el = (await elementoDoc(casaId, elementoId).get()).data();
+  assert.equal(el.garantiaHasta.toMillis(), aMano);
+  assert.equal(el.proximoMantenimiento.toMillis(), aMano);
+  assert.equal(el.intervaloMantenimientoMeses, 3);
+});
+
+test('confirmar deja la declaración en el elemento y limpia la copia para deshacer', async () => {
+  const { pro, owner, casaId, elementoId, registroId } = await escenario();
+  const { result } = await llamar('finalizarTrabajoPro', pro.idToken, { casaId, elementoId, registroId, garantiaMeses: 12 });
+  await llamar('finalizarTrabajoPropietario', owner.idToken, { casaId, elementoId, registroId });
+  const el = (await elementoDoc(casaId, elementoId).get()).data();
+  assert.equal(el.garantiaHasta.toMillis(), result.garantiaHasta);
+  const r = await leerRegistro(casaId, elementoId, registroId);
+  assert.equal(r.deshacerFinalizacion, undefined);
+});

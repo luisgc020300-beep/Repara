@@ -90,3 +90,28 @@ test('resumenFinalizacion para el historial', () => {
   );
   assert.equal(f.resumenFinalizacion({ garantiaMeses: 1, revisionMeses: 0 }), 'Garantía de 1 mes');
 });
+
+test('restauracionElemento: al rechazar, deshace solo lo que sigue siendo de esta declaración', () => {
+  const previo = { garantia: { puestaMs: 2000 }, revision: { puestaMs: 3000, intervaloPuesto: 6 } };
+  const intacto = { garantiaMs: 2000, garantiaRegistroId: 'r1', proximoMs: 3000, revisionRegistroId: 'r1', intervalo: 6 };
+  assert.deepEqual(f.restauracionElemento({ previo, actual: intacto, registroId: 'r1' }),
+    { garantia: true, revision: true, intervalo: true });
+
+  // El propietario cambió la fecha a mano: no se toca.
+  assert.deepEqual(f.restauracionElemento({ previo, actual: { ...intacto, garantiaMs: 9999, proximoMs: 1 }, registroId: 'r1' }),
+    { garantia: false, revision: false, intervalo: false });
+
+  // Otro trabajo pisó la atribución después: no se toca.
+  assert.deepEqual(f.restauracionElemento({ previo, actual: { ...intacto, garantiaRegistroId: 'r2', revisionRegistroId: 'r2' }, registroId: 'r1' }),
+    { garantia: false, revision: false, intervalo: false });
+
+  // El propietario cambió el intervalo: la revisión vuelve, el intervalo se queda.
+  assert.deepEqual(f.restauracionElemento({ previo, actual: { ...intacto, intervalo: 24 }, registroId: 'r1' }),
+    { garantia: true, revision: true, intervalo: false });
+
+  // La declaración no cambió nada del elemento (o es de una build antigua).
+  assert.deepEqual(f.restauracionElemento({ previo: {}, actual: intacto, registroId: 'r1' }),
+    { garantia: false, revision: false, intervalo: false });
+  assert.deepEqual(f.restauracionElemento({ previo: undefined, actual: intacto, registroId: 'r1' }),
+    { garantia: false, revision: false, intervalo: false });
+});

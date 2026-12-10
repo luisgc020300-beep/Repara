@@ -140,6 +140,27 @@ function cambiosElemento({ garantiaActualMs, proximoActualMs, garantiaNuevaMs, p
   return { garantiaHastaMs: garantia, proximoMantenimientoMs: proximo };
 }
 
+/**
+ * Rechazo de la finalización (CEO, 2026-12-10, decisión 5): qué campos del
+ * ELEMENTO hay que devolver a como estaban antes de la declaración.
+ * [previo] es lo que finalizarTrabajoPro guardó en el registro
+ * (deshacerFinalizacion), en milisegundos: { garantia?: { puestaMs },
+ * revision?: { puestaMs, intervaloPuesto } }. [actual] es el elemento hoy.
+ * Solo se restaura un campo si sigue teniendo EXACTAMENTE lo que puso esta
+ * declaración (misma fecha y mismo registroId en la atribución): si el
+ * propietario lo cambió a mano, u otro trabajo lo pisó después, no se toca.
+ */
+function restauracionElemento({ previo, actual, registroId }) {
+  const g = previo?.garantia;
+  const r = previo?.revision;
+  const garantia = g != null && g.puestaMs != null &&
+    actual.garantiaMs === g.puestaMs && actual.garantiaRegistroId === registroId;
+  const revision = r != null && r.puestaMs != null &&
+    actual.proximoMs === r.puestaMs && actual.revisionRegistroId === registroId;
+  const intervalo = revision && r.intervaloPuesto != null && actual.intervalo === r.intervaloPuesto;
+  return { garantia, revision, intervalo };
+}
+
 /** Texto para el historial: "Garantía de 12 meses sobre X · Revisión en 6 meses". */
 function resumenFinalizacion({ garantiaMeses, garantiaAlcance, revisionMeses }) {
   const partes = [];
@@ -165,5 +186,6 @@ module.exports = {
   resolverFechaFin,
   urlFotoFinalizacionValida,
   cambiosElemento,
+  restauracionElemento,
   resumenFinalizacion,
 };

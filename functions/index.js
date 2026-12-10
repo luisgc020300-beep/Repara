@@ -2952,6 +2952,8 @@ exports.finalizarTrabajoPropietario = onCall({ region: REGION }, async (request)
     tx.update(regRef, {
       estado: cubierto ? 'terminado' : 'pendientePago',
       estadoPrevioAPendiente: FieldValue.delete(),
+      // Confirmado: la declaración del profesional ya es definitiva.
+      deshacerFinalizacion: FieldValue.delete(),
     });
     registrarHistorial(regRef, {
       tx, actorUid: uid, entidad: 'registro', entidadId: registroId, accion: 'confirmado',
@@ -3087,6 +3089,48 @@ exports.finalizarTrabajoPro = onCall({ region: REGION }, async (request) => {
     }
     const alcance = garantiaMeses > 0 ? (finTrabajo.sanearAlcance(garantiaAlcance) || finTrabajo.sanearAlcance(data.titulo)) : null;
 
+    // Lo que había antes en el elemento, para poder devolverlo si el
+    // propietario RECHAZA la finalización (CEO, 2026-12-10, decisión 5; ver
+    // rechazarFinalizacionProfesional). Solo los campos que se cambian.
+    const deshacer = {
+      registroGarantiaHastaAnterior: garantiaHastaMs != null ? (data.garantiaHasta ?? null) : null,
+    };
+    const elUpdate = {};
+    if (elSnap.exists) {
+      const el = elSnap.data();
+      const cambios = finTrabajo.cambiosElemento({
+        garantiaActualMs: el.garantiaHasta?.toMillis?.() ?? null,
+        proximoActualMs: el.proximoMantenimiento?.toMillis?.() ?? null,
+        garantiaNuevaMs: garantiaHastaMs,
+        proximoNuevoMs: proximaRevisionMs,
+        finMs,
+      });
+      if (cambios.garantiaHastaMs != null) {
+        elUpdate.garantiaHasta = Timestamp.fromMillis(cambios.garantiaHastaMs);
+        // `hasta` repite la fecha: si el propietario la edita luego en Hogar,
+        // deja de coincidir y Hogar ya no muestra «Declarada por».
+        elUpdate.garantiaDeclaradaPor = { ...declaradaPor, registroId, alcance, hasta: elUpdate.garantiaHasta };
+        deshacer.garantia = {
+          puesta: elUpdate.garantiaHasta,
+          anterior: el.garantiaHasta ?? null,
+          declaradaPorAnterior: el.garantiaDeclaradaPor ?? null,
+        };
+      }
+      if (cambios.proximoMantenimientoMs != null) {
+        elUpdate.proximoMantenimiento = Timestamp.fromMillis(cambios.proximoMantenimientoMs);
+        elUpdate.revisionRecomendadaPor = { ...declaradaPor, registroId, fecha: elUpdate.proximoMantenimiento };
+        // Para que «Marcar hecha» de Hogar funcione; nunca pisa el intervalo
+        // que ya hubiera elegido el propietario.
+        if (el.intervaloMantenimientoMeses == null) elUpdate.intervaloMantenimientoMeses = revisionMeses;
+        deshacer.revision = {
+          puesta: elUpdate.proximoMantenimiento,
+          anterior: el.proximoMantenimiento ?? null,
+          recomendadaPorAnterior: el.revisionRecomendadaPor ?? null,
+          intervaloPuesto: elUpdate.intervaloMantenimientoMeses ?? null,
+        };
+      }
+    }
+
     tx.update(regRef, {
       estado: 'pendienteConfirmacion',
       estadoPrevioAPendiente: data.estado,
@@ -3100,33 +3144,9 @@ exports.finalizarTrabajoPro = onCall({ region: REGION }, async (request) => {
       proximaRevision: proximaRevisionMs != null ? Timestamp.fromMillis(proximaRevisionMs) : null,
       garantiaDeclaradaPor: declaradaPor,
       fotosFinalizacion: listaFotos,
+      deshacerFinalizacion: deshacer,
     });
-
-    if (elSnap.exists) {
-      const el = elSnap.data();
-      const cambios = finTrabajo.cambiosElemento({
-        garantiaActualMs: el.garantiaHasta?.toMillis?.() ?? null,
-        proximoActualMs: el.proximoMantenimiento?.toMillis?.() ?? null,
-        garantiaNuevaMs: garantiaHastaMs,
-        proximoNuevoMs: proximaRevisionMs,
-        finMs,
-      });
-      const update = {};
-      if (cambios.garantiaHastaMs != null) {
-        update.garantiaHasta = Timestamp.fromMillis(cambios.garantiaHastaMs);
-        // `hasta` repite la fecha: si el propietario la edita luego en Hogar,
-        // deja de coincidir y Hogar ya no muestra «Declarada por».
-        update.garantiaDeclaradaPor = { ...declaradaPor, registroId, alcance, hasta: update.garantiaHasta };
-      }
-      if (cambios.proximoMantenimientoMs != null) {
-        update.proximoMantenimiento = Timestamp.fromMillis(cambios.proximoMantenimientoMs);
-        update.revisionRecomendadaPor = { ...declaradaPor, registroId, fecha: update.proximoMantenimiento };
-        // Para que «Marcar hecha» de Hogar funcione; nunca pisa el intervalo
-        // que ya hubiera elegido el propietario.
-        if (el.intervaloMantenimientoMeses == null) update.intervaloMantenimientoMeses = revisionMeses;
-      }
-      if (Object.keys(update).length) tx.update(elRef, update);
-    }
+    if (Object.keys(elUpdate).length) tx.update(elRef, elUpdate);
 
     registrarHistorial(regRef, {
       tx, actorUid: uid, actorNombre: nombre, entidad: 'registro', entidadId: registroId, accion: 'pendienteConfirmacion',
@@ -3154,8 +3174,9 @@ exports.rechazarFinalizacionProfesional = onCall({ region: REGION }, async (requ
   if (!(await esMiembroCasa(casaId, uid))) throw new HttpsError('permission-denied', 'No perteneces a esa casa.');
 
   const regRef = registroRef(casaId, elementoId, registroId);
+  const elRef = elementoRef(casaId, elementoId);
   const registro = await db.runTransaction(async (tx) => {
-    const snap = await tx.get(regRef);
+    const [snap, elSnap] = await Promise.all([tx.get(regRef), tx.get(elRef)]);
     if (!snap.exists) throw new HttpsError('not-found', 'El registro no existe.');
     const data = snap.data();
     if (data.estado !== 'pendienteConfirmacion') {
@@ -3165,7 +3186,60 @@ exports.rechazarFinalizacionProfesional = onCall({ region: REGION }, async (requ
     // de esta lista (manipulado o corrupto) no debe poder colar un estado
     // controlado (p.ej. "terminado") por esta vía.
     const vuelveA = _ESTADOS_PREVIOS_VALIDOS.includes(data.estadoPrevioAPendiente) ? data.estadoPrevioAPendiente : 'enCurso';
-    tx.update(regRef, { estado: vuelveA, estadoPrevioAPendiente: FieldValue.delete() });
+    const regUpdate = { estado: vuelveA, estadoPrevioAPendiente: FieldValue.delete() };
+
+    // «Terminar trabajo» de Pro rechazado (CEO, 2026-12-10, decisión 5): la
+    // garantía y la revisión que declaró el profesional se escribieron en el
+    // elemento al declarar, así que se quitan y vuelve lo que había antes
+    // -- salvo que el propietario (u otro trabajo) las haya cambiado
+    // después. El registro deja de mostrar la declaración rechazada; las
+    // fotos del final se conservan (son del trabajo real).
+    const deshacer = data.deshacerFinalizacion;
+    if (deshacer) {
+      Object.assign(regUpdate, {
+        fechaFinalizacionPro: FieldValue.delete(),
+        garantiaMeses: FieldValue.delete(),
+        garantiaAlcance: FieldValue.delete(),
+        revisionMeses: FieldValue.delete(),
+        proximaRevision: FieldValue.delete(),
+        garantiaDeclaradaPor: FieldValue.delete(),
+        deshacerFinalizacion: FieldValue.delete(),
+      });
+      if ((data.garantiaMeses ?? 0) > 0) {
+        regUpdate.garantiaHasta = deshacer.registroGarantiaHastaAnterior ?? FieldValue.delete();
+      }
+      if (elSnap.exists) {
+        const el = elSnap.data();
+        const que = finTrabajo.restauracionElemento({
+          previo: {
+            garantia: deshacer.garantia ? { puestaMs: deshacer.garantia.puesta?.toMillis?.() ?? null } : null,
+            revision: deshacer.revision
+              ? { puestaMs: deshacer.revision.puesta?.toMillis?.() ?? null, intervaloPuesto: deshacer.revision.intervaloPuesto ?? null }
+              : null,
+          },
+          actual: {
+            garantiaMs: el.garantiaHasta?.toMillis?.() ?? null,
+            garantiaRegistroId: el.garantiaDeclaradaPor?.registroId ?? null,
+            proximoMs: el.proximoMantenimiento?.toMillis?.() ?? null,
+            revisionRegistroId: el.revisionRecomendadaPor?.registroId ?? null,
+            intervalo: el.intervaloMantenimientoMeses ?? null,
+          },
+          registroId,
+        });
+        const elUpdate = {};
+        if (que.garantia) {
+          elUpdate.garantiaHasta = deshacer.garantia.anterior ?? FieldValue.delete();
+          elUpdate.garantiaDeclaradaPor = deshacer.garantia.declaradaPorAnterior ?? FieldValue.delete();
+        }
+        if (que.revision) {
+          elUpdate.proximoMantenimiento = deshacer.revision.anterior ?? FieldValue.delete();
+          elUpdate.revisionRecomendadaPor = deshacer.revision.recomendadaPorAnterior ?? FieldValue.delete();
+        }
+        if (que.intervalo) elUpdate.intervaloMantenimientoMeses = FieldValue.delete();
+        if (Object.keys(elUpdate).length) tx.update(elRef, elUpdate);
+      }
+    }
+    tx.update(regRef, regUpdate);
     registrarHistorial(regRef, {
       tx, actorUid: uid, entidad: 'registro', entidadId: registroId, accion: 'finalizacionRechazada',
       estadoAnterior: 'pendienteConfirmacion', estadoNuevo: vuelveA,
