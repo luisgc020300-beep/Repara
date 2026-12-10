@@ -23,11 +23,15 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:repara_core/analytics_service.dart';
 import 'package:repara_core/conceptos_frecuentes_service.dart';
+import 'package:repara_core/documento.dart' show TipoDocumento;
+import 'package:repara_core/documento_service.dart'
+    show PaginaDocumento, SugerenciaIA;
 import 'package:repara_core/presupuesto.dart';
 import 'package:repara_core/presupuesto_service.dart';
 import 'package:repara_core/registro.dart' show RolEnTrabajo;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'adjunto_ia.dart';
 import 'app_dialog.dart';
 import 'app_error.dart';
 import 'aviso_en_linea.dart';
@@ -139,6 +143,10 @@ class PresupuestosSection extends StatelessWidget {
     BuildContext context, {
     String? presupuestoAnteriorId,
   }) async {
+    // El presupuesto ya hecho (foto o PDF) se adjunta DENTRO de la hoja con
+    // «Añadir foto o documento» y la IA rellena las líneas (CEO, diciembre
+    // 2026) -- sustituye al antiguo «Subir PDF del presupuesto», que lo
+    // enviaba sin dejar revisar las líneas.
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -536,6 +544,138 @@ class _EditorPresupuestoSheetState extends State<_EditorPresupuestoSheet> {
   bool _desdePlantilla = false;
   List<ConceptoFrecuente> _conceptos = const [];
 
+  // «Añadir foto o documento» (CEO, diciembre 2026): el presupuesto ya
+  // hecho del profesional. La IA rellena las líneas y las notas; él las
+  // revisa y nada se envía solo. Se guarda como Documento del evento al
+  // guardar o enviar el presupuesto, no antes (si cierra la hoja, no queda
+  // nada a medias).
+  List<PaginaDocumento>? _adjunto;
+  SugerenciaIA? _sugerencia;
+  EstadoLecturaIA? _estadoLectura;
+  String? _mensajeLectura;
+  // Cada lectura tiene su número: si el profesional quita o cambia el
+  // adjunto mientras la IA lee, la respuesta antigua se ignora.
+  int _lecturaActual = 0;
+  // Líneas que puso la IA con el adjunto anterior: si el profesional cambia
+  // de documento, se sustituyen (no se duplican).
+  Set<_LineaEnEdicion> _lineasDeLaIA = {};
+
+  bool get _leyendo => _estadoLectura == EstadoLecturaIA.leyendo;
+
+  Future<void> _anadirAdjunto() async {
+    final paginas = await elegirFotoODocumento(context);
+    if (!mounted || paginas == null || paginas.isEmpty) return;
+    final lectura = ++_lecturaActual;
+    setState(() {
+      _adjunto = paginas;
+      _sugerencia = null;
+      _estadoLectura = EstadoLecturaIA.leyendo;
+      _mensajeLectura = null;
+      _errorAccion = null;
+    });
+    final resultado = await leerAdjuntoConIA(paginas);
+    if (!mounted || lectura != _lecturaActual) return;
+    final sugerencia = resultado.sugerencia;
+    if (sugerencia == null) {
+      setState(() {
+        _estadoLectura = EstadoLecturaIA.error;
+        _mensajeLectura = resultado.error;
+      });
+      return;
+    }
+    _aplicarSugerencia(sugerencia);
+  }
+
+  void _quitarAdjunto() {
+    setState(() {
+      _lecturaActual++;
+      _adjunto = null;
+      _sugerencia = null;
+      _estadoLectura = null;
+      _mensajeLectura = null;
+    });
+  }
+
+  /// Vuelca lo que leyó la IA en el formulario, siempre editable. Las
+  /// líneas sustituyen a las que hubiera si estaban vacías, venían de la
+  /// plantilla o de un adjunto anterior; si el profesional ya había escrito
+  /// alguna, se añaden detrás (nunca se pierde lo que tecleó). Las notas,
+  /// solo si estaban vacías.
+  void _aplicarSugerencia(SugerenciaIA s) {
+    final lineas = lineasDesdeSugerencia(s);
+    final notas = s.notas?.trim() ?? '';
+    setState(() {
+      _sugerencia = s;
+      if (lineas.isEmpty) {
+        _estadoLectura = EstadoLecturaIA.error;
+        _mensajeLectura =
+            'La IA no encontró partidas ni importe en el documento. '
+            'Puedes rellenarlo a mano.';
+        return;
+      }
+      final escritas = _lineas
+          .where(
+            (l) =>
+                l.descripcionCtrl.text.trim().isNotEmpty &&
+                !_lineasDeLaIA.contains(l),
+          )
+          .toList();
+      final reemplazar = _desdePlantilla || escritas.isEmpty;
+      final nuevas = lineas
+          .map(
+            (l) => _LineaEnEdicion()
+              ..descripcionCtrl.text = l.descripcion
+              ..cantidadCtrl.text = numeroParaCampo(l.cantidad, decimales: 3)
+              ..precioCtrl.text = numeroParaCampo(
+                l.precioUnitario,
+                decimales: 4,
+              )
+              ..ivaCtrl.text = numeroParaCampo(l.ivaPorcentaje),
+          )
+          .toList();
+      _lineas
+        ..clear()
+        ..addAll(reemplazar ? nuevas : [...escritas, ...nuevas]);
+      _lineasDeLaIA = nuevas.toSet();
+      _desdePlantilla = false;
+      if (notas.isNotEmpty && _notasCtrl.text.trim().isEmpty) {
+        _notasCtrl.text = notas;
+      }
+      _estadoLectura = EstadoLecturaIA.leido;
+      _mensajeLectura = s.lineas == null
+          ? 'El documento no trae partidas: la IA ha creado una línea con '
+                'su total. Revísala antes de enviar.'
+          : 'La IA ha rellenado ${lineas.length == 1 ? 'una línea' : '${lineas.length} líneas'}. '
+                'Revísalas antes de enviar.';
+    });
+  }
+
+  /// Tras crear el presupuesto: guarda el adjunto como Documento del evento
+  /// (tipo Presupuesto). Si falla, el presupuesto ya está creado y se sigue:
+  /// el documento es un extra, no puede tumbar el envío.
+  Future<void> _guardarAdjuntoComoDocumento(List<String> urls) async {
+    final paginas = _adjunto;
+    if (paginas == null || urls.isEmpty) return;
+    try {
+      final titulo = _sugerencia?.titulo?.trim() ?? '';
+      final descripcion = _sugerencia?.descripcionTrabajo?.trim() ?? '';
+      await crearDocumentoDelEvento(
+        casaId: widget.casaId,
+        elementoId: widget.elementoId,
+        registroId: widget.registroId,
+        paginas: paginas,
+        urls: urls,
+        tipo: TipoDocumento.presupuesto,
+        sugerencia: _sugerencia,
+        descripcionTrabajo: descripcion.isNotEmpty
+            ? descripcion
+            : (titulo.isNotEmpty ? titulo : null),
+      );
+    } catch (e, st) {
+      AppError.registrar(e, st);
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -746,6 +886,31 @@ class _EditorPresupuestoSheetState extends State<_EditorPresupuestoSheet> {
       _errorAccion = null;
     });
     try {
+      // El archivo se sube ANTES de crear el presupuesto (si falla, no queda
+      // un presupuesto sin su documento); el Documento se crea DESPUÉS (si
+      // el presupuesto falla, no queda un documento huérfano). Mismo orden
+      // que el PDF de un cambio de alcance.
+      var urlsAdjunto = const <String>[];
+      if (_adjunto != null) {
+        try {
+          urlsAdjunto = await subirPaginasDelRegistro(
+            casaId: widget.casaId,
+            elementoId: widget.elementoId,
+            registroId: widget.registroId,
+            paginas: _adjunto!,
+          );
+        } catch (e, st) {
+          AppError.registrar(e, st);
+          if (mounted) {
+            setState(
+              () => _errorAccion =
+                  'No se pudo subir el documento. Inténtalo de nuevo o '
+                  'quítalo para enviar el presupuesto sin él.',
+            );
+          }
+          return;
+        }
+      }
       final lineas = lineasValidas
           .map(
             (l) => LineaPresupuesto(
@@ -771,6 +936,8 @@ class _EditorPresupuestoSheetState extends State<_EditorPresupuestoSheet> {
           presupuestoAnteriorId: widget.presupuestoAnteriorId!,
           lineas: lineas,
           notas: notas,
+          garantiaMesesSugerida: _sugerencia?.garantiaMeses,
+          revisionMesesSugerida: _sugerencia?.revisionMeses,
         );
       } else {
         presupuestoId = await PresupuestoService.crear(
@@ -779,8 +946,11 @@ class _EditorPresupuestoSheetState extends State<_EditorPresupuestoSheet> {
           registroId: widget.registroId,
           lineas: lineas,
           notas: notas,
+          garantiaMesesSugerida: _sugerencia?.garantiaMeses,
+          revisionMesesSugerida: _sugerencia?.revisionMeses,
         );
       }
+      await _guardarAdjuntoComoDocumento(urlsAdjunto);
       unawaited(AnalyticsService.quoteCreated(numLineas: lineasValidas.length));
       if (widget.presupuestoAnteriorId == null) {
         await _guardarPlantilla(lineasValidas);
@@ -1058,13 +1228,39 @@ class _EditorPresupuestoSheetState extends State<_EditorPresupuestoSheet> {
                   ),
                 ],
               ),
+              const SizedBox(height: ReparaSpace.s3),
+              // Misma estructura que «Añadir fotos» en «Solicitar cambio del
+              // evento»: adjunto encima y botón contorneado ancho justo
+              // encima de la acción principal.
+              if (_adjunto != null) ...[
+                AdjuntoIATile(
+                  key: const ValueKey('presupuesto-adjunto'),
+                  paginas: _adjunto!,
+                  estado: _estadoLectura ?? EstadoLecturaIA.leido,
+                  mensaje: _mensajeLectura,
+                  onQuitar: _guardando ? null : _quitarAdjunto,
+                ),
+                const SizedBox(height: ReparaSpace.s2),
+              ],
+              OutlinedButton.icon(
+                key: const ValueKey('presupuesto-anadir-adjunto'),
+                onPressed: _guardando || _leyendo ? null : _anadirAdjunto,
+                icon: const Icon(Icons.add_a_photo_outlined, size: 18),
+                label: Text(
+                  _adjunto == null ? textoBotonAdjuntoIA : 'Cambiar foto o documento',
+                ),
+              ),
               const SizedBox(height: ReparaSpace.s4),
               if (_errorAccion != null) ...[
                 AvisoEnLinea(mensaje: _errorAccion!),
                 const SizedBox(height: ReparaSpace.s3),
               ],
               FilledButton(
-                onPressed: _guardando ? null : () => _guardar(enviar: true),
+                // Mientras la IA lee, no se envía: las líneas aún pueden
+                // cambiar y el profesional tiene que verlas antes.
+                onPressed: _guardando || _leyendo
+                    ? null
+                    : () => _guardar(enviar: true),
                 child: _guardando
                     ? SizedBox(
                         width: 20,
@@ -1078,7 +1274,9 @@ class _EditorPresupuestoSheetState extends State<_EditorPresupuestoSheet> {
               ),
               const SizedBox(height: ReparaSpace.s2),
               OutlinedButton(
-                onPressed: _guardando ? null : () => _guardar(enviar: false),
+                onPressed: _guardando || _leyendo
+                    ? null
+                    : () => _guardar(enviar: false),
                 child: const Text('Guardar como borrador'),
               ),
             ],

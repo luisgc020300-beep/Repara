@@ -11,6 +11,44 @@ import 'package:repara_core/documento.dart';
 import 'package:repara_core/stream_error_logging.dart';
 import 'package:repara_core/stream_sharing.dart';
 
+/// Partida de un presupuesto leída por la IA (classifyDocument, diciembre
+/// 2026). Ya viene saneada del servidor (functions/sugerencia_documento.js):
+/// cantidad > 0, precio sin IVA y no negativo, IVA en {0, 4, 10, 21} o null
+/// si el documento no lo dice. Solo es una propuesta: el profesional la ve y
+/// la edita antes de enviar nada.
+class LineaSugerida {
+  const LineaSugerida({
+    required this.descripcion,
+    required this.cantidad,
+    required this.precioUnitario,
+    this.ivaPorcentaje,
+  });
+
+  final String descripcion;
+  final double cantidad;
+  final double precioUnitario;
+  final double? ivaPorcentaje;
+
+  /// Null si la línea no trae lo mínimo (descripción y precio) -- se
+  /// descarta en vez de reventar toda la sugerencia.
+  static LineaSugerida? fromMap(Object? raw) {
+    if (raw is! Map) return null;
+    final descripcion = raw['descripcion'];
+    final precio = raw['precioUnitario'];
+    final cantidad = raw['cantidad'];
+    final iva = raw['ivaPorcentaje'];
+    if (descripcion is! String || descripcion.trim().isEmpty) return null;
+    if (precio is! num || !precio.isFinite || precio < 0) return null;
+    final cant = cantidad is num && cantidad.isFinite && cantidad > 0 ? cantidad.toDouble() : 1.0;
+    return LineaSugerida(
+      descripcion: descripcion.trim(),
+      cantidad: cant,
+      precioUnitario: precio.toDouble(),
+      ivaPorcentaje: iva is num && iva.isFinite ? iva.toDouble() : null,
+    );
+  }
+}
+
 class SugerenciaIA {
   const SugerenciaIA({
     required this.tipo,
@@ -29,6 +67,12 @@ class SugerenciaIA {
     this.elementoSugerido,
     this.proveedorSugerido,
     this.confianza,
+    this.titulo,
+    this.descripcion,
+    this.notas,
+    this.lineas,
+    this.garantiaMeses,
+    this.revisionMeses,
   });
 
   final TipoDocumento tipo;
@@ -53,6 +97,23 @@ class SugerenciaIA {
   final String? proveedorSugerido;
   final String? confianza;
 
+  // Campos opcionales nuevos (diciembre 2026, «Añadir foto o documento» en
+  // el presupuesto y el cambio de alcance de Pro). Un servidor antiguo no
+  // los manda: quedan en null y todo sigue como antes.
+  final String? titulo;
+  final String? descripcion;
+  final String? notas;
+
+  /// Null si el documento no enumera partidas (p. ej. solo trae el total).
+  final List<LineaSugerida>? lineas;
+
+  /// «Terminar trabajo» de Pro (CEO, 2026-12-10): meses de garantía y de
+  /// próxima revisión que dice el documento (enteros 1-120, saneados en
+  /// servidor), o null. Solo pre-seleccionan un botón en la hoja de
+  /// finalizar; el profesional siempre confirma.
+  final int? garantiaMeses;
+  final int? revisionMeses;
+
   factory SugerenciaIA.fromMap(Map<String, dynamic> map) {
     DateTime? parseFecha(String? s) => s == null ? null : DateTime.tryParse(s);
     return SugerenciaIA(
@@ -72,7 +133,26 @@ class SugerenciaIA {
       elementoSugerido: map['elementoSugerido'] as String?,
       proveedorSugerido: map['proveedorSugerido'] as String?,
       confianza: map['confianza'] as String?,
+      titulo: map['titulo'] is String ? map['titulo'] as String : null,
+      descripcion: map['descripcion'] is String ? map['descripcion'] as String : null,
+      notas: map['notas'] is String ? map['notas'] as String : null,
+      lineas: _parsearLineas(map['lineas']),
+      garantiaMeses: mesesSugeridos(map['garantiaMeses']),
+      revisionMeses: mesesSugeridos(map['revisionMeses']),
     );
+  }
+
+  /// Entero 1-120 o null (el servidor ya lo sanea; esto es por si acaso).
+  static int? mesesSugeridos(Object? raw) {
+    if (raw is! num || !raw.isFinite) return null;
+    final n = raw.round();
+    return n >= 1 && n <= 120 ? n : null;
+  }
+
+  static List<LineaSugerida>? _parsearLineas(Object? raw) {
+    if (raw is! List) return null;
+    final lineas = raw.map(LineaSugerida.fromMap).whereType<LineaSugerida>().toList();
+    return lineas.isEmpty ? null : lineas;
   }
 }
 
@@ -95,17 +175,39 @@ class DocumentoService {
   static CollectionReference<Map<String, dynamic>> _col(String casaId) =>
       _db.collection('casas').doc(casaId).collection('documentos');
 
+  /// Con [elementoId] Y [registroId] a la vez (lo que usa Pro), la consulta
+  /// va SIN orderBy y se ordena aquí: las reglas solo dejan al profesional
+  /// listar documentos si la consulta fija las dos cosas (la regla hace un
+  /// get() del registro a partir de ambas), y con dos igualdades + orderBy
+  /// Firestore pediría un índice compuesto nuevo. Sin orderBy no hace falta
+  /// ninguno (bug real, diciembre 2026: la lista de Documentos de Pro salía
+  /// siempre vacía porque solo filtraba por registroId).
   static Stream<List<Documento>> streamDocumentos(
     String casaId, {
     String? elementoId,
     String? registroId,
   }) {
-    Query<Map<String, dynamic>> q = _col(casaId).orderBy('createdAt', descending: true);
+    final ambos = elementoId != null && registroId != null;
+    Query<Map<String, dynamic>> q = ambos ? _col(casaId) : _col(casaId).orderBy('createdAt', descending: true);
     if (elementoId != null) q = q.where('elementoId', isEqualTo: elementoId);
     if (registroId != null) q = q.where('registroId', isEqualTo: registroId);
     return q
         .snapshots()
-        .map((s) => s.docs.map(Documento.fromDoc).toList())
+        .map((s) {
+          final docs = s.docs.map(Documento.fromDoc).toList();
+          if (ambos) {
+            // Más recientes primero; createdAt null (escritura pendiente de
+            // confirmar en servidor) arriba, como haría el orderBy.
+            docs.sort((a, b) {
+              final ca = a.createdAt, cb = b.createdAt;
+              if (ca == null && cb == null) return 0;
+              if (ca == null) return -1;
+              if (cb == null) return 1;
+              return cb.compareTo(ca);
+            });
+          }
+          return docs;
+        })
         .conRegistroDeErrores()
         .compartido('documentos:$casaId:${elementoId ?? ''}:${registroId ?? ''}');
   }
@@ -208,19 +310,44 @@ class DocumentoService {
   /// mismo importe (±1 céntimo) y misma fecha exacta. No es infalible --
   /// solo evita el caso más común de volver a escanear la misma factura sin
   /// darse cuenta, no sustituye un sistema de deduplicación real.
+  ///
+  /// Bug real (CEO, diciembre 2026): en Pro, guardar un documento con
+  /// proveedor+importe+fecha fallaba con "No se pudo guardar el documento".
+  /// Esta consulta recorría TODOS los documentos de la casa y el profesional
+  /// solo puede leer los de su registro -- las reglas rechazaban la
+  /// consulta entera. Ahora: si no hay permiso para toda la casa, se
+  /// comprueba solo dentro del registro; y si aun así falla, se guarda sin
+  /// comprobar (es una ayuda, nunca debe impedir guardar).
   static Future<bool> posibleDuplicado(
     String casaId, {
     required String? proveedor,
     required double? importe,
     required DateTime? fecha,
+    String? elementoId,
+    String? registroId,
   }) async {
     if (proveedor == null || importe == null || fecha == null) return false;
-    final snap = await _col(casaId).where('proveedor', isEqualTo: proveedor).get();
-    return snap.docs.any((doc) {
-      final d = Documento.fromDoc(doc);
-      if (d.importe == null || d.fecha == null) return false;
-      final mismaFecha = d.fecha!.year == fecha.year && d.fecha!.month == fecha.month && d.fecha!.day == fecha.day;
-      return mismaFecha && (d.importe! - importe).abs() < 0.01;
-    });
+    bool coincide(QuerySnapshot<Map<String, dynamic>> snap) => snap.docs.any((doc) {
+          final d = Documento.fromDoc(doc);
+          if (d.importe == null || d.fecha == null) return false;
+          final mismaFecha = d.fecha!.year == fecha.year && d.fecha!.month == fecha.month && d.fecha!.day == fecha.day;
+          return mismaFecha && (d.importe! - importe).abs() < 0.01;
+        });
+    try {
+      return coincide(await _col(casaId).where('proveedor', isEqualTo: proveedor).get());
+    } catch (_) {
+      if (elementoId == null || registroId == null) return false;
+    }
+    try {
+      // Las dos igualdades hacen falta para que las reglas lo permitan.
+      return coincide(await _col(casaId)
+          .where('elementoId', isEqualTo: elementoId)
+          .where('registroId', isEqualTo: registroId)
+          .where('proveedor', isEqualTo: proveedor)
+          .get());
+    } catch (e) {
+      debugPrint('posibleDuplicado: no se pudo comprobar ($e) -- se guarda sin comprobar');
+      return false;
+    }
   }
 }

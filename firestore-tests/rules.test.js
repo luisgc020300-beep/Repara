@@ -523,6 +523,45 @@ describe('documentos -- acceso acotado al registro concreto del profesional', ()
   it('DENY: el profesional no puede modificar/borrar un documento, solo crear/leer', async () => {
     await assertFails(deleteDoc(doc(as(PRO), `casas/${CASA_A}/documentos`, 'doc-a1')));
   });
+
+  // "Subido por el profesional / por el cliente" (diciembre 2026) se pinta
+  // a partir de createdBy -- tiene que ser siempre quien lo creó.
+  it('ALLOW: el profesional asignado crea un documento en SU registro firmado por él', async () => {
+    await assertSucceeds(setDoc(doc(as(PRO), `casas/${CASA_A}/documentos`, 'doc-pro-ok'), {
+      elementoId: ELEMENTO_A1, registroId: REGISTRO_A1, nombreArchivo: 'presupuesto.pdf', createdBy: PRO,
+    }));
+  });
+
+  it('DENY: el profesional no puede atribuirle un documento al propietario (createdBy ajeno)', async () => {
+    await assertFails(setDoc(doc(as(PRO), `casas/${CASA_A}/documentos`, 'doc-pro-falso'), {
+      elementoId: ELEMENTO_A1, registroId: REGISTRO_A1, nombreArchivo: 'presupuesto.pdf', createdBy: OWNER_A,
+    }));
+  });
+
+  it('DENY: el propietario no puede atribuirle un documento al profesional (createdBy ajeno)', async () => {
+    await assertFails(setDoc(doc(as(OWNER_A), `casas/${CASA_A}/documentos`, 'doc-owner-falso'), {
+      elementoId: ELEMENTO_A1, registroId: REGISTRO_A1, nombreArchivo: 'factura.pdf', createdBy: PRO,
+    }));
+  });
+
+  it('DENY: el propietario no puede cambiar el createdBy de un documento existente', async () => {
+    await assertFails(updateDoc(doc(as(OWNER_A), `casas/${CASA_A}/documentos`, 'doc-a1'), { createdBy: PRO }));
+  });
+
+  // Bug real (diciembre 2026): la comprobación de duplicados al guardar un
+  // documento consultaba TODA la casa y en Pro fallaba el guardado entero.
+  it('DENY: el profesional no puede consultar todos los documentos de la casa', async () => {
+    await assertFails(getDocs(query(collection(as(PRO), `casas/${CASA_A}/documentos`), where('proveedor', '==', 'Metalis'))));
+  });
+
+  it('ALLOW: el profesional consulta los documentos de SU registro (duplicados y listado de Pro)', async () => {
+    await assertSucceeds(getDocs(query(collection(as(PRO), `casas/${CASA_A}/documentos`), where('elementoId', '==', ELEMENTO_A1), where('registroId', '==', REGISTRO_A1), where('proveedor', '==', 'Metalis'))));
+    await assertSucceeds(getDocs(query(collection(as(PRO), `casas/${CASA_A}/documentos`), where('elementoId', '==', ELEMENTO_A1), where('registroId', '==', REGISTRO_A1))));
+  });
+
+  it('ALLOW: el propietario sigue pudiendo corregir los datos de un documento', async () => {
+    await assertSucceeds(updateDoc(doc(as(OWNER_A), `casas/${CASA_A}/documentos`, 'doc-a1'), { proveedor: 'Metalis' }));
+  });
 });
 
 describe('users -- cada usuario solo ve/edita su propio perfil', () => {

@@ -13,6 +13,8 @@ const { getAuth } = require('firebase-admin/auth');
 const { getMessaging } = require('firebase-admin/messaging');
 const { getStorage } = require('firebase-admin/storage');
 const crypto = require('crypto');
+const { sanearSugerenciaDocumento } = require('./sugerencia_documento');
+const finTrabajo = require('./finalizar_trabajo');
 
 // Guard idempotente (noviembre 2026): en producción nunca hay una app por
 // defecto ya creada, así que esto sigue llamando a initializeApp() exacto
@@ -1892,6 +1894,18 @@ async function esMiembroCasa(casaId, uid) {
 // de lo que mande la app, y para impedir que el profesional se autoapruebe.
 // =============================================================================
 
+// Sugerencia de la IA (classifyDocument) cuando el presupuesto o el cambio
+// se crea desde un documento (CEO, 2026-12-10): meses de garantía y de
+// próxima revisión, enteros 1-120 o null. Solo sirven para pre-seleccionar
+// un botón en «Terminar trabajo»; nunca se aplican sin que el profesional
+// pulse Confirmar.
+function sugerenciasFinalizacion(data) {
+  return {
+    garantiaMesesSugerida: finTrabajo.sanearMesesSugeridos(data?.garantiaMesesSugerida),
+    revisionMesesSugerida: finTrabajo.sanearMesesSugeridos(data?.revisionMesesSugerida),
+  };
+}
+
 exports.crearPresupuesto = onCall({ region: REGION }, async (request) => {
   if (!request.auth) throw new HttpsError('unauthenticated', 'Debes estar autenticado.');
   const uid = request.auth.uid;
@@ -1934,6 +1948,7 @@ exports.crearPresupuesto = onCall({ region: REGION }, async (request) => {
     notas: typeof notas === 'string' ? notas.trim().slice(0, 1000) : null,
     presupuestoAnteriorId: null,
     ...totales,
+    ...sugerenciasFinalizacion(request.data),
     creadoPorUid: uid,
     fechaCreacion: FieldValue.serverTimestamp(),
     fechaEnvio: null,
@@ -2132,6 +2147,7 @@ exports.crearNuevaVersionPresupuesto = onCall({ region: REGION }, async (request
     notas: typeof notas === 'string' ? notas.trim().slice(0, 1000) : null,
     presupuestoAnteriorId,
     ...totales,
+    ...sugerenciasFinalizacion(request.data),
     creadoPorUid: uid,
     fechaCreacion: FieldValue.serverTimestamp(),
     fechaEnvio: null,
@@ -2189,6 +2205,7 @@ exports.crearCambioAlcance = onCall({ region: REGION }, async (request) => {
     importeAdicional: importe,
     tiempoAdicionalHoras: tiempoAdicionalHoras == null ? null : Number(tiempoAdicionalHoras),
     presupuestoId: typeof presupuestoId === 'string' ? presupuestoId : null,
+    ...sugerenciasFinalizacion(request.data),
     estado: 'pendiente',
     creadoPorUid: uid,
     createdAt: FieldValue.serverTimestamp(),
@@ -2935,6 +2952,8 @@ exports.finalizarTrabajoPropietario = onCall({ region: REGION }, async (request)
     tx.update(regRef, {
       estado: cubierto ? 'terminado' : 'pendientePago',
       estadoPrevioAPendiente: FieldValue.delete(),
+      // Confirmado: la declaración del profesional ya es definitiva.
+      deshacerFinalizacion: FieldValue.delete(),
     });
     registrarHistorial(regRef, {
       tx, actorUid: uid, entidad: 'registro', entidadId: registroId, accion: 'confirmado',
@@ -3014,6 +3033,139 @@ exports.marcarTrabajoFinalizadoProfesional = onCall({ region: REGION }, async (r
   return { ok: true };
 });
 
+// =============================================================================
+// «TERMINAR TRABAJO» DE PRO (CEO, 2026-12-10) -- sustituye en la app a
+// marcarTrabajoFinalizadoProfesional (que se conserva para builds antiguas).
+// Mismo modelo de DOS PASOS: el registro queda en pendienteConfirmacion y el
+// propietario lo confirma o rechaza igual que siempre. Además guarda lo que
+// DECLARA el profesional (garantía, próxima revisión recomendada, fotos del
+// final) en el registro y, en el ELEMENTO, garantiaHasta/proximoMantenimiento
+// sin pisar lo de otros profesionales (ver cambiosElemento). Todo por Admin
+// SDK: firestore.rules sigue sin dejar al profesional tocar nada del
+// registro salvo `estado`, ni nada del elemento.
+// =============================================================================
+exports.finalizarTrabajoPro = onCall({ region: REGION }, async (request) => {
+  if (!request.auth) throw new HttpsError('unauthenticated', 'Debes estar autenticado.');
+  const uid = request.auth.uid;
+  const { casaId, elementoId, registroId, fechaFin, garantiaAlcance, fotos } = request.data || {};
+  if (!casaId || !elementoId || !registroId) throw new HttpsError('invalid-argument', 'Faltan datos.');
+
+  const garantiaMeses = finTrabajo.sanearMeses(request.data?.garantiaMeses);
+  const revisionMeses = finTrabajo.sanearMeses(request.data?.revisionMeses);
+  if (garantiaMeses == null) throw new HttpsError('invalid-argument', 'Los meses de garantía deben ser un número entero entre 0 y 120.');
+  if (revisionMeses == null) throw new HttpsError('invalid-argument', 'Los meses de la próxima revisión deben ser un número entero entre 0 y 120.');
+  const fin = finTrabajo.resolverFechaFin(fechaFin, Date.now());
+  if (!fin) throw new HttpsError('invalid-argument', 'La fecha de finalización no es válida.');
+  if (fotos != null && !Array.isArray(fotos)) throw new HttpsError('invalid-argument', 'Fotos inválidas.');
+  const listaFotos = Array.isArray(fotos) ? fotos : [];
+  if (listaFotos.length > finTrabajo.MAX_FOTOS_FINALIZACION) {
+    throw new HttpsError('invalid-argument', `Como mucho ${finTrabajo.MAX_FOTOS_FINALIZACION} fotos.`);
+  }
+  const bucket = getStorage().bucket().name;
+  if (!listaFotos.every((u) => finTrabajo.urlFotoFinalizacionValida(u, { bucket, casaId, elementoId, registroId }))) {
+    throw new HttpsError('invalid-argument', 'Alguna foto no es válida.');
+  }
+
+  // Solo el nombre, para que Hogar muestre «Declarada por …». El teléfono
+  // de la ficha privada (profesionales/{uid}) NO se copia (CEO, 2026-12-10,
+  // decisión 4): el botón «Contactar» de Hogar usa el teléfono que el
+  // propietario ya tiene guardado en los contactos de su casa.
+  const nombre = await nombreActorProfesional(uid);
+  const declaradaPor = { uid, nombre: nombre || null };
+
+  const finMs = finTrabajo.msDia(fin);
+  const garantiaHastaMs = garantiaMeses > 0 ? finTrabajo.msDia(finTrabajo.sumarMeses(fin, garantiaMeses)) : null;
+  const proximaRevisionMs = revisionMeses > 0 ? finTrabajo.msDia(finTrabajo.sumarMeses(fin, revisionMeses)) : null;
+
+  const regRef = registroRef(casaId, elementoId, registroId);
+  const elRef = elementoRef(casaId, elementoId);
+  const registro = await db.runTransaction(async (tx) => {
+    const [snap, elSnap] = await Promise.all([tx.get(regRef), tx.get(elRef)]);
+    if (!snap.exists) throw new HttpsError('not-found', 'El registro no existe.');
+    const data = snap.data();
+    if (data.profesionalUid !== uid) throw new HttpsError('permission-denied', 'No eres el profesional de este registro.');
+    if (!_ESTADOS_PREVIOS_VALIDOS.includes(data.estado)) {
+      throw new HttpsError('failed-precondition', 'Este registro ya está pendiente de confirmación o finalizado.');
+    }
+    const alcance = garantiaMeses > 0 ? (finTrabajo.sanearAlcance(garantiaAlcance) || finTrabajo.sanearAlcance(data.titulo)) : null;
+
+    // Lo que había antes en el elemento, para poder devolverlo si el
+    // propietario RECHAZA la finalización (CEO, 2026-12-10, decisión 5; ver
+    // rechazarFinalizacionProfesional). Solo los campos que se cambian.
+    const deshacer = {
+      registroGarantiaHastaAnterior: garantiaHastaMs != null ? (data.garantiaHasta ?? null) : null,
+    };
+    const elUpdate = {};
+    if (elSnap.exists) {
+      const el = elSnap.data();
+      const cambios = finTrabajo.cambiosElemento({
+        garantiaActualMs: el.garantiaHasta?.toMillis?.() ?? null,
+        proximoActualMs: el.proximoMantenimiento?.toMillis?.() ?? null,
+        garantiaNuevaMs: garantiaHastaMs,
+        proximoNuevoMs: proximaRevisionMs,
+        finMs,
+      });
+      if (cambios.garantiaHastaMs != null) {
+        elUpdate.garantiaHasta = Timestamp.fromMillis(cambios.garantiaHastaMs);
+        // `hasta` repite la fecha: si el propietario la edita luego en Hogar,
+        // deja de coincidir y Hogar ya no muestra «Declarada por».
+        elUpdate.garantiaDeclaradaPor = { ...declaradaPor, registroId, alcance, hasta: elUpdate.garantiaHasta };
+        deshacer.garantia = {
+          puesta: elUpdate.garantiaHasta,
+          anterior: el.garantiaHasta ?? null,
+          declaradaPorAnterior: el.garantiaDeclaradaPor ?? null,
+        };
+      }
+      if (cambios.proximoMantenimientoMs != null) {
+        elUpdate.proximoMantenimiento = Timestamp.fromMillis(cambios.proximoMantenimientoMs);
+        elUpdate.revisionRecomendadaPor = { ...declaradaPor, registroId, fecha: elUpdate.proximoMantenimiento };
+        // Para que «Marcar hecha» de Hogar funcione; nunca pisa el intervalo
+        // que ya hubiera elegido el propietario.
+        if (el.intervaloMantenimientoMeses == null) elUpdate.intervaloMantenimientoMeses = revisionMeses;
+        deshacer.revision = {
+          puesta: elUpdate.proximoMantenimiento,
+          anterior: el.proximoMantenimiento ?? null,
+          recomendadaPorAnterior: el.revisionRecomendadaPor ?? null,
+          intervaloPuesto: elUpdate.intervaloMantenimientoMeses ?? null,
+        };
+      }
+    }
+
+    tx.update(regRef, {
+      estado: 'pendienteConfirmacion',
+      estadoPrevioAPendiente: data.estado,
+      fechaFinalizacionPro: Timestamp.fromMillis(finMs),
+      garantiaMeses,
+      garantiaAlcance: alcance,
+      // Sin garantía no se toca un garantiaHasta que ya tuviera el registro
+      // (p. ej. el que puso el propietario al crearlo).
+      ...(garantiaHastaMs != null ? { garantiaHasta: Timestamp.fromMillis(garantiaHastaMs) } : {}),
+      revisionMeses,
+      proximaRevision: proximaRevisionMs != null ? Timestamp.fromMillis(proximaRevisionMs) : null,
+      garantiaDeclaradaPor: declaradaPor,
+      fotosFinalizacion: listaFotos,
+      deshacerFinalizacion: deshacer,
+    });
+    if (Object.keys(elUpdate).length) tx.update(elRef, elUpdate);
+
+    registrarHistorial(regRef, {
+      tx, actorUid: uid, actorNombre: nombre, entidad: 'registro', entidadId: registroId, accion: 'pendienteConfirmacion',
+      estadoAnterior: data.estado, estadoNuevo: 'pendienteConfirmacion',
+      motivo: finTrabajo.resumenFinalizacion({ garantiaMeses, garantiaAlcance: alcance, revisionMeses }),
+    });
+    return data;
+  });
+
+  const casaSnap = await db.collection('casas').doc(casaId).get();
+  const extraGarantia = garantiaMeses > 0 ? ` Te da ${garantiaMeses} ${garantiaMeses === 1 ? 'mes' : 'meses'} de garantía.` : '';
+  for (const memberUid of casaSnap.data()?.members || []) {
+    await crearNotificacion(memberUid, 'trabajo_pendiente_confirmacion',
+      'Pendiente de confirmar', `El profesional dice que ha terminado "${registro.titulo}". Confirma si está completo.${extraGarantia}`,
+      { casaId, elementoId, registroId });
+  }
+  return { ok: true, garantiaHasta: garantiaHastaMs, proximaRevision: proximaRevisionMs };
+});
+
 exports.rechazarFinalizacionProfesional = onCall({ region: REGION }, async (request) => {
   if (!request.auth) throw new HttpsError('unauthenticated', 'Debes estar autenticado.');
   const uid = request.auth.uid;
@@ -3022,8 +3174,9 @@ exports.rechazarFinalizacionProfesional = onCall({ region: REGION }, async (requ
   if (!(await esMiembroCasa(casaId, uid))) throw new HttpsError('permission-denied', 'No perteneces a esa casa.');
 
   const regRef = registroRef(casaId, elementoId, registroId);
+  const elRef = elementoRef(casaId, elementoId);
   const registro = await db.runTransaction(async (tx) => {
-    const snap = await tx.get(regRef);
+    const [snap, elSnap] = await Promise.all([tx.get(regRef), tx.get(elRef)]);
     if (!snap.exists) throw new HttpsError('not-found', 'El registro no existe.');
     const data = snap.data();
     if (data.estado !== 'pendienteConfirmacion') {
@@ -3033,7 +3186,60 @@ exports.rechazarFinalizacionProfesional = onCall({ region: REGION }, async (requ
     // de esta lista (manipulado o corrupto) no debe poder colar un estado
     // controlado (p.ej. "terminado") por esta vía.
     const vuelveA = _ESTADOS_PREVIOS_VALIDOS.includes(data.estadoPrevioAPendiente) ? data.estadoPrevioAPendiente : 'enCurso';
-    tx.update(regRef, { estado: vuelveA, estadoPrevioAPendiente: FieldValue.delete() });
+    const regUpdate = { estado: vuelveA, estadoPrevioAPendiente: FieldValue.delete() };
+
+    // «Terminar trabajo» de Pro rechazado (CEO, 2026-12-10, decisión 5): la
+    // garantía y la revisión que declaró el profesional se escribieron en el
+    // elemento al declarar, así que se quitan y vuelve lo que había antes
+    // -- salvo que el propietario (u otro trabajo) las haya cambiado
+    // después. El registro deja de mostrar la declaración rechazada; las
+    // fotos del final se conservan (son del trabajo real).
+    const deshacer = data.deshacerFinalizacion;
+    if (deshacer) {
+      Object.assign(regUpdate, {
+        fechaFinalizacionPro: FieldValue.delete(),
+        garantiaMeses: FieldValue.delete(),
+        garantiaAlcance: FieldValue.delete(),
+        revisionMeses: FieldValue.delete(),
+        proximaRevision: FieldValue.delete(),
+        garantiaDeclaradaPor: FieldValue.delete(),
+        deshacerFinalizacion: FieldValue.delete(),
+      });
+      if ((data.garantiaMeses ?? 0) > 0) {
+        regUpdate.garantiaHasta = deshacer.registroGarantiaHastaAnterior ?? FieldValue.delete();
+      }
+      if (elSnap.exists) {
+        const el = elSnap.data();
+        const que = finTrabajo.restauracionElemento({
+          previo: {
+            garantia: deshacer.garantia ? { puestaMs: deshacer.garantia.puesta?.toMillis?.() ?? null } : null,
+            revision: deshacer.revision
+              ? { puestaMs: deshacer.revision.puesta?.toMillis?.() ?? null, intervaloPuesto: deshacer.revision.intervaloPuesto ?? null }
+              : null,
+          },
+          actual: {
+            garantiaMs: el.garantiaHasta?.toMillis?.() ?? null,
+            garantiaRegistroId: el.garantiaDeclaradaPor?.registroId ?? null,
+            proximoMs: el.proximoMantenimiento?.toMillis?.() ?? null,
+            revisionRegistroId: el.revisionRecomendadaPor?.registroId ?? null,
+            intervalo: el.intervaloMantenimientoMeses ?? null,
+          },
+          registroId,
+        });
+        const elUpdate = {};
+        if (que.garantia) {
+          elUpdate.garantiaHasta = deshacer.garantia.anterior ?? FieldValue.delete();
+          elUpdate.garantiaDeclaradaPor = deshacer.garantia.declaradaPorAnterior ?? FieldValue.delete();
+        }
+        if (que.revision) {
+          elUpdate.proximoMantenimiento = deshacer.revision.anterior ?? FieldValue.delete();
+          elUpdate.revisionRecomendadaPor = deshacer.revision.recomendadaPorAnterior ?? FieldValue.delete();
+        }
+        if (que.intervalo) elUpdate.intervaloMantenimientoMeses = FieldValue.delete();
+        if (Object.keys(elUpdate).length) tx.update(elRef, elUpdate);
+      }
+    }
+    tx.update(regRef, regUpdate);
     registrarHistorial(regRef, {
       tx, actorUid: uid, entidad: 'registro', entidadId: registroId, accion: 'finalizacionRechazada',
       estadoAnterior: 'pendienteConfirmacion', estadoNuevo: vuelveA,
@@ -3793,11 +3999,19 @@ async function recordarMantenimientoPendiente(ahoraMs) {
     const casaId = d.ref.parent.parent.id;
     const elementoId = d.id;
     const nombre = el.nombre || 'Un elemento';
-    const cuerpo = umbral === -1
+    // «Terminar trabajo» de Pro (CEO, 2026-12-10): si esta revisión la
+    // recomendó un profesional (y el propietario no ha cambiado la fecha
+    // después), se dice quién -- la pantalla que abre el aviso (ficha del
+    // elemento) tiene el botón para llamarle o escribirle por WhatsApp.
+    const recomendadaPor = el.revisionRecomendadaPor?.fecha?.isEqual?.(el.proximoMantenimiento)
+      ? (typeof el.revisionRecomendadaPor.nombre === 'string' ? el.revisionRecomendadaPor.nombre.trim() : '')
+      : '';
+    const base = umbral === -1
       ? `La revisión de "${nombre}" está pendiente desde hace días.`
       : umbral === 0
         ? `Toca revisar el mantenimiento de "${nombre}".`
         : `El mantenimiento de "${nombre}" está próximo.`;
+    const cuerpo = recomendadaPor ? `${base} Te la recomendó ${recomendadaPor}.` : base;
     const casaSnap = await db.collection('casas').doc(casaId).get();
     for (const memberUid of casaSnap.data()?.members || []) {
       await crearNotificacion(memberUid, 'mantenimiento_pendiente', 'Mantenimiento pendiente', cuerpo,
@@ -3914,7 +4128,13 @@ Devuelve EXCLUSIVAMENTE un objeto JSON con esta forma exacta, sin texto adiciona
   "observaciones": "cualquier detalle relevante que no encaje en los campos anteriores, o null",
   "elementoSugerido": "uno de los nombres EXACTOS de la lista de elementos, o null",
   "proveedorSugerido": "uno de los nombres EXACTOS de la lista de contactos, o null",
-  "confianza": "alta|media|baja"
+  "confianza": "alta|media|baja",
+  "titulo": "título breve (máximo 8 palabras) del trabajo o del cambio que describe el documento, o null",
+  "descripcion": "resumen en 1-3 frases de lo que se presupuesta, se cambia o se factura, o null",
+  "notas": "condiciones o notas del documento (validez, plazos, forma de pago, exclusiones), o null",
+  "lineas": [{"descripcion": "texto de la partida", "cantidad": numero, "precioUnitario": numero SIN IVA, "ivaPorcentaje": 0|4|10|21 o null}] o null,
+  "garantiaMeses": numero entero de meses de garantía que ofrece el emisor sobre su trabajo, o null,
+  "revisionMeses": numero entero de meses hasta la próxima revisión o mantenimiento que recomienda el documento, o null
 }
 Reglas estrictas:
 - Nunca inventes un dato que no puedas leer en el documento: si no se ve o no aparece, usa null.
@@ -3923,6 +4143,8 @@ Reglas estrictas:
 - "elementoSugerido" debe ser EXACTAMENTE uno de los nombres de la lista de abajo, o null si ninguno encaja -- nunca inventes un nombre nuevo aquí.
 - "proveedorSugerido" debe ser EXACTAMENTE uno de los nombres de la lista de contactos de abajo, o null si ninguno encaja razonablemente o la lista está vacía -- nunca inventes un nombre nuevo aquí. Tolera diferencias pequeñas de mayúsculas, espacios o errores de OCR entre el "proveedor" que extraes del documento y el nombre del contacto, pero si dudas entre varios contactos o el parecido es solo superficial, usa null en vez de arriesgar una coincidencia equivocada -- "proveedor" (el texto libre) nunca depende de este campo, ya lo rellenas igual.
 - "confianza" baja significa que la imagen es difícil de leer o el documento es ambiguo.
+- "garantiaMeses" y "revisionMeses" solo si el documento los dice expresamente (p. ej. "garantía de 2 años" = 24, "revisión anual" = 12); si no aparecen, null.
+- "lineas" solo si el documento enumera partidas con su precio (máximo 50, en el orden del documento). "precioUnitario" es el precio de UNA unidad sin IVA; si solo aparece el importe de la partida, cantidad 1 y ese importe. "ivaPorcentaje" solo si el documento lo indica (0, 4, 10 o 21); si no, null. Si el documento solo trae un total sin partidas, "lineas" es null -- nunca repartas el total en partidas inventadas.
 Elementos existentes en esta casa: ${listaElementos.length ? listaElementos.join(', ') : '(ninguno todavía)'}
 Contactos ya guardados en esta casa: ${listaContactos.length ? listaContactos.join(', ') : '(ninguno todavía)'}`;
 
@@ -3949,7 +4171,10 @@ Contactos ya guardados en esta casa: ${listaContactos.length ? listaContactos.jo
         },
         body: JSON.stringify({
           model: 'claude-haiku-4-5-20251001',
-          max_tokens: 1536,
+          // 3072 (antes 1536): con las partidas de un presupuesto largo la
+          // respuesta crece, y un JSON cortado a medias no se puede parsear
+          // (se perdería TODA la sugerencia, no solo las líneas).
+          max_tokens: 3072,
           system: systemPrompt,
           messages: [{ role: 'user', content: contenido }],
         }),
@@ -3988,7 +4213,10 @@ Contactos ya guardados en esta casa: ${listaContactos.length ? listaContactos.jo
     const data = await res.json();
     const textoRespuesta = data.content?.[0]?.text || '{}';
     const parsed = _parsearJsonDeRespuestaIA(textoRespuesta);
-    if (parsed) return { ok: true, sugerencia: parsed };
+    // Solo se sanean los campos nuevos (lineas/titulo/descripcion/notas,
+    // garantiaMeses/revisionMeses);
+    // el resto llega igual que siempre (ver sugerencia_documento.js).
+    if (parsed) return { ok: true, sugerencia: sanearSugerenciaDocumento(parsed) };
 
     // Si el modelo no devuelve JSON válido, no se revienta la función -- el
     // cliente cae al flujo de clasificación manual (ver estadoIA en

@@ -6,6 +6,8 @@
 // del elemento padre (ver firestore.rules: el acceso está condicionado a
 // profesionalUid == su uid, y Registro.elementoNombre va denormalizado para
 // no necesitar leer el elemento).
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:repara_core/documento.dart';
@@ -13,6 +15,9 @@ import 'package:repara_core/documento_service.dart';
 import 'package:repara_core/registro.dart';
 
 import 'package:repara_core/documento_gate.dart';
+import 'package:repara_core/cambio_alcance_service.dart';
+import 'package:repara_core/finalizacion_pro.dart';
+import 'package:repara_core/presupuesto_service.dart';
 import 'package:repara_core/pago_service.dart';
 import 'package:repara_core/mensajes_error.dart';
 import 'package:repara_core/registro_service.dart';
@@ -27,6 +32,8 @@ import 'package:repara_ui/pagos_section.dart';
 import 'package:repara_ui/progreso_pago.dart';
 import 'package:repara_ui/nuevo_documento_flow.dart';
 import 'package:repara_ui/presupuestos_section.dart';
+import 'package:repara_ui/presupuesto_desde_documento.dart';
+import 'package:repara_ui/terminar_trabajo_sheet.dart';
 
 class RegistroProDetailScreen extends StatelessWidget {
   const RegistroProDetailScreen({
@@ -40,16 +47,12 @@ class RegistroProDetailScreen extends StatelessWidget {
   final String elementoId;
   final String registroId;
 
+  /// «Terminar trabajo» (CEO, 2026-12-10): primero el aviso no bloqueante
+  /// de cobro pendiente (igual que antes), después la hoja donde el
+  /// profesional declara garantía, próxima revisión y fotos del final. La
+  /// hoja es la confirmación: sustituye al diálogo «Marcar como finalizado».
+  /// Sigue siendo el modelo de dos pasos: el propietario confirma después.
   Future<void> _finalizar(BuildContext context, Registro registro) async {
-    final confirmar = await AppDialog.confirm(
-      context,
-      title: 'Marcar como finalizado',
-      message:
-          'Se le pedirá al propietario que confirme que el evento está terminado. Todavía no se cierra hasta que lo haga.',
-      confirmLabel: 'Marcar como finalizado',
-    );
-    if (!confirmar) return;
-
     // Mismo aviso no bloqueante que en el lado del propietario: al
     // profesional también le interesa no perder de vista un cobro
     // pendiente, pero no se le impide cerrar el registro por ello.
@@ -72,27 +75,66 @@ class RegistroProDetailScreen extends StatelessWidget {
       }
     }
     if (!context.mounted) return;
+    final sugerencia = await _sugerenciaDeLaIA();
+    if (!context.mounted) return;
+    final finalizado = await mostrarTerminarTrabajoSheet(
+      context,
+      tituloTrabajo: registro.titulo,
+      sugerencia: sugerencia,
+      onConfirmar: (datos) async {
+        final urls = <String>[];
+        for (final foto in datos.fotos) {
+          urls.add(
+            await DocumentoService.subirArchivo(
+              casaId,
+              foto,
+              'fin_${foto.path.split(Platform.pathSeparator).last}',
+              elementoId: elementoId,
+              registroId: registroId,
+            ),
+          );
+        }
+        await RegistroService.finalizarTrabajoPro(
+          casaId,
+          elementoId,
+          registroId,
+          garantiaMeses: datos.garantiaMeses,
+          revisionMeses: datos.revisionMeses,
+          fechaFin: fechaDiaIso(datos.desde),
+          garantiaAlcance: datos.garantiaAlcance,
+          fotos: urls,
+        );
+      },
+    );
+    if (finalizado && context.mounted) {
+      AppError.showSuccess(
+        context,
+        'Esperando a que el propietario lo confirme.',
+      );
+    }
+  }
+
+  /// Meses de garantía/revisión que la IA leyó del último presupuesto o
+  /// cambio aceptado. Si falla la lectura, la hoja se abre sin sugerencia.
+  Future<SugerenciaFinalizacion?> _sugerenciaDeLaIA() async {
     try {
-      await RegistroService.marcarFinalizadoProfesional(
+      final presupuestos = await PresupuestoService.streamPresupuestos(
         casaId,
         elementoId,
         registroId,
+      ).first;
+      final cambios = await CambioAlcanceService.streamCambios(
+        casaId,
+        elementoId,
+        registroId,
+      ).first;
+      return sugerenciaFinalizacion(
+        presupuestos: presupuestos,
+        cambios: cambios,
       );
-      if (context.mounted) {
-        AppError.showSuccess(
-          context,
-          'Esperando a que el propietario lo confirme.',
-        );
-      }
     } catch (e, st) {
-      if (context.mounted) {
-        AppError.show(
-          context,
-          'No se pudo marcar el evento como finalizado.',
-          error: e,
-          stackTrace: st,
-        );
-      }
+      AppError.registrar(e, st);
+      return null;
     }
   }
 
@@ -387,12 +429,26 @@ class RegistroProDetailScreen extends StatelessWidget {
                     style: Theme.of(context).textTheme.headlineSmall,
                   ),
                   TextButton.icon(
-                    onPressed: () => iniciarNuevoDocumento(
-                      context,
-                      casaId: casaId,
-                      elementoId: elementoId,
-                      registroId: registroId,
-                    ),
+                    // Presupuesto desde documento (CEO, diciembre 2026): si
+                    // lo que se sube es un presupuesto con importe, se
+                    // ofrece enviarlo al cliente como presupuesto formal
+                    // sin reescribirlo línea a línea.
+                    onPressed: () async {
+                      final guardado = await iniciarNuevoDocumento(
+                        context,
+                        casaId: casaId,
+                        elementoId: elementoId,
+                        registroId: registroId,
+                      );
+                      if (guardado == null || !context.mounted) return;
+                      await ofrecerEnviarComoPresupuesto(
+                        context,
+                        casaId: casaId,
+                        elementoId: elementoId,
+                        registroId: registroId,
+                        documento: guardado.documento,
+                      );
+                    },
                     icon: const Icon(Icons.document_scanner_outlined, size: 18),
                     label: const Text('Añadir'),
                   ),
@@ -400,8 +456,11 @@ class RegistroProDetailScreen extends StatelessWidget {
               ),
               StreamBuilder<List<Documento>>(
                 key: const ValueKey('pro-documentos'),
+                // elementoId + registroId: las reglas solo dejan al
+                // profesional listar si la consulta fija los dos.
                 stream: DocumentoService.streamDocumentos(
                   casaId,
+                  elementoId: elementoId,
                   registroId: registroId,
                 ),
                 builder: (context, snapshot) {
@@ -419,6 +478,14 @@ class RegistroProDetailScreen extends StatelessWidget {
                             icon: Icons.insert_drive_file_outlined,
                             iconColor: context.colors.brand,
                             title: d.proveedor ?? d.nombreArchivo,
+                            // Registro compartido (CEO, diciembre 2026):
+                            // distinguir lo que sube el cliente de lo tuyo.
+                            subtitle:
+                                registro.profesionalUid != null &&
+                                    d.createdBy != null &&
+                                    d.createdBy != registro.profesionalUid
+                                ? 'Subido por el cliente'
+                                : null,
                             trailing: d.importe != null
                                 ? Text(
                                     '${d.importe!.toStringAsFixed(0)} €',

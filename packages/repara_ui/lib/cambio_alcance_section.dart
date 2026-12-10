@@ -23,13 +23,16 @@ import 'dart:io';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:repara_core/analytics_service.dart';
 import 'package:repara_core/cambio_alcance.dart';
 import 'package:repara_core/cambio_alcance_service.dart';
+import 'package:repara_core/documento.dart' show TipoDocumento;
+import 'package:repara_core/documento_service.dart'
+    show PaginaDocumento, SugerenciaIA;
 import 'package:repara_core/idempotency.dart';
 import 'package:repara_core/registro.dart' show RolEnTrabajo;
 
+import 'adjunto_ia.dart';
 import 'app_dialog.dart';
 import 'app_error.dart';
 import 'aviso_en_linea.dart';
@@ -468,7 +471,28 @@ class _FormularioCambioSheetState extends State<_FormularioCambioSheet> {
   final _motivoCtrl = TextEditingController();
   final _importeCtrl = TextEditingController();
   final List<_LineaFoto> _fotos = [];
+  // Documento del cambio (CEO, diciembre 2026: "añadir cambio añadiendo
+  // documento") -- p. ej. el PDF del presupuesto ampliado. No va en
+  // `fotos` (que se pintan como imágenes): se guarda como Documento del
+  // evento, así el propietario lo ve en su pestaña Documentos.
+  PaginaDocumento? _documento;
+  // Lo que leyó la IA del PDF (proveedor, fecha...) para su Documento.
+  SugerenciaIA? _sugerenciaDocumento;
+  // Meses de garantía/revisión que leyó la IA del adjunto (CEO,
+  // 2026-12-10): se guardan con el cambio para pre-seleccionarlos en
+  // «Terminar trabajo». Nunca se aplican solos.
+  int? _garantiaMesesIA;
+  int? _revisionMesesIA;
   bool _guardando = false;
+  EstadoLecturaIA? _estadoLectura;
+  String? _mensajeLectura;
+  // Cada lectura tiene su número: si se quita el adjunto mientras la IA
+  // lee, la respuesta antigua se ignora.
+  int _lecturaActual = 0;
+  // Último valor que puso la IA en cada campo (ver _aplicarSugerencia).
+  final Map<TextEditingController, String> _valoresIA = {};
+
+  bool get _leyendo => _estadoLectura == EstadoLecturaIA.leyendo;
   // Error al guardar, dentro de la hoja: un SnackBar saldría detrás de
   // ella y no se vería (prueba del CEO, 2026-12-05).
   String? _errorAccion;
@@ -491,81 +515,97 @@ class _FormularioCambioSheetState extends State<_FormularioCambioSheet> {
     super.dispose();
   }
 
-  Future<void> _anadirFotos() async {
-    final picker = ImagePicker();
-    await showModalBottomSheet<void>(
-      context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(ReparaRadius.lg),
-        ),
-      ),
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(
-            ReparaSpace.s4,
-            ReparaSpace.s2,
-            ReparaSpace.s4,
-            ReparaSpace.s4,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 36,
-                height: 4,
-                margin: const EdgeInsets.only(bottom: ReparaSpace.s4),
-                decoration: BoxDecoration(
-                  color: ctx.colors.inkMuted.withValues(alpha: 0.3),
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-              IosSection(
-                rows: [
-                  IosRow(
-                    icon: Icons.photo_camera_outlined,
-                    iconColor: ctx.colors.brand,
-                    title: 'Hacer una foto',
-                    onTap: () async {
-                      final navigator = Navigator.of(ctx);
-                      final foto = await picker.pickImage(
-                        source: ImageSource.camera,
-                        imageQuality: 85,
-                      );
-                      if (!mounted) return;
-                      navigator.pop();
-                      if (foto != null) {
-                        setState(() => _fotos.add(_LineaFoto(File(foto.path))));
-                      }
-                    },
-                  ),
-                  IosRow(
-                    icon: Icons.photo_library_outlined,
-                    iconColor: ctx.colors.brand,
-                    title: 'Elegir de la galería',
-                    onTap: () async {
-                      final navigator = Navigator.of(ctx);
-                      final fotos = await picker.pickMultiImage(
-                        imageQuality: 85,
-                      );
-                      if (!mounted) return;
-                      navigator.pop();
-                      if (fotos.isNotEmpty) {
-                        setState(
-                          () => _fotos.addAll(
-                            fotos.map((f) => _LineaFoto(File(f.path))),
-                          ),
-                        );
-                      }
-                    },
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
+  /// «Añadir foto o documento» (CEO, diciembre 2026): cámara, galería o PDF
+  /// con la misma hoja que el presupuesto. Las fotos se guardan como fotos
+  /// del cambio y el PDF como Documento del evento; la IA lee lo que se
+  /// acaba de añadir y propone título, descripción y coste, siempre
+  /// editables (nada se envía solo).
+  Future<void> _anadirAdjunto() async {
+    final paginas = await elegirFotoODocumento(context);
+    if (!mounted || paginas == null || paginas.isEmpty) return;
+    final pdf = paginas.where(esPaginaPdf).firstOrNull;
+    final fotos = paginas.where((p) => !esPaginaPdf(p)).toList();
+    final lectura = ++_lecturaActual;
+    setState(() {
+      if (pdf != null) {
+        _documento = pdf;
+        _sugerenciaDocumento = null;
+      }
+      _fotos.addAll(fotos.map((p) => _LineaFoto(p.archivo)));
+      _estadoLectura = EstadoLecturaIA.leyendo;
+      _mensajeLectura = null;
+      _errorAccion = null;
+    });
+    // classifyDocument admite como mucho 10 páginas por documento.
+    final resultado = await leerAdjuntoConIA(
+      pdf != null ? [pdf] : fotos.take(10).toList(),
     );
+    if (!mounted || lectura != _lecturaActual) return;
+    final sugerencia = resultado.sugerencia;
+    if (sugerencia == null) {
+      setState(() {
+        _estadoLectura = EstadoLecturaIA.error;
+        _mensajeLectura = resultado.error;
+      });
+      return;
+    }
+    if (pdf != null) _sugerenciaDocumento = sugerencia;
+    _aplicarSugerencia(sugerencia);
+  }
+
+  /// Vuelca lo que leyó la IA en los campos. Solo pisa un campo vacío o uno
+  /// que rellenó la propia IA antes y el profesional no ha tocado: nunca se
+  /// pierde lo que tecleó.
+  void _aplicarSugerencia(SugerenciaIA s) {
+    final datos = datosCambioDesdeSugerencia(s);
+    _garantiaMesesIA = s.garantiaMeses ?? _garantiaMesesIA;
+    _revisionMesesIA = s.revisionMeses ?? _revisionMesesIA;
+    final rellenados = <String>[];
+    bool rellenar(TextEditingController ctrl, String? valor, String nombre) {
+      if (valor == null) return false;
+      final actual = ctrl.text.trim();
+      if (actual.isNotEmpty && actual != _valoresIA[ctrl]) return false;
+      ctrl.text = valor;
+      _valoresIA[ctrl] = valor;
+      rellenados.add(nombre);
+      return true;
+    }
+
+    setState(() {
+      if (rellenar(_tituloCtrl, datos.titulo, 'el título')) {
+        _mostrarErrorTitulo = false;
+      }
+      rellenar(_descripcionCtrl, datos.descripcion, 'la descripción');
+      rellenar(
+        _importeCtrl,
+        datos.coste == null ? null : numeroParaCampo(datos.coste!),
+        'el coste adicional',
+      );
+      _estadoLectura = EstadoLecturaIA.leido;
+      _mensajeLectura = rellenados.isEmpty
+          ? 'La IA no ha encontrado datos del cambio en el adjunto. '
+                'Rellénalo a mano.'
+          : 'La IA ha rellenado ${_enumerar(rellenados)}. '
+                'Revísalo antes de enviar.';
+    });
+  }
+
+  static String _enumerar(List<String> partes) => partes.length == 1
+      ? partes.first
+      : '${partes.sublist(0, partes.length - 1).join(', ')} y ${partes.last}';
+
+  /// Quitar un adjunto mientras la IA lee descarta esa lectura.
+  void _alQuitarAdjunto() {
+    if (_estadoLectura == EstadoLecturaIA.leyendo) _lecturaActual++;
+    if (_estadoLectura == EstadoLecturaIA.leyendo ||
+        (_fotos.isEmpty && _documento == null)) {
+      _estadoLectura = null;
+      _mensajeLectura = null;
+    }
+    if (_fotos.isEmpty && _documento == null) {
+      _garantiaMesesIA = null;
+      _revisionMesesIA = null;
+    }
   }
 
   Future<void> _enviar() async {
@@ -591,6 +631,21 @@ class _FormularioCambioSheetState extends State<_FormularioCambioSheet> {
           ),
         );
       }
+      // Se sube ANTES de crear el cambio (si falla, no queda un cambio sin
+      // su documento), pero el registro del Documento se crea DESPUÉS
+      // (si el cambio falla, no queda un documento huérfano en la lista).
+      var urlsDocumento = const <String>[];
+      if (_documento != null) {
+        urlsDocumento = await subirPaginasDelRegistro(
+          casaId: widget.casaId,
+          elementoId: widget.elementoId,
+          registroId: widget.registroId,
+          paginas: [_documento!],
+        );
+      }
+      final importeAdicional = double.tryParse(
+        _importeCtrl.text.replaceAll(',', '.'),
+      );
       await CambioAlcanceService.crear(
         casaId: widget.casaId,
         elementoId: widget.elementoId,
@@ -602,12 +657,27 @@ class _FormularioCambioSheetState extends State<_FormularioCambioSheet> {
         motivo: _motivoCtrl.text.trim().isEmpty
             ? null
             : _motivoCtrl.text.trim(),
-        importeAdicional: double.tryParse(
-          _importeCtrl.text.replaceAll(',', '.'),
-        ),
+        importeAdicional: importeAdicional,
         fotos: urls,
         clientRequestId: _clientRequestId,
+        garantiaMesesSugerida: _garantiaMesesIA,
+        revisionMesesSugerida: _revisionMesesIA,
       );
+      if (urlsDocumento.isNotEmpty) {
+        // Sin importe a propósito: el dinero del cambio lo lleva el propio
+        // cambio de alcance (aprobado en servidor), no se duplica aquí.
+        await crearDocumentoDelEvento(
+          casaId: widget.casaId,
+          elementoId: widget.elementoId,
+          registroId: widget.registroId,
+          paginas: [_documento!],
+          urls: urlsDocumento,
+          tipo: TipoDocumento.otro,
+          descripcionTrabajo: 'Cambio: $titulo',
+          sugerencia: _sugerenciaDocumento,
+          conImporte: false,
+        );
+      }
       unawaited(AnalyticsService.scopeChangeCreated());
       if (mounted) {
         AppError.showSuccess(context, 'Solicitud enviada al propietario.');
@@ -704,7 +774,13 @@ class _FormularioCambioSheetState extends State<_FormularioCambioSheet> {
                           borderRadius: BorderRadius.circular(ReparaRadius.sm),
                           border: Border.all(color: context.colors.border),
                         ),
-                        child: Image.file(_fotos[i].archivo, fit: BoxFit.cover),
+                        child: Image.file(
+                          _fotos[i].archivo,
+                          fit: BoxFit.cover,
+                          cacheWidth: 240,
+                          errorBuilder: (_, _, _) =>
+                              const Icon(Icons.broken_image_outlined),
+                        ),
                       ),
                       Positioned(
                         top: 2,
@@ -715,7 +791,12 @@ class _FormularioCambioSheetState extends State<_FormularioCambioSheet> {
                           // necesita contraste garantizado independientemente
                           // de lo que haya en la foto y del modo claro/oscuro
                           // (mismo criterio que nuevo_documento_flow.dart).
-                          onTap: () => setState(() => _fotos.removeAt(i)),
+                          onTap: _guardando
+                              ? null
+                              : () => setState(() {
+                                  _fotos.removeAt(i);
+                                  _alQuitarAdjunto();
+                                }),
                           child: const CircleAvatar(
                             radius: 10,
                             backgroundColor: Colors.black54,
@@ -731,11 +812,48 @@ class _FormularioCambioSheetState extends State<_FormularioCambioSheet> {
                   ),
                 ),
               ),
+            if (_documento != null) ...[
+              if (_fotos.isNotEmpty) const SizedBox(height: ReparaSpace.s2),
+              IosSection(
+                rows: [
+                  IosRow(
+                    icon: Icons.picture_as_pdf_outlined,
+                    iconColor: context.colors.brand,
+                    title: _documento!.nombre,
+                    subtitle: 'Se guardará en Documentos del evento',
+                    showChevron: false,
+                    trailing: IconButton(
+                      tooltip: 'Quitar documento',
+                      icon: const Icon(Icons.close, size: 18),
+                      onPressed: _guardando
+                          ? null
+                          : () => setState(() {
+                              _documento = null;
+                              _sugerenciaDocumento = null;
+                              _alQuitarAdjunto();
+                            }),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+            if (_estadoLectura != null) ...[
+              const SizedBox(height: ReparaSpace.s2),
+              EstadoLecturaIAView(
+                key: const ValueKey('cambio-estado-lectura'),
+                estado: _estadoLectura!,
+                mensaje: _mensajeLectura,
+              ),
+            ],
             const SizedBox(height: ReparaSpace.s2),
+            // Cámara, galería o PDF (CEO, diciembre 2026): sustituye a
+            // «Añadir fotos» + «Adjuntar documento (PDF)». Las fotos siguen
+            // siendo fotos del cambio; el PDF, Documento del evento.
             OutlinedButton.icon(
-              onPressed: _anadirFotos,
+              key: const ValueKey('cambio-anadir-adjunto'),
+              onPressed: _guardando || _leyendo ? null : _anadirAdjunto,
               icon: const Icon(Icons.add_a_photo_outlined, size: 18),
-              label: Text(_fotos.isEmpty ? 'Añadir fotos' : 'Añadir más fotos'),
+              label: const Text(textoBotonAdjuntoIA),
             ),
             const SizedBox(height: ReparaSpace.s4),
             if (_errorAccion != null) ...[
@@ -743,7 +861,9 @@ class _FormularioCambioSheetState extends State<_FormularioCambioSheet> {
               const SizedBox(height: ReparaSpace.s3),
             ],
             FilledButton(
-              onPressed: _guardando ? null : _enviar,
+              // Mientras la IA lee, no se envía: los campos aún pueden
+              // cambiar y el profesional tiene que verlos antes.
+              onPressed: _guardando || _leyendo ? null : _enviar,
               child: _guardando
                   ? SizedBox(
                       width: 20,

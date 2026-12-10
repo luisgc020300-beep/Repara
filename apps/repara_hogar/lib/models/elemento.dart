@@ -6,6 +6,7 @@
 // campo dentro de "trabajo" -- es al revés, un trabajo puede referenciar un
 // elemento.
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:repara_core/registro.dart' show DeclaracionProfesional;
 
 class Elemento {
   const Elemento({
@@ -25,6 +26,8 @@ class Elemento {
     this.archivado = false,
     this.archivadoAt,
     this.archivadoPorUid,
+    this.garantiaDeclaradaPor,
+    this.revisionRecomendadaPor,
   });
 
   final String id;
@@ -55,6 +58,25 @@ class Elemento {
   final int? intervaloMantenimientoMeses;
   final DateTime? proximoMantenimiento;
   final DateTime? createdAt;
+
+  // «Terminar trabajo» de Pro (CEO, 2026-12-10): quién declaró la garantía
+  // vigente y quién recomendó la próxima revisión. Los escribe solo la Cloud
+  // Function finalizarTrabajoPro. Llevan la fecha que declararon: si el
+  // propietario edita luego garantiaHasta/proximoMantenimiento, dejan de
+  // coincidir y los getters de abajo devuelven null (ya no es lo que dijo
+  // el profesional).
+  final DeclaracionProfesional? garantiaDeclaradaPor;
+  final DeclaracionProfesional? revisionRecomendadaPor;
+
+  DeclaracionProfesional? get garantiaDeclaradaVigente {
+    final d = garantiaDeclaradaPor;
+    return d != null && d.vigentePara(garantiaHasta) ? d : null;
+  }
+
+  DeclaracionProfesional? get revisionRecomendadaVigente {
+    final d = revisionRecomendadaPor;
+    return d != null && d.vigentePara(proximoMantenimiento) ? d : null;
+  }
 
   bool get garantiaProximaAVencer {
     if (garantiaHasta == null) return false;
@@ -89,6 +111,8 @@ class Elemento {
       archivado: data['archivado'] as bool? ?? false,
       archivadoAt: (data['archivadoAt'] as Timestamp?)?.toDate(),
       archivadoPorUid: data['archivadoPorUid'] as String?,
+      garantiaDeclaradaPor: DeclaracionProfesional.fromMap(data['garantiaDeclaradaPor'], campoFecha: 'hasta'),
+      revisionRecomendadaPor: DeclaracionProfesional.fromMap(data['revisionRecomendadaPor']),
     );
   }
 

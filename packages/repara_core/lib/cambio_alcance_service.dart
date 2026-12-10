@@ -65,6 +65,8 @@ class CambioAlcanceService {
     List<String> fotos = const [],
     String? presupuestoId,
     String? clientRequestId,
+    int? garantiaMesesSugerida,
+    int? revisionMesesSugerida,
   }) async {
     final callable = FirebaseFunctions.instanceFor(region: _region).httpsCallable('crearCambioAlcance');
     await callable.call<Map<String, dynamic>>({
@@ -78,6 +80,8 @@ class CambioAlcanceService {
       'tiempoAdicionalHoras': tiempoAdicionalHoras,
       'fotos': fotos,
       'presupuestoId': presupuestoId,
+      'garantiaMesesSugerida': ?garantiaMesesSugerida,
+      'revisionMesesSugerida': ?revisionMesesSugerida,
       // ignore: use_null_aware_elements
       if (clientRequestId != null) 'clientRequestId': clientRequestId,
     });

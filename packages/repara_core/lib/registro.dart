@@ -135,6 +135,56 @@ class ProfesionalRegistro {
   };
 }
 
+/// Quién declaró una garantía o recomendó una revisión al terminar un
+/// trabajo en Pro (CEO, 2026-12-10). Lo escribe solo la Cloud Function
+/// finalizarTrabajoPro (uid y nombre, nunca el teléfono de su ficha
+/// privada: para contactarle, Hogar usa el contacto que el propietario ya
+/// tiene guardado); Repara no emite ni valida la garantía, solo deja
+/// constancia de quién la dio.
+class DeclaracionProfesional {
+  const DeclaracionProfesional({
+    required this.nombre,
+    this.uid,
+    this.registroId,
+    this.alcance,
+    this.fecha,
+  });
+
+  final String nombre;
+  final String? uid;
+  final String? registroId;
+  final String? alcance;
+
+  /// En el elemento: la fecha (fin de garantía o próxima revisión) que
+  /// declaró. Si el propietario la cambia luego, deja de coincidir con la
+  /// del elemento y [vigentePara] devuelve false.
+  final DateTime? fecha;
+
+  /// true si esta declaración corresponde a [fechaActual] (mismo día).
+  bool vigentePara(DateTime? fechaActual) {
+    final f = fecha;
+    if (f == null || fechaActual == null) return false;
+    return f.year == fechaActual.year &&
+        f.month == fechaActual.month &&
+        f.day == fechaActual.day;
+  }
+
+  /// Null si no hay mapa o no trae nombre.
+  static DeclaracionProfesional? fromMap(Object? raw, {String campoFecha = 'fecha'}) {
+    if (raw is! Map) return null;
+    final nombre = raw['nombre'];
+    if (nombre is! String || nombre.trim().isEmpty) return null;
+    final fecha = raw[campoFecha];
+    return DeclaracionProfesional(
+      nombre: nombre.trim(),
+      uid: raw['uid'] as String?,
+      registroId: raw['registroId'] as String?,
+      alcance: raw['alcance'] as String?,
+      fecha: fecha is Timestamp ? fecha.toDate() : null,
+    );
+  }
+}
+
 class Registro {
   const Registro({
     required this.id,
@@ -159,6 +209,13 @@ class Registro {
     this.plazoImporte,
     this.createdAt,
     this.createdBy,
+    this.garantiaMeses,
+    this.garantiaAlcance,
+    this.revisionMeses,
+    this.proximaRevision,
+    this.garantiaDeclaradaPor,
+    this.fotosFinalizacion = const [],
+    this.fechaFinalizacionPro,
   });
 
   final String id;
@@ -203,6 +260,21 @@ class Registro {
   final DateTime? createdAt;
   final String? createdBy;
 
+  // «Terminar trabajo» de Pro (CEO, 2026-12-10). Solo los escribe la Cloud
+  // Function finalizarTrabajoPro. 0 = el profesional dijo explícitamente
+  // «Sin garantía» / «Ninguna»; null = trabajo finalizado antes de esto.
+  final int? garantiaMeses;
+  final String? garantiaAlcance;
+  final int? revisionMeses;
+  final DateTime? proximaRevision;
+  final DeclaracionProfesional? garantiaDeclaradaPor;
+  final List<String> fotosFinalizacion;
+  final DateTime? fechaFinalizacionPro;
+
+  /// true si el profesional declaró una garantía al terminar.
+  bool get tieneGarantiaDeclarada =>
+      (garantiaMeses ?? 0) > 0 && garantiaHasta != null && garantiaDeclaradaPor != null;
+
   factory Registro.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
     final data = doc.data() ?? {};
     return Registro(
@@ -234,6 +306,13 @@ class Registro {
       plazoImporte: (data['plazoImporte'] as num?)?.toDouble(),
       createdAt: (data['createdAt'] as Timestamp?)?.toDate(),
       createdBy: data['createdBy'] as String?,
+      garantiaMeses: (data['garantiaMeses'] as num?)?.toInt(),
+      garantiaAlcance: data['garantiaAlcance'] as String?,
+      revisionMeses: (data['revisionMeses'] as num?)?.toInt(),
+      proximaRevision: (data['proximaRevision'] as Timestamp?)?.toDate(),
+      garantiaDeclaradaPor: DeclaracionProfesional.fromMap(data['garantiaDeclaradaPor']),
+      fotosFinalizacion: List<String>.from(data['fotosFinalizacion'] as List? ?? []),
+      fechaFinalizacionPro: (data['fechaFinalizacionPro'] as Timestamp?)?.toDate(),
     );
   }
 

@@ -48,6 +48,8 @@ class PresupuestoService {
     required String registroId,
     required List<LineaPresupuesto> lineas,
     String? notas,
+    int? garantiaMesesSugerida,
+    int? revisionMesesSugerida,
   }) async {
     final callable = FirebaseFunctions.instanceFor(region: _region).httpsCallable('crearPresupuesto');
     final result = await callable.call<Map<String, dynamic>>({
@@ -56,6 +58,8 @@ class PresupuestoService {
       'registroId': registroId,
       'lineas': lineas.map((l) => l.toMap()).toList(),
       'notas': notas,
+      'garantiaMesesSugerida': ?garantiaMesesSugerida,
+      'revisionMesesSugerida': ?revisionMesesSugerida,
     });
     return result.data['presupuestoId'] as String?;
   }
@@ -119,6 +123,8 @@ class PresupuestoService {
     required String presupuestoAnteriorId,
     required List<LineaPresupuesto> lineas,
     String? notas,
+    int? garantiaMesesSugerida,
+    int? revisionMesesSugerida,
   }) async {
     final callable = FirebaseFunctions.instanceFor(region: _region).httpsCallable('crearNuevaVersionPresupuesto');
     final result = await callable.call<Map<String, dynamic>>({
@@ -128,6 +134,8 @@ class PresupuestoService {
       'presupuestoAnteriorId': presupuestoAnteriorId,
       'lineas': lineas.map((l) => l.toMap()).toList(),
       'notas': notas,
+      'garantiaMesesSugerida': ?garantiaMesesSugerida,
+      'revisionMesesSugerida': ?revisionMesesSugerida,
     });
     return result.data['presupuestoId'] as String?;
   }
