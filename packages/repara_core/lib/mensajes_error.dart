@@ -20,8 +20,13 @@ String mensajeErrorAuth(Object error, {String porDefecto = 'No se pudo iniciar s
     case 'invalid-login-credentials':
     case 'wrong-password':
     case 'user-not-found':
+      // Una cuenta creada con Google no tiene contraseña (y entrar con
+      // Google en una cuenta de contraseña sin verificar la sustituye) --
+      // "¿Olvidaste tu contraseña?" le pone una sin perder nada (CEO,
+      // diciembre 2026).
       return 'Correo o contraseña incorrectos. Si creaste la cuenta con Google, '
-          'usa "Continuar con Google".';
+          'usa "Continuar con Google" o pulsa "¿Olvidaste tu contraseña?" '
+          'para ponerle una contraseña.';
     case 'invalid-email':
       return 'El correo no tiene un formato válido.';
     case 'user-disabled':
@@ -31,7 +36,8 @@ String mensajeErrorAuth(Object error, {String porDefecto = 'No se pudo iniciar s
     case 'network-request-failed':
       return 'Sin conexión. Revisa tu internet y vuelve a intentarlo.';
     case 'email-already-in-use':
-      return 'Ya existe una cuenta con este correo. Inicia sesión o recupera la contraseña.';
+      return 'Ya existe una cuenta con este correo (quizá creada con Google). '
+          'Usa "Continuar con Google" o "¿Olvidaste tu contraseña?" para ponerle una.';
     case 'weak-password':
       return 'La contraseña es demasiado débil: usa al menos 6 caracteres.';
     case 'account-exists-with-different-credential':
