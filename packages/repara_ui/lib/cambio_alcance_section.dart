@@ -478,6 +478,11 @@ class _FormularioCambioSheetState extends State<_FormularioCambioSheet> {
   PaginaDocumento? _documento;
   // Lo que leyó la IA del PDF (proveedor, fecha...) para su Documento.
   SugerenciaIA? _sugerenciaDocumento;
+  // Meses de garantía/revisión que leyó la IA del adjunto (CEO,
+  // 2026-12-10): se guardan con el cambio para pre-seleccionarlos en
+  // «Terminar trabajo». Nunca se aplican solos.
+  int? _garantiaMesesIA;
+  int? _revisionMesesIA;
   bool _guardando = false;
   EstadoLecturaIA? _estadoLectura;
   String? _mensajeLectura;
@@ -553,6 +558,8 @@ class _FormularioCambioSheetState extends State<_FormularioCambioSheet> {
   /// pierde lo que tecleó.
   void _aplicarSugerencia(SugerenciaIA s) {
     final datos = datosCambioDesdeSugerencia(s);
+    _garantiaMesesIA = s.garantiaMeses ?? _garantiaMesesIA;
+    _revisionMesesIA = s.revisionMeses ?? _revisionMesesIA;
     final rellenados = <String>[];
     bool rellenar(TextEditingController ctrl, String? valor, String nombre) {
       if (valor == null) return false;
@@ -594,6 +601,10 @@ class _FormularioCambioSheetState extends State<_FormularioCambioSheet> {
         (_fotos.isEmpty && _documento == null)) {
       _estadoLectura = null;
       _mensajeLectura = null;
+    }
+    if (_fotos.isEmpty && _documento == null) {
+      _garantiaMesesIA = null;
+      _revisionMesesIA = null;
     }
   }
 
@@ -649,6 +660,8 @@ class _FormularioCambioSheetState extends State<_FormularioCambioSheet> {
         importeAdicional: importeAdicional,
         fotos: urls,
         clientRequestId: _clientRequestId,
+        garantiaMesesSugerida: _garantiaMesesIA,
+        revisionMesesSugerida: _revisionMesesIA,
       );
       if (urlsDocumento.isNotEmpty) {
         // Sin importe a propósito: el dinero del cambio lo lleva el propio

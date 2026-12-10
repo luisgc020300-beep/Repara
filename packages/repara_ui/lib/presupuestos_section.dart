@@ -936,6 +936,8 @@ class _EditorPresupuestoSheetState extends State<_EditorPresupuestoSheet> {
           presupuestoAnteriorId: widget.presupuestoAnteriorId!,
           lineas: lineas,
           notas: notas,
+          garantiaMesesSugerida: _sugerencia?.garantiaMeses,
+          revisionMesesSugerida: _sugerencia?.revisionMeses,
         );
       } else {
         presupuestoId = await PresupuestoService.crear(
@@ -944,6 +946,8 @@ class _EditorPresupuestoSheetState extends State<_EditorPresupuestoSheet> {
           registroId: widget.registroId,
           lineas: lineas,
           notas: notas,
+          garantiaMesesSugerida: _sugerencia?.garantiaMeses,
+          revisionMesesSugerida: _sugerencia?.revisionMeses,
         );
       }
       await _guardarAdjuntoComoDocumento(urlsAdjunto);

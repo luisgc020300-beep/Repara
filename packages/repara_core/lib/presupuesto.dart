@@ -63,6 +63,8 @@ class Presupuesto {
     this.fechaCreacion,
     this.fechaEnvio,
     this.fechaRespuesta,
+    this.garantiaMesesSugerida,
+    this.revisionMesesSugerida,
   });
 
   final String id;
@@ -80,6 +82,12 @@ class Presupuesto {
   final DateTime? fechaCreacion;
   final DateTime? fechaEnvio;
   final DateTime? fechaRespuesta;
+
+  /// Lo que leyó la IA del documento con el que se creó (CEO, 2026-12-10):
+  /// meses de garantía y de próxima revisión, o null. Solo pre-seleccionan
+  /// un botón en «Terminar trabajo» de Pro.
+  final int? garantiaMesesSugerida;
+  final int? revisionMesesSugerida;
 
   factory Presupuesto.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
     final data = doc.data() ?? {};
@@ -101,6 +109,8 @@ class Presupuesto {
       fechaCreacion: (data['fechaCreacion'] as Timestamp?)?.toDate(),
       fechaEnvio: (data['fechaEnvio'] as Timestamp?)?.toDate(),
       fechaRespuesta: (data['fechaRespuesta'] as Timestamp?)?.toDate(),
+      garantiaMesesSugerida: (data['garantiaMesesSugerida'] as num?)?.toInt(),
+      revisionMesesSugerida: (data['revisionMesesSugerida'] as num?)?.toInt(),
     );
   }
 }

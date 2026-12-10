@@ -29,6 +29,8 @@ class CambioAlcance {
     this.aprobadoPorUid,
     this.rechazadoPorUid,
     this.createdAt,
+    this.garantiaMesesSugerida,
+    this.revisionMesesSugerida,
   });
 
   final String id;
@@ -44,6 +46,10 @@ class CambioAlcance {
   final String? aprobadoPorUid;
   final String? rechazadoPorUid;
   final DateTime? createdAt;
+
+  /// Igual que en Presupuesto: lo que leyó la IA del documento adjunto.
+  final int? garantiaMesesSugerida;
+  final int? revisionMesesSugerida;
 
   factory CambioAlcance.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
     final data = doc.data() ?? {};
@@ -61,6 +67,8 @@ class CambioAlcance {
       aprobadoPorUid: data['aprobadoPorUid'] as String?,
       rechazadoPorUid: data['rechazadoPorUid'] as String?,
       createdAt: (data['createdAt'] as Timestamp?)?.toDate(),
+      garantiaMesesSugerida: (data['garantiaMesesSugerida'] as num?)?.toInt(),
+      revisionMesesSugerida: (data['revisionMesesSugerida'] as num?)?.toInt(),
     );
   }
 }

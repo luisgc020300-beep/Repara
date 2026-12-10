@@ -71,6 +71,8 @@ class SugerenciaIA {
     this.descripcion,
     this.notas,
     this.lineas,
+    this.garantiaMeses,
+    this.revisionMeses,
   });
 
   final TipoDocumento tipo;
@@ -105,6 +107,13 @@ class SugerenciaIA {
   /// Null si el documento no enumera partidas (p. ej. solo trae el total).
   final List<LineaSugerida>? lineas;
 
+  /// «Terminar trabajo» de Pro (CEO, 2026-12-10): meses de garantía y de
+  /// próxima revisión que dice el documento (enteros 1-120, saneados en
+  /// servidor), o null. Solo pre-seleccionan un botón en la hoja de
+  /// finalizar; el profesional siempre confirma.
+  final int? garantiaMeses;
+  final int? revisionMeses;
+
   factory SugerenciaIA.fromMap(Map<String, dynamic> map) {
     DateTime? parseFecha(String? s) => s == null ? null : DateTime.tryParse(s);
     return SugerenciaIA(
@@ -128,7 +137,16 @@ class SugerenciaIA {
       descripcion: map['descripcion'] is String ? map['descripcion'] as String : null,
       notas: map['notas'] is String ? map['notas'] as String : null,
       lineas: _parsearLineas(map['lineas']),
+      garantiaMeses: mesesSugeridos(map['garantiaMeses']),
+      revisionMeses: mesesSugeridos(map['revisionMeses']),
     );
+  }
+
+  /// Entero 1-120 o null (el servidor ya lo sanea; esto es por si acaso).
+  static int? mesesSugeridos(Object? raw) {
+    if (raw is! num || !raw.isFinite) return null;
+    final n = raw.round();
+    return n >= 1 && n <= 120 ? n : null;
   }
 
   static List<LineaSugerida>? _parsearLineas(Object? raw) {

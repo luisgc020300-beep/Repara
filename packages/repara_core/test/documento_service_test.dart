@@ -62,6 +62,18 @@ void main() {
       expect(sugerencia.descripcion, isNull);
       expect(sugerencia.notas, isNull);
       expect(sugerencia.importe, 121);
+      expect(sugerencia.garantiaMeses, isNull);
+      expect(sugerencia.revisionMeses, isNull);
+    });
+
+    // «Terminar trabajo» de Pro (CEO, 2026-12-10).
+    test('lee garantiaMeses y revisionMeses; fuera de 1-120 quedan en null', () {
+      final s = SugerenciaIA.fromMap({'tipo': 'presupuesto', 'garantiaMeses': 24, 'revisionMeses': 12.0});
+      expect(s.garantiaMeses, 24);
+      expect(s.revisionMeses, 12);
+      final malo = SugerenciaIA.fromMap({'tipo': 'presupuesto', 'garantiaMeses': 0, 'revisionMeses': '12'});
+      expect(malo.garantiaMeses, isNull);
+      expect(malo.revisionMeses, isNull);
     });
 
     test('lee las partidas, también con mapas sin tipar (iOS)', () {
