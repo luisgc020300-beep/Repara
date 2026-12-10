@@ -225,6 +225,29 @@ String descripcionDocumentoPresupuesto(SugerenciaIA? s) {
 
 const descripcionDocumentoFinDeTrabajo = 'Fin de trabajo';
 
+/// «Pago: <concepto>», o «Pago» sin concepto.
+String descripcionDocumentoPago(String? concepto) {
+  final c = concepto?.trim() ?? '';
+  return c.isEmpty ? 'Pago' : 'Pago: $c';
+}
+
+/// Nombre legible de un archivo ya subido a Storage a partir de su URL de
+/// descarga («…/o/casas%2F…%2F1733_recibo.jpg?alt=media» -> «recibo.jpg»).
+/// Quita el prefijo numérico que añade la subida. [porDefecto] si no se
+/// puede sacar nada.
+String nombreArchivoDeUrl(String url, {String porDefecto = 'archivo'}) {
+  try {
+    final segmentos = Uri.parse(url).pathSegments;
+    if (segmentos.isEmpty) return porDefecto;
+    // pathSegments ya viene decodificado: «casas/…/1733_recibo.jpg».
+    final nombre = segmentos.last.split('/').last;
+    final sinPrefijo = nombre.replaceFirst(RegExp(r'^\d+_'), '');
+    return sinPrefijo.isEmpty ? porDefecto : sinPrefijo;
+  } catch (_) {
+    return porDefecto;
+  }
+}
+
 /// Nombre del archivo tal como se sube (sin la carpeta local).
 String nombreDeArchivoLocal(File archivo) =>
     archivo.path.split(Platform.pathSeparator).last;
@@ -360,6 +383,39 @@ Future<String?> guardarDocumentoDelEvento({
     AppError.registrar(e, st);
     return null;
   }
+}
+
+/// Justificante de un pago a Documentos del evento (CEO, 2026-12-10: «es
+/// tan importante como presupuestos o facturas»). Se llama al GUARDAR el
+/// pago (o al adjuntarle el comprobante después), nunca al escanear: si el
+/// propietario cancela, no queda un documento huérfano. Misma URL que el
+/// comprobante del pago (no se sube nada dos veces) y sin importe: el dinero
+/// ya lo lleva el pago. Nunca lanza (ver [guardarDocumentoDelEvento]).
+Future<String?> guardarJustificanteDePago({
+  required String casaId,
+  required String elementoId,
+  required String registroId,
+  required String? pagoId,
+  required String? comprobanteUrl,
+  required String? concepto,
+  required DateTime fecha,
+  String? nombreArchivo,
+}) {
+  final url = comprobanteUrl?.trim() ?? '';
+  if (url.isEmpty) return Future.value(null);
+  final nombre = nombreArchivo?.trim() ?? '';
+  return guardarDocumentoDelEvento(
+    casaId: casaId,
+    elementoId: elementoId,
+    registroId: registroId,
+    urls: [url],
+    nombreArchivo: nombre.isNotEmpty ? nombre : nombreArchivoDeUrl(url, porDefecto: 'justificante'),
+    tipo: TipoDocumento.justificante,
+    descripcionTrabajo: descripcionDocumentoPago(concepto),
+    origen: OrigenDocumento.pago,
+    origenId: pagoId,
+    fecha: fecha,
+  );
 }
 
 enum EstadoLecturaIA { leyendo, leido, error }

@@ -8,7 +8,9 @@
 // por buena una clasificación de la IA sin paso de confirmación explícito.
 import 'package:cloud_firestore/cloud_firestore.dart';
 
-enum TipoDocumento { factura, presupuesto, garantia, manual, contrato, otro }
+// justificante (CEO, 2026-12-10): el comprobante de un pago también va a
+// Documentos, «tan importante como presupuestos o facturas».
+enum TipoDocumento { factura, presupuesto, garantia, manual, contrato, justificante, otro }
 
 TipoDocumento tipoDocumentoFromString(String? s) => TipoDocumento.values.firstWhere(
       (t) => t.name == s,
@@ -21,6 +23,7 @@ String nombreTipoDocumento(TipoDocumento t) => switch (t) {
       TipoDocumento.garantia => 'Garantía',
       TipoDocumento.manual => 'Manual',
       TipoDocumento.contrato => 'Contrato',
+      TipoDocumento.justificante => 'Justificante de pago',
       TipoDocumento.otro => 'Otro',
     };
 

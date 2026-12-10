@@ -40,6 +40,7 @@ String _nombreTipoDocumento(TipoDocumento t) => switch (t) {
   TipoDocumento.garantia => 'Garantía',
   TipoDocumento.manual => 'Manual',
   TipoDocumento.contrato => 'Contrato',
+  TipoDocumento.justificante => 'Justificante de pago',
   TipoDocumento.otro => 'Otro',
 };
 

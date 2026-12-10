@@ -1419,6 +1419,7 @@ class _DocumentoTile extends StatelessWidget {
     TipoDocumento.garantia => Icons.shield_outlined,
     TipoDocumento.manual => Icons.menu_book_outlined,
     TipoDocumento.contrato => Icons.description_outlined,
+    TipoDocumento.justificante => Icons.payments_outlined,
     TipoDocumento.otro => Icons.insert_drive_file_outlined,
   };
 

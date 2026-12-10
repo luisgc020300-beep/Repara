@@ -404,4 +404,90 @@ void main() {
       expect(registrados, hasLength(1));
     });
   });
+
+  // CEO, 2026-12-10: el justificante de un pago también va a Documentos.
+  group('justificante de pago', () {
+    tearDown(() {
+      AppError.debugRegistrar = null;
+      DocumentoService.debugFirestoreOverride = null;
+      DocumentoService.debugUidOverride = null;
+    });
+
+    test('descripción y nombre del archivo a partir de la URL de Storage', () {
+      expect(descripcionDocumentoPago('Señal'), 'Pago: Señal');
+      expect(descripcionDocumentoPago('  '), 'Pago');
+      expect(descripcionDocumentoPago(null), 'Pago');
+      expect(
+        nombreArchivoDeUrl(
+          'https://firebasestorage.googleapis.com/v0/b/x/o/casas%2Fc1%2Fdocumentos%2FporRegistro%2Fe1%2Fr1%2F1733840000000_recibo.jpg?alt=media&token=t',
+        ),
+        'recibo.jpg',
+      );
+      expect(nombreArchivoDeUrl('', porDefecto: 'justificante'), 'justificante');
+      expect(TipoDocumento.justificante.name, 'justificante');
+      expect(nombreTipoDocumento(TipoDocumento.justificante), 'Justificante de pago');
+    });
+
+    test('al guardar el pago: Documento justificante, misma URL, sin importe y origen pago', () async {
+      final db = FakeFirebaseFirestore();
+      DocumentoService.debugFirestoreOverride = db;
+      DocumentoService.debugUidOverride = 'owner-1';
+      const url = 'https://firebasestorage.googleapis.com/v0/b/x/o/casas%2Fc1%2Fdocumentos%2FporRegistro%2Fe1%2Fr1%2F1_recibo.pdf?alt=media';
+
+      final id = await guardarJustificanteDePago(
+        casaId: 'c1',
+        elementoId: 'e1',
+        registroId: 'r1',
+        pagoId: 'pg1',
+        comprobanteUrl: url,
+        concepto: 'Señal',
+        fecha: DateTime(2026, 12, 9),
+      );
+
+      final data = (await db.collection('casas').doc('c1').collection('documentos').doc(id).get()).data()!;
+      expect(data['tipo'], 'justificante');
+      expect(data['url'], url);
+      expect(data['nombreArchivo'], 'recibo.pdf');
+      expect(data['descripcionTrabajo'], 'Pago: Señal');
+      expect(data['origen'], 'pago');
+      expect(data['origenId'], 'pg1');
+      expect(data['createdBy'], 'owner-1');
+      expect(data.containsKey('importe'), isFalse);
+      expect((data['fecha'] as Timestamp).toDate(), DateTime(2026, 12, 9));
+    });
+
+    test('sin comprobante no crea nada', () async {
+      final db = FakeFirebaseFirestore();
+      DocumentoService.debugFirestoreOverride = db;
+      for (final url in [null, '', '  ']) {
+        final id = await guardarJustificanteDePago(
+          casaId: 'c1',
+          elementoId: 'e1',
+          registroId: 'r1',
+          pagoId: 'pg1',
+          comprobanteUrl: url,
+          concepto: null,
+          fecha: DateTime(2026, 12, 9),
+        );
+        expect(id, isNull);
+      }
+      expect((await db.collection('casas').doc('c1').collection('documentos').get()).docs, isEmpty);
+    });
+
+    test('si falla, no tumba el pago y queda registrado', () async {
+      final registrados = <Object>[];
+      AppError.debugRegistrar = (e, _) => registrados.add(e);
+      final id = await guardarJustificanteDePago(
+        casaId: 'c1',
+        elementoId: 'e1',
+        registroId: 'r1',
+        pagoId: 'pg1',
+        comprobanteUrl: 'https://x/recibo.jpg',
+        concepto: 'Señal',
+        fecha: DateTime(2026, 12, 9),
+      );
+      expect(id, isNull);
+      expect(registrados, hasLength(1));
+    });
+  });
 }
