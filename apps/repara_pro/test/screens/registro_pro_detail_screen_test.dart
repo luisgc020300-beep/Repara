@@ -22,6 +22,7 @@ import 'package:repara_core/cita_service.dart';
 import 'package:repara_core/documento_service.dart';
 import 'package:repara_core/presupuesto_service.dart';
 import 'package:repara_core/stream_sharing.dart';
+import 'package:repara_ui/documento_ficha.dart';
 
 const _casaId = 'casa-1';
 const _elementoId = 'elem-1';
@@ -81,6 +82,7 @@ void _desconectarServicios() {
   CambioAlcanceService.debugFirestoreOverride = null;
   PagoService.debugFirestoreOverride = null;
   DocumentoService.debugFirestoreOverride = null;
+  DocumentoService.debugUidOverride = null;
   CitaService.debugFirestoreOverride = null;
 }
 
@@ -144,4 +146,128 @@ void main() {
   // directamente, sin flutter_test de por medio) el mecanismo funciona
   // correctamente y no cuelga -- es un artefacto del reloj simulado de
   // flutter_test al cerrar este Stream.multi concreto, no un fallo real.
+
+  // CEO, 2026-12-10: «en documentos la lista se pueda abrir para ver los
+  // documentos y los datos; ahora mismo solo es una lista en la que no
+  // puedes entrar».
+  group('Documentos del evento', () {
+    Future<void> sembrarDocumentos(FakeFirebaseFirestore db) async {
+      final col = db.collection('casas').doc(_casaId).collection('documentos');
+      await col.doc('doc-cliente').set({
+        'url': 'https://firebasestorage.googleapis.com/v0/b/x/o/casas%2Fcasa-1%2Fdocumentos%2FporRegistro%2Felem-1%2Freg-1%2F1_presupuesto.pdf?alt=media',
+        'nombreArchivo': 'presupuesto.pdf',
+        'tipo': 'presupuesto',
+        'proveedor': 'Fontanería Paco',
+        'importe': 320.5,
+        'descripcionTrabajo': 'Presupuesto: Cambio de grifo',
+        'archivosAdicionales': <String>[],
+        'elementoId': _elementoId,
+        'registroId': _registroId,
+        'estadoIA': 'confirmado',
+        'creadoPorIA': true,
+        'createdBy': 'cliente-1',
+        'fecha': Timestamp.fromDate(DateTime(2026, 12, 3)),
+        'createdAt': Timestamp.fromDate(DateTime(2026, 12, 3)),
+      });
+      await col.doc('doc-pro').set({
+        'url': 'https://firebasestorage.googleapis.com/v0/b/x/o/casas%2Fcasa-1%2Fdocumentos%2FporRegistro%2Felem-1%2Freg-1%2F2_fin_IMG_1.jpg?alt=media',
+        'nombreArchivo': 'fin_IMG_1.jpg',
+        'tipo': 'otro',
+        'descripcionTrabajo': 'Fin de trabajo',
+        'archivosAdicionales': [
+          'https://firebasestorage.googleapis.com/v0/b/x/o/casas%2Fcasa-1%2Fdocumentos%2FporRegistro%2Felem-1%2Freg-1%2F3_fin_IMG_2.jpg?alt=media',
+        ],
+        'elementoId': _elementoId,
+        'registroId': _registroId,
+        'estadoIA': 'confirmado',
+        'creadoPorIA': false,
+        'createdBy': 'pro-1',
+        'fecha': Timestamp.fromDate(DateTime(2026, 12, 10)),
+        'createdAt': Timestamp.fromDate(DateTime(2026, 12, 10)),
+      });
+    }
+
+    Future<void> abrirPantalla(WidgetTester tester) async {
+      final db = await _sembrar();
+      await sembrarDocumentos(db);
+      _conectarServicios(db);
+      DocumentoService.debugUidOverride = 'pro-1';
+      tester.view.physicalSize = const Size(800, 3200);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildReparaLightTheme(),
+          home: const RegistroProDetailScreen(
+            casaId: _casaId,
+            elementoId: _elementoId,
+            registroId: _registroId,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('cada fila: importe con coma decimal, origen, quién lo subió y se puede abrir', (
+      tester,
+    ) async {
+      await abrirPantalla(tester);
+
+      final filaCliente = find.byKey(const ValueKey('pro-documento-doc-cliente'));
+      final filaPro = find.byKey(const ValueKey('pro-documento-doc-pro'));
+      expect(filaCliente, findsOneWidget);
+      expect(filaPro, findsOneWidget);
+      // `.euros`, nunca '320 €' redondeado.
+      expect(find.text('320,50 €'), findsOneWidget);
+      expect(find.text('320 €'), findsNothing);
+      expect(
+        find.text('Presupuesto: Cambio de grifo · $textoSubidoPorCliente'),
+        findsOneWidget,
+      );
+      // Lo tuyo no lleva «Subido por el cliente».
+      expect(find.text('Fin de trabajo'), findsOneWidget);
+      // Ya no son filas muertas: chevron y ≥ 48 px.
+      expect(
+        find.descendant(of: filaPro, matching: find.byIcon(Icons.chevron_right)),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: filaCliente, matching: find.byIcon(Icons.chevron_right)),
+        findsOneWidget,
+      );
+      expect(tester.getSize(filaCliente).height, greaterThanOrEqualTo(48));
+    });
+
+    testWidgets('tocar un documento del cliente abre su ficha, solo lectura', (tester) async {
+      await abrirPantalla(tester);
+
+      final fila = find.byKey(const ValueKey('pro-documento-doc-cliente'));
+      await tester.ensureVisible(fila);
+      await tester.tap(fila);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(DocumentoFichaScreen), findsOneWidget);
+      expect(find.text('320,50 €'), findsOneWidget);
+      expect(find.text(textoSubidoPorCliente), findsWidgets);
+      expect(find.text('Ver PDF'), findsOneWidget);
+      expect(find.text('Editar datos'), findsNothing);
+      expect(find.text('Eliminar documento'), findsNothing);
+    });
+
+    testWidgets('las fotos de «Terminar trabajo»: ficha con todas las fotos y «Subido por ti»', (
+      tester,
+    ) async {
+      await abrirPantalla(tester);
+
+      final fila = find.byKey(const ValueKey('pro-documento-doc-pro'));
+      await tester.ensureVisible(fila);
+      await tester.tap(fila);
+      await tester.pumpAndSettle();
+
+      expect(find.text(textoSubidoPorTi), findsWidgets);
+      expect(find.text('Fin de trabajo'), findsOneWidget);
+      expect(find.text('Foto 1 de 2'), findsOneWidget);
+      expect(find.text('Foto 2 de 2'), findsOneWidget);
+    });
+  });
 }

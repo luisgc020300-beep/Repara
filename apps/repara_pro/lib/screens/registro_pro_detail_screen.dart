@@ -29,6 +29,7 @@ import 'package:repara_ui/app_dialog.dart';
 import 'package:repara_ui/app_error.dart';
 import 'package:repara_ui/cambio_alcance_section.dart';
 import 'package:repara_ui/cita_section.dart';
+import 'package:repara_ui/documento_ficha.dart';
 import 'package:repara_ui/estado_registro_chip.dart';
 import 'package:repara_ui/ios_list.dart';
 import 'package:repara_ui/pagos_section.dart';
@@ -492,31 +493,53 @@ class RegistroProDetailScreen extends StatelessWidget {
                       icon: Icons.description_outlined,
                     );
                   }
+                  // Cada fila abre la ficha del documento, solo lectura
+                  // (CEO, 2026-12-10: «una lista en la que no puedes
+                  // entrar»). Pro nunca edita ni borra documentos.
+                  final miUid = DocumentoService.uidActual;
                   return IosSection(
-                    rows: documentos
-                        .map(
-                          (d) => IosRow(
-                            icon: Icons.insert_drive_file_outlined,
-                            iconColor: context.colors.brand,
-                            title: d.proveedor ?? d.nombreArchivo,
-                            // Registro compartido (CEO, diciembre 2026):
-                            // distinguir lo que sube el cliente de lo tuyo.
-                            subtitle:
-                                registro.profesionalUid != null &&
-                                    d.createdBy != null &&
-                                    d.createdBy != registro.profesionalUid
-                                ? 'Subido por el cliente'
-                                : null,
-                            trailing: d.importe != null
-                                ? Text(
-                                    '${d.importe!.toStringAsFixed(0)} €',
+                    rows: documentos.map((d) {
+                      // Registro compartido (CEO, diciembre 2026):
+                      // distinguir lo que sube el cliente de lo tuyo.
+                      final subidoPor = textoSubidoPor(d, miUid: miUid);
+                      final descripcion = d.descripcionTrabajo?.trim() ?? '';
+                      final subtitulo = [
+                        if (descripcion.isNotEmpty) descripcion,
+                        if (subidoPor == textoSubidoPorCliente) textoSubidoPorCliente,
+                      ].join(' · ');
+                      return IosRow(
+                        key: ValueKey('pro-documento-${d.id}'),
+                        icon: Icons.insert_drive_file_outlined,
+                        iconColor: context.colors.brand,
+                        title: tituloDocumento(d),
+                        subtitle: subtitulo.isEmpty ? null : subtitulo,
+                        trailing: d.importe != null
+                            ? Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    '${d.importe!.euros} €',
                                     style: ReparaText.amount(context),
-                                  )
-                                : null,
-                            showChevron: false,
+                                  ),
+                                  Icon(
+                                    Icons.chevron_right,
+                                    color: context.colors.inkMuted,
+                                    size: 20,
+                                  ),
+                                ],
+                              )
+                            : null,
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => DocumentoFichaScreen(
+                              documento: d,
+                              miUid: miUid,
+                              verificarAcceso: verificarAccesoDocumento,
+                            ),
                           ),
-                        )
-                        .toList(),
+                        ),
+                      );
+                    }).toList(),
                   );
                 },
               ),
