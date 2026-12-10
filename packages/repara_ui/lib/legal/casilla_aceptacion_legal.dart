@@ -78,7 +78,9 @@ class _CasillaAceptacionLegalState extends State<CasillaAceptacionLegal> {
         Checkbox(
           key: const Key('casillaAceptacionLegal'),
           value: widget.valor,
-          onChanged: widget.habilitada ? (v) => widget.onChanged(v ?? false) : null,
+          onChanged: widget.habilitada
+              ? (bool? v) => widget.onChanged(v ?? false)
+              : null,
           semanticLabel:
               'Acepto los Términos de uso y he leído la Política de privacidad',
           side: widget.sobreFoto
