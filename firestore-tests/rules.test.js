@@ -19,7 +19,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { initializeTestEnvironment, assertSucceeds, assertFails } = require('@firebase/rules-unit-testing');
-const { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, addDoc, query, where, orderBy, limit, getDocs } = require('firebase/firestore');
+const { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, addDoc, query, where, orderBy, limit, getDocs, serverTimestamp } = require('firebase/firestore');
 
 const { describe, it, before, after, beforeEach } = test;
 
@@ -574,6 +574,78 @@ describe('users -- cada usuario solo ve/edita su propio perfil', () => {
     await assertFails(setDoc(doc(as(EXTRANO), 'users', EXTRANO), {
       displayName: 'usuario-externo', activeCasaId: null, casaIds: [], registrosProRefs: [], createdAt: new Date(),
     }));
+  });
+});
+
+// Aceptación de Términos/Privacidad (feat/legal-nativo, diciembre 2026):
+// el propio usuario la guarda en users/{uid} (merge), con la fecha del
+// servidor y los cuatro campos bien formados.
+describe('users -- aceptación de Términos y Privacidad', () => {
+  const aceptacion = (app = 'hogar') => ({
+    terminosVersion: '2026-12-10',
+    privacidadVersion: '2026-12-10',
+    terminosAceptadosEn: serverTimestamp(),
+    app,
+  });
+
+  it('ALLOW: cuenta nueva (sin documento) guarda su aceptación', async () => {
+    await assertSucceeds(setDoc(doc(as(EXTRANO), 'users', EXTRANO), aceptacion('pro'), { merge: true }));
+  });
+
+  it('ALLOW: cuenta existente guarda su aceptación sin tocar el resto', async () => {
+    await assertSucceeds(setDoc(doc(as(OWNER_A), 'users', OWNER_A), aceptacion('hogar'), { merge: true }));
+  });
+
+  it('ALLOW: volver a aceptar (versión nueva) con fecha del servidor', async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'users', OWNER_A), {
+        terminosVersion: '2026-01-01', privacidadVersion: '2026-01-01', terminosAceptadosEn: new Date(0), app: 'hogar',
+      }, { merge: true });
+    });
+    await assertSucceeds(setDoc(doc(as(OWNER_A), 'users', OWNER_A), aceptacion('pro'), { merge: true }));
+  });
+
+  it('ALLOW: con la aceptación ya guardada, editar otros campos no exige reenviarla', async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'users', OWNER_A), {
+        terminosVersion: '2026-12-10', privacidadVersion: '2026-12-10', terminosAceptadosEn: new Date(), app: 'hogar',
+      }, { merge: true });
+    });
+    await assertSucceeds(updateDoc(doc(as(OWNER_A), 'users', OWNER_A), { displayName: 'Ana García' }));
+  });
+
+  it('DENY: fecha de aceptación elegida por el cliente (no request.time)', async () => {
+    await assertFails(setDoc(doc(as(OWNER_A), 'users', OWNER_A), {
+      ...aceptacion(), terminosAceptadosEn: new Date('2020-01-01'),
+    }, { merge: true }));
+    await assertFails(setDoc(doc(as(EXTRANO), 'users', EXTRANO), {
+      ...aceptacion(), terminosAceptadosEn: new Date('2020-01-01'),
+    }));
+  });
+
+  it('DENY: app distinta de hogar/pro', async () => {
+    await assertFails(setDoc(doc(as(OWNER_A), 'users', OWNER_A), aceptacion('otra'), { merge: true }));
+  });
+
+  it('DENY: versión que no es texto o falta una de las dos', async () => {
+    await assertFails(setDoc(doc(as(OWNER_A), 'users', OWNER_A), { ...aceptacion(), terminosVersion: 20261210 }, { merge: true }));
+    const { privacidadVersion, ...sinPrivacidad } = aceptacion();
+    await assertFails(setDoc(doc(as(EXTRANO), 'users', EXTRANO), sinPrivacidad));
+  });
+
+  it('DENY: cambiar solo la versión sin nueva fecha del servidor', async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'users', OWNER_A), {
+        terminosVersion: '2026-01-01', privacidadVersion: '2026-01-01', terminosAceptadosEn: new Date(0), app: 'hogar',
+      }, { merge: true });
+    });
+    await assertFails(updateDoc(doc(as(OWNER_A), 'users', OWNER_A), {
+      terminosVersion: '2026-12-10', privacidadVersion: '2026-12-10',
+    }));
+  });
+
+  it('DENY: nadie guarda la aceptación en el documento de otro usuario', async () => {
+    await assertFails(setDoc(doc(as(EXTRANO), 'users', OWNER_A), aceptacion(), { merge: true }));
   });
 });
 
