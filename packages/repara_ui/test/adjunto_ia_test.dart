@@ -4,11 +4,14 @@
 // partir de la respuesta de la IA. Lo que de verdad cuenta (totales) lo
 // recalcula crearPresupuesto en Functions; aquí se comprueba que la línea
 // propuesta da ese mismo total al céntimo.
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:repara_core/documento.dart';
 import 'package:repara_core/documento_service.dart';
 import 'package:repara_core/presupuesto.dart';
 import 'package:repara_ui/adjunto_ia.dart';
+import 'package:repara_ui/app_error.dart';
 import 'package:repara_ui/presupuesto_desde_documento.dart';
 
 /// Mismo cálculo que calcularTotales() en functions/index.js.
@@ -185,6 +188,176 @@ void main() {
       );
       expect(d.titulo, isNull);
       expect(d.descripcion!.length, 1000);
+    });
+  });
+
+  // CEO, 2026-12-10: todo adjunto de un evento acaba también en Documentos.
+  group('descripción por origen', () {
+    test('cambio, presupuesto y fin de trabajo', () {
+      expect(descripcionDocumentoCambio('  Válvula extra '), 'Cambio: Válvula extra');
+      expect(descripcionDocumentoPresupuesto(null), 'Presupuesto');
+      expect(
+        descripcionDocumentoPresupuesto(
+          const SugerenciaIA(tipo: TipoDocumento.presupuesto, titulo: 'Reforma baño'),
+        ),
+        'Presupuesto: Reforma baño',
+      );
+      expect(
+        descripcionDocumentoPresupuesto(
+          const SugerenciaIA(
+            tipo: TipoDocumento.presupuesto,
+            titulo: 'Reforma baño',
+            descripcionTrabajo: 'Cambiar plato de ducha',
+          ),
+        ),
+        'Presupuesto: Cambiar plato de ducha',
+      );
+      expect(descripcionDocumentoFinDeTrabajo, 'Fin de trabajo');
+    });
+  });
+
+  group('documentoDelEvento', () {
+    final sugerencia = SugerenciaIA(
+      tipo: TipoDocumento.presupuesto,
+      proveedor: 'Fontanería Paco',
+      fecha: DateTime(2026, 12, 1),
+      importe: 145.2,
+      baseImponible: 120,
+      impuestos: 25.2,
+      moneda: 'EUR',
+      garantiaTexto: '2 años',
+    );
+
+    test('varias páginas: la primera es la principal y el resto adicionales', () {
+      final d = documentoDelEvento(
+        elementoId: 'e1',
+        registroId: 'r1',
+        urls: const ['u1', 'u2', 'u3'],
+        nombreArchivo: 'IMG_1.jpg',
+        tipo: TipoDocumento.otro,
+        descripcionTrabajo: 'Cambio: Válvula',
+        ahora: DateTime(2026, 12, 10),
+      );
+      expect(d.url, 'u1');
+      expect(d.archivosAdicionales, ['u2', 'u3']);
+      expect(d.nombreArchivo, 'IMG_1.jpg');
+      expect(d.elementoId, 'e1');
+      expect(d.registroId, 'r1');
+      expect(d.fecha, DateTime(2026, 12, 10));
+      expect(d.creadoPorIA, isFalse);
+      expect(d.descripcionTrabajo, 'Cambio: Válvula');
+    });
+
+    test('sin importe (cambio, fotos): nunca duplica el dinero, pero guarda proveedor y fecha', () {
+      final d = documentoDelEvento(
+        elementoId: 'e1',
+        registroId: 'r1',
+        urls: const ['u1'],
+        nombreArchivo: 'a.pdf',
+        tipo: TipoDocumento.otro,
+        descripcionTrabajo: 'Cambio: x',
+        sugerencia: sugerencia,
+        conImporte: false,
+      );
+      expect(d.importe, isNull);
+      expect(d.baseImponible, isNull);
+      expect(d.impuestos, isNull);
+      expect(d.moneda, isNull);
+      expect(d.proveedor, 'Fontanería Paco');
+      expect(d.fecha, DateTime(2026, 12, 1));
+      expect(d.garantiaTexto, '2 años');
+      expect(d.creadoPorIA, isTrue);
+    });
+
+    test('el presupuesto sí lleva su importe', () {
+      final d = documentoDelEvento(
+        elementoId: 'e1',
+        registroId: 'r1',
+        urls: const ['u1'],
+        nombreArchivo: 'p.pdf',
+        tipo: TipoDocumento.presupuesto,
+        descripcionTrabajo: 'Presupuesto',
+        sugerencia: sugerencia,
+      );
+      expect(d.importe, 145.2);
+      expect(d.baseImponible, 120);
+    });
+  });
+
+  group('guardarDocumentoDelEvento', () {
+    late List<Object> registrados;
+
+    setUp(() {
+      registrados = [];
+      AppError.debugRegistrar = (e, _) => registrados.add(e);
+    });
+
+    tearDown(() {
+      AppError.debugRegistrar = null;
+      DocumentoService.debugFirestoreOverride = null;
+      DocumentoService.debugUidOverride = null;
+    });
+
+    test('crea el Documento del evento con quién lo subió, sin importe por defecto', () async {
+      final db = FakeFirebaseFirestore();
+      DocumentoService.debugFirestoreOverride = db;
+      DocumentoService.debugUidOverride = 'pro-1';
+
+      final id = await guardarDocumentoDelEvento(
+        casaId: 'c1',
+        elementoId: 'e1',
+        registroId: 'r1',
+        urls: const ['https://x/cambiosAlcance/1.jpg', 'https://x/cambiosAlcance/2.jpg'],
+        nombreArchivo: '1.jpg',
+        tipo: TipoDocumento.otro,
+        descripcionTrabajo: 'Cambio: Tubería picada',
+        sugerencia: const SugerenciaIA(tipo: TipoDocumento.otro, importe: 80),
+      );
+
+      expect(id, isNotNull);
+      final snap = await db.collection('casas').doc('c1').collection('documentos').doc(id).get();
+      final data = snap.data()!;
+      expect(data['createdBy'], 'pro-1');
+      expect(data['url'], 'https://x/cambiosAlcance/1.jpg');
+      expect(data['archivosAdicionales'], ['https://x/cambiosAlcance/2.jpg']);
+      expect(data['descripcionTrabajo'], 'Cambio: Tubería picada');
+      expect(data['elementoId'], 'e1');
+      expect(data['registroId'], 'r1');
+      expect(data.containsKey('importe'), isFalse);
+      expect(data['fecha'], isA<Timestamp>());
+      expect(registrados, isEmpty);
+    });
+
+    test('sin archivos no crea nada', () async {
+      final db = FakeFirebaseFirestore();
+      DocumentoService.debugFirestoreOverride = db;
+      final id = await guardarDocumentoDelEvento(
+        casaId: 'c1',
+        elementoId: 'e1',
+        registroId: 'r1',
+        urls: const [],
+        nombreArchivo: '',
+        tipo: TipoDocumento.otro,
+        descripcionTrabajo: descripcionDocumentoFinDeTrabajo,
+      );
+      expect(id, isNull);
+      final docs = await db.collection('casas').doc('c1').collection('documentos').get();
+      expect(docs.docs, isEmpty);
+    });
+
+    test('si falla, no lanza (la acción principal sigue) y el fallo queda registrado', () async {
+      // Sin override: en el test no hay Firebase y guardar falla de verdad.
+      final id = await guardarDocumentoDelEvento(
+        casaId: 'c1',
+        elementoId: 'e1',
+        registroId: 'r1',
+        urls: const ['u1'],
+        nombreArchivo: 'fin_1.jpg',
+        tipo: TipoDocumento.otro,
+        descripcionTrabajo: descripcionDocumentoFinDeTrabajo,
+      );
+      expect(id, isNull);
+      expect(registrados, hasLength(1));
     });
   });
 }

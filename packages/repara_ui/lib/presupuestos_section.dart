@@ -650,30 +650,25 @@ class _EditorPresupuestoSheetState extends State<_EditorPresupuestoSheet> {
     });
   }
 
-  /// Tras crear el presupuesto: guarda el adjunto como Documento del evento
-  /// (tipo Presupuesto). Si falla, el presupuesto ya está creado y se sigue:
-  /// el documento es un extra, no puede tumbar el envío.
+  /// Tras crear el presupuesto: guarda el adjunto (fotos o PDF, todas sus
+  /// páginas) como Documento del evento, tipo Presupuesto y con su importe
+  /// (es el documento del propio presupuesto). Si falla, el presupuesto ya
+  /// está creado y se sigue: el documento es un extra, no puede tumbar el
+  /// envío (el fallo queda registrado, ver guardarDocumentoDelEvento).
   Future<void> _guardarAdjuntoComoDocumento(List<String> urls) async {
     final paginas = _adjunto;
     if (paginas == null || urls.isEmpty) return;
-    try {
-      final titulo = _sugerencia?.titulo?.trim() ?? '';
-      final descripcion = _sugerencia?.descripcionTrabajo?.trim() ?? '';
-      await crearDocumentoDelEvento(
-        casaId: widget.casaId,
-        elementoId: widget.elementoId,
-        registroId: widget.registroId,
-        paginas: paginas,
-        urls: urls,
-        tipo: TipoDocumento.presupuesto,
-        sugerencia: _sugerencia,
-        descripcionTrabajo: descripcion.isNotEmpty
-            ? descripcion
-            : (titulo.isNotEmpty ? titulo : null),
-      );
-    } catch (e, st) {
-      AppError.registrar(e, st);
-    }
+    await guardarDocumentoDelEvento(
+      casaId: widget.casaId,
+      elementoId: widget.elementoId,
+      registroId: widget.registroId,
+      urls: urls,
+      nombreArchivo: paginas.first.nombre,
+      tipo: TipoDocumento.presupuesto,
+      sugerencia: _sugerencia,
+      descripcionTrabajo: descripcionDocumentoPresupuesto(_sugerencia),
+      conImporte: true,
+    );
   }
 
   @override

@@ -304,16 +304,18 @@ void main() {
       expect(texto(tester, 'Coste adicional (€)'), '80');
     });
 
-    testWidgets('foto: se queda como foto del cambio (no como documento) y la IA la lee', (
+    testWidgets('foto: es foto del cambio, avisa de que también va a Documentos y la IA la lee', (
       tester,
     ) async {
       await abrirHoja(tester);
       final (respuesta, leidas) = await anadir(tester, [foto]);
 
       expect(leidas.single, [foto]);
-      // Ninguna fila de documento: es una foto del cambio.
+      // Se pinta como foto del cambio (no como fila de PDF)...
       expect(find.text('Se guardará en Documentos del evento'), findsNothing);
       expect(find.byType(Image), findsOneWidget);
+      // ...y se avisa de que también acaba en Documentos (CEO, 2026-12-10).
+      expect(find.text(textoFotosTambienEnDocumentos), findsOneWidget);
 
       respuesta.complete(
         const SugerenciaIA(tipo: TipoDocumento.otro, titulo: 'Tubería picada'),
@@ -336,6 +338,22 @@ void main() {
       expect(find.text('ampliacion.pdf'), findsOneWidget);
       expect(botonEnviar(tester).onPressed, isNotNull);
       expect(tester.widget<OutlinedButton>(botonAdjunto()).onPressed, isNotNull);
+    });
+
+    testWidgets('sin fotos no hay aviso de Documentos; al quitar la última, desaparece', (
+      tester,
+    ) async {
+      await abrirHoja(tester);
+      expect(find.text(textoFotosTambienEnDocumentos), findsNothing);
+      final (respuesta, _) = await anadir(tester, [foto]);
+      respuesta.complete(null);
+      await tester.pumpAndSettle();
+      expect(find.text(textoFotosTambienEnDocumentos), findsOneWidget);
+
+      await tester.tap(find.byIcon(Icons.close).first);
+      await tester.pumpAndSettle();
+      expect(find.byType(Image), findsNothing);
+      expect(find.text(textoFotosTambienEnDocumentos), findsNothing);
     });
 
     testWidgets('quitar el documento mientras lee ignora la respuesta', (tester) async {

@@ -478,6 +478,9 @@ class _FormularioCambioSheetState extends State<_FormularioCambioSheet> {
   PaginaDocumento? _documento;
   // Lo que leyó la IA del PDF (proveedor, fecha...) para su Documento.
   SugerenciaIA? _sugerenciaDocumento;
+  // Lo mismo para las fotos (CEO, 2026-12-10: las fotos también van a
+  // Documentos): la última lectura de unas fotos, sin importe.
+  SugerenciaIA? _sugerenciaFotos;
   // Meses de garantía/revisión que leyó la IA del adjunto (CEO,
   // 2026-12-10): se guardan con el cambio para pre-seleccionarlos en
   // «Terminar trabajo». Nunca se aplican solos.
@@ -517,9 +520,10 @@ class _FormularioCambioSheetState extends State<_FormularioCambioSheet> {
 
   /// «Añadir foto o documento» (CEO, diciembre 2026): cámara, galería o PDF
   /// con la misma hoja que el presupuesto. Las fotos se guardan como fotos
-  /// del cambio y el PDF como Documento del evento; la IA lee lo que se
-  /// acaba de añadir y propone título, descripción y coste, siempre
-  /// editables (nada se envía solo).
+  /// del cambio y, desde 2026-12-10, también como Documento del evento; el
+  /// PDF, como Documento del evento. La IA lee lo que se acaba de añadir y
+  /// propone título, descripción y coste, siempre editables (nada se envía
+  /// solo).
   Future<void> _anadirAdjunto() async {
     final paginas = await elegirFotoODocumento(context);
     if (!mounted || paginas == null || paginas.isEmpty) return;
@@ -549,7 +553,11 @@ class _FormularioCambioSheetState extends State<_FormularioCambioSheet> {
       });
       return;
     }
-    if (pdf != null) _sugerenciaDocumento = sugerencia;
+    if (pdf != null) {
+      _sugerenciaDocumento = sugerencia;
+    } else {
+      _sugerenciaFotos = sugerencia;
+    }
     _aplicarSugerencia(sugerencia);
   }
 
@@ -602,6 +610,7 @@ class _FormularioCambioSheetState extends State<_FormularioCambioSheet> {
       _estadoLectura = null;
       _mensajeLectura = null;
     }
+    if (_fotos.isEmpty) _sugerenciaFotos = null;
     if (_fotos.isEmpty && _documento == null) {
       _garantiaMesesIA = null;
       _revisionMesesIA = null;
@@ -627,7 +636,7 @@ class _FormularioCambioSheetState extends State<_FormularioCambioSheet> {
             widget.elementoId,
             widget.registroId,
             f.archivo,
-            f.archivo.path.split(Platform.pathSeparator).last,
+            nombreDeArchivoLocal(f.archivo),
           ),
         );
       }
@@ -663,19 +672,36 @@ class _FormularioCambioSheetState extends State<_FormularioCambioSheet> {
         garantiaMesesSugerida: _garantiaMesesIA,
         revisionMesesSugerida: _revisionMesesIA,
       );
-      if (urlsDocumento.isNotEmpty) {
-        // Sin importe a propósito: el dinero del cambio lo lleva el propio
-        // cambio de alcance (aprobado en servidor), no se duplica aquí.
-        await crearDocumentoDelEvento(
+      // El cambio ya está enviado: desde aquí, guardar en Documentos nunca
+      // lo da por fallido (guardarDocumentoDelEvento no lanza y registra
+      // el fallo). Sin importe a propósito: el dinero del cambio lo lleva
+      // el propio cambio de alcance (aprobado en servidor).
+      if (_documento != null) {
+        await guardarDocumentoDelEvento(
           casaId: widget.casaId,
           elementoId: widget.elementoId,
           registroId: widget.registroId,
-          paginas: [_documento!],
           urls: urlsDocumento,
+          nombreArchivo: _documento!.nombre,
           tipo: TipoDocumento.otro,
-          descripcionTrabajo: 'Cambio: $titulo',
+          descripcionTrabajo: descripcionDocumentoCambio(titulo),
           sugerencia: _sugerenciaDocumento,
-          conImporte: false,
+        );
+      }
+      // Las fotos del cambio también van a Documentos (CEO, 2026-12-10),
+      // con las mismas URLs: no se sube nada dos veces. Las reglas de
+      // Storage dejan leer esa carpeta a los miembros y al profesional del
+      // registro, igual que la de Documentos.
+      if (_fotos.isNotEmpty) {
+        await guardarDocumentoDelEvento(
+          casaId: widget.casaId,
+          elementoId: widget.elementoId,
+          registroId: widget.registroId,
+          urls: urls,
+          nombreArchivo: nombreDeArchivoLocal(_fotos.first.archivo),
+          tipo: TipoDocumento.otro,
+          descripcionTrabajo: descripcionDocumentoCambio(titulo),
+          sugerencia: _sugerenciaFotos,
         );
       }
       unawaited(AnalyticsService.scopeChangeCreated());
@@ -812,6 +838,14 @@ class _FormularioCambioSheetState extends State<_FormularioCambioSheet> {
                   ),
                 ),
               ),
+            if (_fotos.isNotEmpty) ...[
+              const SizedBox(height: ReparaSpace.s1),
+              Text(
+                textoFotosTambienEnDocumentos,
+                key: const ValueKey('cambio-fotos-a-documentos'),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
             if (_documento != null) ...[
               if (_fotos.isNotEmpty) const SizedBox(height: ReparaSpace.s2),
               IosSection(
@@ -848,7 +882,8 @@ class _FormularioCambioSheetState extends State<_FormularioCambioSheet> {
             const SizedBox(height: ReparaSpace.s2),
             // Cámara, galería o PDF (CEO, diciembre 2026): sustituye a
             // «Añadir fotos» + «Adjuntar documento (PDF)». Las fotos siguen
-            // siendo fotos del cambio; el PDF, Documento del evento.
+            // siendo fotos del cambio y además van a Documentos del evento
+            // (CEO, 2026-12-10); el PDF, a Documentos del evento.
             OutlinedButton.icon(
               key: const ValueKey('cambio-anadir-adjunto'),
               onPressed: _guardando || _leyendo ? null : _anadirAdjunto,

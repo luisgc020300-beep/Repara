@@ -25,8 +25,20 @@ class AppError {
   /// lanzado desde una hoja modal sale detrás de ella y no se ve; prueba
   /// del CEO, 2026-12-05).
   static void registrar(Object error, [StackTrace? stackTrace]) {
+    final sustituto = debugRegistrar;
+    if (sustituto != null) {
+      sustituto(error, stackTrace);
+      return;
+    }
     FirebaseCrashlytics.instance.recordError(error, stackTrace, fatal: false);
   }
+
+  /// Seam de solo test para [registrar] -- nunca se asigna en código de
+  /// producción. Sin él, un test no puede comprobar que un fallo secundario
+  /// (p. ej. guardar un adjunto en Documentos) queda registrado: en los
+  /// tests no hay Firebase y Crashlytics lanzaría.
+  @visibleForTesting
+  static void Function(Object error, StackTrace? stackTrace)? debugRegistrar;
 
   static void showSuccess(BuildContext context, String message) {
     _mostrar(context, message, icon: Icons.check_circle_outline);
