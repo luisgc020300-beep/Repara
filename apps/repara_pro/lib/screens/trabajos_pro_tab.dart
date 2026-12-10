@@ -16,6 +16,9 @@
 //   respetan el filtro (antes salían siempre, en una sección aparte).
 // - Estados vacíos por filtro y spinner mientras carga.
 //
+// Importe a la derecha de cada fila (2026-12-10): pendiente de cobro, total
+// acordado o estimado del privado -- ver _importeCompartido/_importePrivado.
+//
 // El Tablero por fases sigue solo con trabajos compartidos -- los privados
 // no tienen doble confirmación ni las mismas fases (Fase 1, noviembre 2026).
 import 'package:flutter/material.dart';
@@ -360,6 +363,97 @@ void _abrirTrabajo(BuildContext context, TrabajoProAgregado t) {
   );
 }
 
+/// Qué importe enseña una fila de trabajo (mejora del 2026-12-10: el
+/// profesional veía el estado de cada trabajo pero no cuánto dinero había
+/// en juego).
+enum _TipoImporteFila { pendiente, total, estimado }
+
+typedef _ImporteFilaDatos = ({_TipoImporteFila tipo, double importe});
+
+/// Trabajo compartido con Hogar, con los datos que ya trae el agregado (sin
+/// consultas extra):
+/// - «Pendiente X €» si queda saldo por cobrar Y ya toca cobrarlo: el trabajo
+///   está en «Pendiente de cobro» o «Terminado», o ya hay algún pago a
+///   cuenta. Un trabajo aceptado que aún no ha empezado también tiene
+///   "saldo" (nadie ha pagado nada), pero llamarlo pendiente confundiría.
+/// - Si no, el total acordado: presupuesto aceptado + cambios aprobados.
+/// - Sin presupuesto aceptado: nada.
+_ImporteFilaDatos? _importeCompartido(TrabajoProAgregado t) {
+  final saldo = t.saldoPendiente ?? 0;
+  final tocaCobrar =
+      t.columna == ColumnaTableroPro.pendienteCobro ||
+      t.columna == ColumnaTableroPro.terminado ||
+      t.totalPagado > 0;
+  if (saldo > 0 && tocaCobrar) {
+    return (tipo: _TipoImporteFila.pendiente, importe: saldo);
+  }
+  final aceptado = t.presupuestoAceptado;
+  if (aceptado == null) return null;
+  final total = aceptado.total + t.cambiosAprobados;
+  if (total <= 0) return null;
+  return (tipo: _TipoImporteFila.total, importe: total);
+}
+
+/// Trabajo privado: su importe estimado, si lo tiene. Un privado ya
+/// vinculado no enseña nada: su cifra de verdad vive en el Registro de
+/// Hogar, y el estimado del privado puede estar desfasado.
+_ImporteFilaDatos? _importePrivado(TrabajoProfesional t) {
+  final estimado = t.presupuestoEstimado;
+  if (t.estaVinculado || estimado == null || estimado <= 0) return null;
+  return (tipo: _TipoImporteFila.estimado, importe: estimado);
+}
+
+class _ImporteFila extends StatelessWidget {
+  const _ImporteFila(this.datos);
+
+  final _ImporteFilaDatos datos;
+
+  /// null si no hay importe: la fila vuelve a su chevron de siempre.
+  static Widget? si(_ImporteFilaDatos? datos) =>
+      datos == null ? null : _ImporteFila(datos);
+
+  @override
+  Widget build(BuildContext context) {
+    final cifra = '${datos.importe.euros} €';
+    final (texto, etiqueta, color) = switch (datos.tipo) {
+      _TipoImporteFila.pendiente => (
+        'Pendiente $cifra',
+        'Pendiente de cobro: $cifra',
+        context.colors.warningText,
+      ),
+      _TipoImporteFila.total => (cifra, 'Total: $cifra', context.colors.ink),
+      _TipoImporteFila.estimado => (
+        '≈ $cifra',
+        'Importe estimado: $cifra',
+        context.colors.inkMuted,
+      ),
+    };
+    // Tope de ancho + amountFit: en móviles estrechos o con el texto del
+    // sistema muy grande, la cifra se encoge entera en vez de desbordar la
+    // fila o comerse el título (nunca se trunca un importe).
+    final anchoMax = MediaQuery.sizeOf(context).width * 0.4;
+    return Semantics(
+      label: etiqueta,
+      excludeSemantics: true,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: anchoMax),
+            child: ReparaText.amountFit(
+              texto,
+              style: ReparaText.amount(context).copyWith(color: color),
+              alignment: Alignment.centerRight,
+            ),
+          ),
+          const SizedBox(width: ReparaSpace.s1),
+          Icon(Icons.chevron_right, color: context.colors.inkMuted, size: 20),
+        ],
+      ),
+    );
+  }
+}
+
 class _ListaPorTrabajo extends StatelessWidget {
   const _ListaPorTrabajo({
     required this.trabajos,
@@ -423,6 +517,7 @@ class _ListaPorTrabajo extends StatelessWidget {
                 title: t.ref.registroTitulo,
                 subtitle:
                     '${t.ref.casaNombre} · ${nombreColumnaTableroPro(t.columna)}',
+                trailing: _ImporteFila.si(_importeCompartido(t)),
                 onTap: () => _abrirTrabajo(context, t),
               ),
             for (final t in privados)
@@ -435,6 +530,7 @@ class _ListaPorTrabajo extends StatelessWidget {
                 subtitle: t.estaVinculado
                     ? '${t.clienteNombre} · Vinculado a REPARA Hogar'
                     : '${t.clienteNombre} · Privado · ${nombreEstadoTrabajoProfesional(t.estado)}',
+                trailing: _ImporteFila.si(_importePrivado(t)),
                 onTap: () =>
                     mostrarEditorTrabajoProfesional(context, existente: t),
               ),
@@ -521,23 +617,9 @@ class _Tablero extends StatelessWidget {
                             imageUrl: t.ref.fotoUrl,
                             title: t.ref.registroTitulo,
                             subtitle: t.ref.casaNombre,
-                            trailing: (t.saldoPendiente ?? 0) > 0
-                                ? Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Text(
-                                        '${t.saldoPendiente!.toStringAsFixed(2)} €',
-                                        style: ReparaText.amount(context),
-                                      ),
-                                      const SizedBox(width: 4),
-                                      Icon(
-                                        Icons.chevron_right,
-                                        color: context.colors.inkMuted,
-                                        size: 20,
-                                      ),
-                                    ],
-                                  )
-                                : null,
+                            trailing: _ImporteFila.si(
+                              _importeCompartido(t),
+                            ),
                             onTap: () => _abrirTrabajo(context, t),
                           ),
                         )
