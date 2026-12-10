@@ -3,14 +3,17 @@
 // Saneado en servidor de los campos NUEVOS de la sugerencia de
 // classifyDocument (CEO, diciembre 2026: "al añadir el PDF del presupuesto,
 // que la IA rellene las líneas"): `lineas`, `titulo`, `descripcion` y
-// `notas`. Retrocompatible a propósito: el resto de campos (tipo, fecha,
-// importe...) se devuelven exactamente como hasta ahora, así que Hogar no
-// nota ningún cambio. Sin dependencias de Firebase para poder probarlo con
+// `notas`; y desde 2026-12-10 `garantiaMeses` y `revisionMeses`.
+// Retrocompatible a propósito: el resto de campos (tipo, fecha, importe...)
+// se devuelven exactamente como hasta ahora, así que Hogar no nota ningún
+// cambio. Sin dependencias de Firebase para poder probarlo con
 // `node --test` sin emulador (functions-tests/sugerencia_documento.test.js).
 //
 // Nada de esto mueve dinero: es solo una SUGERENCIA que el profesional
 // revisa y edita antes de enviar. Los totales que cuentan los sigue
 // calculando y validando crearPresupuesto (validarLineas + calcularTotales).
+
+const { sanearMesesSugeridos } = require('./finalizar_trabajo');
 
 const IVAS_VALIDOS = [0, 4, 10, 21];
 const MAX_LINEAS = 50;
@@ -87,6 +90,11 @@ function sanearSugerenciaDocumento(sugerencia) {
     descripcion: texto(sugerencia.descripcion, 1000),
     notas: texto(sugerencia.notas, 1000),
     lineas: sanearLineas(sugerencia.lineas),
+    // «Terminar trabajo» de Pro (CEO, 2026-12-10): meses de garantía y de
+    // próxima revisión que diga el documento, enteros 1-120 o null. Solo
+    // pre-seleccionan un botón que el profesional confirma.
+    garantiaMeses: sanearMesesSugeridos(sugerencia.garantiaMeses),
+    revisionMeses: sanearMesesSugeridos(sugerencia.revisionMeses),
   };
 }
 

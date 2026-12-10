@@ -25,6 +25,22 @@ test('retrocompatible: los campos de siempre no cambian y los nuevos quedan en n
   assert.equal(s.titulo, null);
   assert.equal(s.descripcion, null);
   assert.equal(s.notas, null);
+  // Regresión (2026-12-10): una respuesta sin los campos de garantía y
+  // revisión los deja en null; Hogar no usa ninguno de los dos.
+  assert.equal(s.garantiaMeses, null);
+  assert.equal(s.revisionMeses, null);
+});
+
+test('garantiaMeses y revisionMeses: enteros 1-120 o null', () => {
+  const s = sanearSugerenciaDocumento({ tipo: 'presupuesto', garantiaMeses: 24, revisionMeses: '12' });
+  assert.equal(s.garantiaMeses, 24);
+  assert.equal(s.revisionMeses, 12);
+  const malo = sanearSugerenciaDocumento({ garantiaMeses: 0, revisionMeses: 999 });
+  assert.equal(malo.garantiaMeses, null);
+  assert.equal(malo.revisionMeses, null);
+  const texto = sanearSugerenciaDocumento({ garantiaMeses: 'dos años', revisionMeses: -6 });
+  assert.equal(texto.garantiaMeses, null);
+  assert.equal(texto.revisionMeses, null);
 });
 
 test('null o un valor que no es objeto se devuelve tal cual', () => {

@@ -1894,6 +1894,18 @@ async function esMiembroCasa(casaId, uid) {
 // de lo que mande la app, y para impedir que el profesional se autoapruebe.
 // =============================================================================
 
+// Sugerencia de la IA (classifyDocument) cuando el presupuesto o el cambio
+// se crea desde un documento (CEO, 2026-12-10): meses de garantía y de
+// próxima revisión, enteros 1-120 o null. Solo sirven para pre-seleccionar
+// un botón en «Terminar trabajo»; nunca se aplican sin que el profesional
+// pulse Confirmar.
+function sugerenciasFinalizacion(data) {
+  return {
+    garantiaMesesSugerida: finTrabajo.sanearMesesSugeridos(data?.garantiaMesesSugerida),
+    revisionMesesSugerida: finTrabajo.sanearMesesSugeridos(data?.revisionMesesSugerida),
+  };
+}
+
 exports.crearPresupuesto = onCall({ region: REGION }, async (request) => {
   if (!request.auth) throw new HttpsError('unauthenticated', 'Debes estar autenticado.');
   const uid = request.auth.uid;
@@ -1936,6 +1948,7 @@ exports.crearPresupuesto = onCall({ region: REGION }, async (request) => {
     notas: typeof notas === 'string' ? notas.trim().slice(0, 1000) : null,
     presupuestoAnteriorId: null,
     ...totales,
+    ...sugerenciasFinalizacion(request.data),
     creadoPorUid: uid,
     fechaCreacion: FieldValue.serverTimestamp(),
     fechaEnvio: null,
@@ -2134,6 +2147,7 @@ exports.crearNuevaVersionPresupuesto = onCall({ region: REGION }, async (request
     notas: typeof notas === 'string' ? notas.trim().slice(0, 1000) : null,
     presupuestoAnteriorId,
     ...totales,
+    ...sugerenciasFinalizacion(request.data),
     creadoPorUid: uid,
     fechaCreacion: FieldValue.serverTimestamp(),
     fechaEnvio: null,
@@ -2191,6 +2205,7 @@ exports.crearCambioAlcance = onCall({ region: REGION }, async (request) => {
     importeAdicional: importe,
     tiempoAdicionalHoras: tiempoAdicionalHoras == null ? null : Number(tiempoAdicionalHoras),
     presupuestoId: typeof presupuestoId === 'string' ? presupuestoId : null,
+    ...sugerenciasFinalizacion(request.data),
     estado: 'pendiente',
     creadoPorUid: uid,
     createdAt: FieldValue.serverTimestamp(),
@@ -4037,7 +4052,9 @@ Devuelve EXCLUSIVAMENTE un objeto JSON con esta forma exacta, sin texto adiciona
   "titulo": "título breve (máximo 8 palabras) del trabajo o del cambio que describe el documento, o null",
   "descripcion": "resumen en 1-3 frases de lo que se presupuesta, se cambia o se factura, o null",
   "notas": "condiciones o notas del documento (validez, plazos, forma de pago, exclusiones), o null",
-  "lineas": [{"descripcion": "texto de la partida", "cantidad": numero, "precioUnitario": numero SIN IVA, "ivaPorcentaje": 0|4|10|21 o null}] o null
+  "lineas": [{"descripcion": "texto de la partida", "cantidad": numero, "precioUnitario": numero SIN IVA, "ivaPorcentaje": 0|4|10|21 o null}] o null,
+  "garantiaMeses": numero entero de meses de garantía que ofrece el emisor sobre su trabajo, o null,
+  "revisionMeses": numero entero de meses hasta la próxima revisión o mantenimiento que recomienda el documento, o null
 }
 Reglas estrictas:
 - Nunca inventes un dato que no puedas leer en el documento: si no se ve o no aparece, usa null.
@@ -4046,6 +4063,7 @@ Reglas estrictas:
 - "elementoSugerido" debe ser EXACTAMENTE uno de los nombres de la lista de abajo, o null si ninguno encaja -- nunca inventes un nombre nuevo aquí.
 - "proveedorSugerido" debe ser EXACTAMENTE uno de los nombres de la lista de contactos de abajo, o null si ninguno encaja razonablemente o la lista está vacía -- nunca inventes un nombre nuevo aquí. Tolera diferencias pequeñas de mayúsculas, espacios o errores de OCR entre el "proveedor" que extraes del documento y el nombre del contacto, pero si dudas entre varios contactos o el parecido es solo superficial, usa null en vez de arriesgar una coincidencia equivocada -- "proveedor" (el texto libre) nunca depende de este campo, ya lo rellenas igual.
 - "confianza" baja significa que la imagen es difícil de leer o el documento es ambiguo.
+- "garantiaMeses" y "revisionMeses" solo si el documento los dice expresamente (p. ej. "garantía de 2 años" = 24, "revisión anual" = 12); si no aparecen, null.
 - "lineas" solo si el documento enumera partidas con su precio (máximo 50, en el orden del documento). "precioUnitario" es el precio de UNA unidad sin IVA; si solo aparece el importe de la partida, cantidad 1 y ese importe. "ivaPorcentaje" solo si el documento lo indica (0, 4, 10 o 21); si no, null. Si el documento solo trae un total sin partidas, "lineas" es null -- nunca repartas el total en partidas inventadas.
 Elementos existentes en esta casa: ${listaElementos.length ? listaElementos.join(', ') : '(ninguno todavía)'}
 Contactos ya guardados en esta casa: ${listaContactos.length ? listaContactos.join(', ') : '(ninguno todavía)'}`;
@@ -4115,7 +4133,8 @@ Contactos ya guardados en esta casa: ${listaContactos.length ? listaContactos.jo
     const data = await res.json();
     const textoRespuesta = data.content?.[0]?.text || '{}';
     const parsed = _parsearJsonDeRespuestaIA(textoRespuesta);
-    // Solo se sanean los campos nuevos (lineas/titulo/descripcion/notas);
+    // Solo se sanean los campos nuevos (lineas/titulo/descripcion/notas,
+    // garantiaMeses/revisionMeses);
     // el resto llega igual que siempre (ver sugerencia_documento.js).
     if (parsed) return { ok: true, sugerencia: sanearSugerenciaDocumento(parsed) };
 
