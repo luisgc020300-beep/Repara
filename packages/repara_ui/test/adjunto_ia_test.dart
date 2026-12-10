@@ -26,6 +26,15 @@ double totalServidor(List<LineaPresupuesto> lineas) {
 }
 
 void main() {
+  // OJO, orden de inicialización: cloud_firestore guarda su fábrica de
+  // FieldValue en un `static final` la PRIMERA vez que se crea un FieldValue
+  // en el isolate. FakeFirebaseFirestore cambia esa fábrica al construirse,
+  // pero si antes algún test ya llamó a Documento.toMap() (que usa
+  // FieldValue.serverTimestamp()), queda fijada la del canal real y el fake
+  // falla al escribir (cast a MockFieldValuePlatform). Crear un fake aquí,
+  // antes de cualquier test, fija la fábrica del fake para todo el archivo.
+  setUpAll(() => FakeFirebaseFirestore());
+
   group('lineasDesdeSugerencia', () {
     test('usa las partidas de la IA; IVA 21 % si el documento no lo dice', () {
       final lineas = lineasDesdeSugerencia(
@@ -354,7 +363,7 @@ void main() {
         sugerencia: const SugerenciaIA(tipo: TipoDocumento.otro, importe: 80),
       );
 
-      expect(id, isNotNull);
+      expect(id, isNotNull, reason: 'Error al guardar: $registrados');
       final snap = await db.collection('casas').doc('c1').collection('documentos').doc(id).get();
       final data = snap.data()!;
       expect(data['createdBy'], 'pro-1');
@@ -407,6 +416,15 @@ void main() {
 
   // CEO, 2026-12-10: el justificante de un pago también va a Documentos.
   group('justificante de pago', () {
+    late List<Object> registrados;
+
+    // Un fallo se registra aquí, no en Crashlytics (no hay Firebase en el
+    // test): así, si algo falla, el test dice qué.
+    setUp(() {
+      registrados = [];
+      AppError.debugRegistrar = (e, _) => registrados.add(e);
+    });
+
     tearDown(() {
       AppError.debugRegistrar = null;
       DocumentoService.debugFirestoreOverride = null;
@@ -444,6 +462,7 @@ void main() {
         fecha: DateTime(2026, 12, 9),
       );
 
+      expect(id, isNotNull, reason: 'Error al guardar: $registrados');
       final data = (await db.collection('casas').doc('c1').collection('documentos').doc(id).get()).data()!;
       expect(data['tipo'], 'justificante');
       expect(data['url'], url);
@@ -475,8 +494,6 @@ void main() {
     });
 
     test('si falla, no tumba el pago y queda registrado', () async {
-      final registrados = <Object>[];
-      AppError.debugRegistrar = (e, _) => registrados.add(e);
       final id = await guardarJustificanteDePago(
         casaId: 'c1',
         elementoId: 'e1',
