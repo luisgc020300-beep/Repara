@@ -586,6 +586,7 @@ class ElementoDetailScreen extends StatelessWidget {
                 ),
               const SizedBox(height: 16),
               _TarjetaMantenimiento(
+                casaId: casa.id,
                 elemento: elemento,
                 onEditar: () => _editarMantenimiento(context, elemento),
                 onMarcarHecha: () => _marcarRevisionHecha(context, elemento),
@@ -1344,11 +1345,13 @@ class _TarjetaInformacion extends StatelessWidget {
 /// todo en una sola fila, para que el texto no se apriete contra el botón.
 class _TarjetaMantenimiento extends StatelessWidget {
   const _TarjetaMantenimiento({
+    required this.casaId,
     required this.elemento,
     required this.onEditar,
     required this.onMarcarHecha,
   });
 
+  final String casaId;
   final Elemento elemento;
   final VoidCallback onEditar;
   final VoidCallback onMarcarHecha;
@@ -1428,11 +1431,13 @@ class _TarjetaMantenimiento extends StatelessWidget {
           ),
           // Aviso de revisión (recordarMantenimientoPendiente) abre esta
           // pantalla: desde aquí se llama o se escribe por WhatsApp al
-          // profesional que la recomendó, sin chat dentro de Repara.
-          if (elemento.revisionRecomendadaVigente?.tieneTelefono ?? false) ...[
-            const SizedBox(height: 8),
-            BotonContactarProfesional(declaracion: elemento.revisionRecomendadaVigente!),
-          ],
+          // profesional que la recomendó, sin chat dentro de Repara, con el
+          // teléfono que el propietario tiene en sus contactos (si lo tiene).
+          if (elemento.revisionRecomendadaVigente != null)
+            BotonContactarProfesional(
+              casaId: casaId,
+              declaracion: elemento.revisionRecomendadaVigente!,
+            ),
         ],
       ),
     );

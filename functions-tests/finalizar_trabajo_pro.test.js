@@ -71,7 +71,9 @@ test('finalizarTrabajoPro: guarda la garantía declarada en el registro y en el 
   assert.equal(r.revisionMeses, 6);
   assert.equal(r.garantiaHasta.toMillis(), result.garantiaHasta);
   assert.equal(r.proximaRevision.toMillis(), result.proximaRevision);
-  assert.deepEqual(r.garantiaDeclaradaPor, { uid: pro.uid, nombre: 'Fontanería Pérez', telefono: '600111222' });
+  // El teléfono de la ficha privada del profesional nunca se copia (CEO,
+  // 2026-12-10, decisión 4).
+  assert.deepEqual(r.garantiaDeclaradaPor, { uid: pro.uid, nombre: 'Fontanería Pérez' });
 
   const el = (await elementoDoc(casaId, elementoId).get()).data();
   assert.equal(el.garantiaHasta.toMillis(), result.garantiaHasta);
@@ -79,7 +81,8 @@ test('finalizarTrabajoPro: guarda la garantía declarada en el registro y en el 
   assert.equal(el.garantiaDeclaradaPor.registroId, registroId);
   assert.equal(el.garantiaDeclaradaPor.hasta.toMillis(), result.garantiaHasta);
   assert.equal(el.proximoMantenimiento.toMillis(), result.proximaRevision);
-  assert.equal(el.revisionRecomendadaPor.telefono, '600111222');
+  assert.equal(el.revisionRecomendadaPor.telefono, undefined);
+  assert.equal(el.garantiaDeclaradaPor.telefono, undefined);
   assert.equal(el.intervaloMantenimientoMeses, 6);
 
   const historial = await leerHistorial(casaId, elementoId, registroId);

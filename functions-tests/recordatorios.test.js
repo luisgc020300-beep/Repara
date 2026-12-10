@@ -374,7 +374,7 @@ test('21. el aviso de mantenimiento nombra al profesional que recomendó la revi
   await elementoRef(casaId, elementoId).update({
     nombre: 'Caldera',
     proximoMantenimiento: fecha,
-    revisionRecomendadaPor: { uid: 'pro-x', nombre: 'Fontanería Pérez', telefono: '600111222', fecha },
+    revisionRecomendadaPor: { uid: 'pro-x', nombre: 'Fontanería Pérez', fecha },
   });
 
   await _enviarRecordatoriosParaTests(ahoraMs);

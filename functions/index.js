@@ -3064,14 +3064,12 @@ exports.finalizarTrabajoPro = onCall({ region: REGION }, async (request) => {
     throw new HttpsError('invalid-argument', 'Alguna foto no es válida.');
   }
 
-  // Nombre y teléfono de la ficha del profesional (profesionales/{uid}, que
-  // el propietario no puede leer): se copian para que Hogar muestre
-  // «Declarada por …» y el botón de contacto del aviso de revisión.
-  const profSnap = await db.collection('profesionales').doc(uid).get();
+  // Solo el nombre, para que Hogar muestre «Declarada por …». El teléfono
+  // de la ficha privada (profesionales/{uid}) NO se copia (CEO, 2026-12-10,
+  // decisión 4): el botón «Contactar» de Hogar usa el teléfono que el
+  // propietario ya tiene guardado en los contactos de su casa.
   const nombre = await nombreActorProfesional(uid);
-  const telefonoFicha = profSnap.exists && typeof profSnap.data().telefono === 'string'
-    ? profSnap.data().telefono.trim().slice(0, 40) : '';
-  const declaradaPor = { uid, nombre: nombre || null, ...(telefonoFicha ? { telefono: telefonoFicha } : {}) };
+  const declaradaPor = { uid, nombre: nombre || null };
 
   const finMs = finTrabajo.msDia(fin);
   const garantiaHastaMs = garantiaMeses > 0 ? finTrabajo.msDia(finTrabajo.sumarMeses(fin, garantiaMeses)) : null;

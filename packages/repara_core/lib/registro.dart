@@ -137,13 +137,14 @@ class ProfesionalRegistro {
 
 /// Quién declaró una garantía o recomendó una revisión al terminar un
 /// trabajo en Pro (CEO, 2026-12-10). Lo escribe solo la Cloud Function
-/// finalizarTrabajoPro con los datos de la ficha del profesional; Repara no
-/// emite ni valida la garantía, solo deja constancia de quién la dio.
+/// finalizarTrabajoPro (uid y nombre, nunca el teléfono de su ficha
+/// privada: para contactarle, Hogar usa el contacto que el propietario ya
+/// tiene guardado); Repara no emite ni valida la garantía, solo deja
+/// constancia de quién la dio.
 class DeclaracionProfesional {
   const DeclaracionProfesional({
     required this.nombre,
     this.uid,
-    this.telefono,
     this.registroId,
     this.alcance,
     this.fecha,
@@ -151,7 +152,6 @@ class DeclaracionProfesional {
 
   final String nombre;
   final String? uid;
-  final String? telefono;
   final String? registroId;
   final String? alcance;
 
@@ -159,8 +159,6 @@ class DeclaracionProfesional {
   /// declaró. Si el propietario la cambia luego, deja de coincidir con la
   /// del elemento y [vigentePara] devuelve false.
   final DateTime? fecha;
-
-  bool get tieneTelefono => (telefono ?? '').trim().isNotEmpty;
 
   /// true si esta declaración corresponde a [fechaActual] (mismo día).
   bool vigentePara(DateTime? fechaActual) {
@@ -180,7 +178,6 @@ class DeclaracionProfesional {
     return DeclaracionProfesional(
       nombre: nombre.trim(),
       uid: raw['uid'] as String?,
-      telefono: raw['telefono'] as String?,
       registroId: raw['registroId'] as String?,
       alcance: raw['alcance'] as String?,
       fecha: fecha is Timestamp ? fecha.toDate() : null,

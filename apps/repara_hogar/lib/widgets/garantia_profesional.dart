@@ -3,9 +3,9 @@
 // Lo que el profesional declaró al terminar un trabajo en Pro (CEO,
 // 2026-12-10), visto desde Hogar: garantía con su fecha de fin y «Declarada
 // por …», próxima revisión recomendada, fotos del final y un botón para
-// contactar con él (teléfono o WhatsApp de su ficha; nunca un chat dentro
-// de Repara). Repara no emite la garantía: solo deja constancia de quién
-// la dio.
+// contactar con él (teléfono o WhatsApp del contacto que el propietario ya
+// tiene guardado en su casa; nunca un chat dentro de Repara). Repara no
+// emite la garantía: solo deja constancia de quién la dio.
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -15,7 +15,9 @@ import 'package:repara_core/registro.dart';
 import 'package:repara_ui/foto_ampliada_screen.dart';
 import 'package:repara_ui/ios_list.dart';
 
+import '../models/contacto.dart';
 import '../screens/contacto_acciones.dart' show filasInteraccionTelefono;
+import '../services/contacto_service.dart';
 
 String _fecha(DateTime d) => DateFormat('d MMMM yyyy', 'es_ES').format(d);
 
@@ -42,45 +44,85 @@ class LineaDeclaradaPor extends StatelessWidget {
   }
 }
 
-/// «Contactar con <profesional>»: abre Llamar / WhatsApp (los mismos que en
-/// Contactos). No se pinta si su ficha no tiene teléfono.
-class BotonContactarProfesional extends StatelessWidget {
-  const BotonContactarProfesional({required this.declaracion, super.key});
+/// El contacto de la libreta de ESTA casa que corresponde al profesional
+/// que declaró (CEO, 2026-12-10, decisión 4): solo el vinculado de verdad a
+/// su cuenta (`profesionalUidVinculado`, que escribe responderInvitacion),
+/// nunca por parecido de nombre, y solo si tiene teléfono. Null si el
+/// propietario no lo tiene guardado.
+Contacto? contactoDelProfesional(List<Contacto> contactos, DeclaracionProfesional declaracion) {
+  final uid = declaracion.uid;
+  if (uid == null || uid.isEmpty) return null;
+  for (final c in contactos) {
+    if (c.profesionalUidVinculado == uid && c.telefono.trim().isNotEmpty) return c;
+  }
+  return null;
+}
 
+/// «Contactar con <profesional>»: abre Llamar / WhatsApp (los mismos que en
+/// Contactos) con el teléfono que el propietario ya tiene guardado de él en
+/// los contactos de la casa. Nunca usa el teléfono de la ficha privada del
+/// profesional: si no lo tiene guardado, no se pinta (la línea «Recomendada
+/// por …» ya dice quién es).
+class BotonContactarProfesional extends StatefulWidget {
+  const BotonContactarProfesional({required this.casaId, required this.declaracion, super.key});
+
+  final String casaId;
   final DeclaracionProfesional declaracion;
 
   @override
+  State<BotonContactarProfesional> createState() => _BotonContactarProfesionalState();
+}
+
+class _BotonContactarProfesionalState extends State<BotonContactarProfesional> {
+  late Stream<List<Contacto>> _contactos = ContactoService.streamContactos(widget.casaId);
+
+  @override
+  void didUpdateWidget(BotonContactarProfesional old) {
+    super.didUpdateWidget(old);
+    if (old.casaId != widget.casaId) _contactos = ContactoService.streamContactos(widget.casaId);
+  }
+
+  @override
   Widget build(BuildContext context) {
-    if (!declaracion.tieneTelefono) return const SizedBox.shrink();
-    return OutlinedButton.icon(
-      key: const ValueKey('contactar-profesional'),
-      icon: const Icon(Icons.call_outlined, size: 16),
-      label: Text('Contactar con ${declaracion.nombre}', overflow: TextOverflow.ellipsis),
-      onPressed: () => showModalBottomSheet<void>(
-        context: context,
-        builder: (ctx) => SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(ReparaSpace.s4, ReparaSpace.s4, ReparaSpace.s4, ReparaSpace.s4),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(declaracion.nombre, style: Theme.of(ctx).textTheme.titleMedium),
-                Text(declaracion.telefono!, style: Theme.of(ctx).textTheme.bodySmall),
-                const SizedBox(height: ReparaSpace.s3),
-                IosSection(
-                  rows: filasInteraccionTelefono(
-                    context: context,
-                    nombre: declaracion.nombre,
-                    telefono: declaracion.telefono!,
-                    antesDeCadaAccion: () => Navigator.pop(ctx),
+    return StreamBuilder<List<Contacto>>(
+      stream: _contactos,
+      builder: (context, snap) {
+        final contacto = contactoDelProfesional(snap.data ?? const [], widget.declaracion);
+        if (contacto == null) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: OutlinedButton.icon(
+            key: const ValueKey('contactar-profesional'),
+            icon: const Icon(Icons.call_outlined, size: 16),
+            label: Text('Contactar con ${widget.declaracion.nombre}', overflow: TextOverflow.ellipsis),
+            onPressed: () => showModalBottomSheet<void>(
+              context: context,
+              builder: (ctx) => SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(ReparaSpace.s4, ReparaSpace.s4, ReparaSpace.s4, ReparaSpace.s4),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(contacto.nombre, style: Theme.of(ctx).textTheme.titleMedium),
+                      Text(contacto.telefono, style: Theme.of(ctx).textTheme.bodySmall),
+                      const SizedBox(height: ReparaSpace.s3),
+                      IosSection(
+                        rows: filasInteraccionTelefono(
+                          context: context,
+                          nombre: contacto.nombre,
+                          telefono: contacto.telefono,
+                          antesDeCadaAccion: () => Navigator.pop(ctx),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-              ],
+              ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }
