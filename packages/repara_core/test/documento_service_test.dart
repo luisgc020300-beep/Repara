@@ -52,6 +52,49 @@ void main() {
       expect(sugerencia.proveedor, 'Texto exacto leído del documento');
       expect(sugerencia.proveedorSugerido, isNull);
     });
+
+    // «Añadir foto o documento» en Pro (diciembre 2026): partidas, título,
+    // descripción y notas, opcionales y retrocompatibles.
+    test('sin los campos nuevos (servidor antiguo) quedan en null', () {
+      final sugerencia = SugerenciaIA.fromMap({'tipo': 'presupuesto', 'importe': 121});
+      expect(sugerencia.lineas, isNull);
+      expect(sugerencia.titulo, isNull);
+      expect(sugerencia.descripcion, isNull);
+      expect(sugerencia.notas, isNull);
+      expect(sugerencia.importe, 121);
+    });
+
+    test('lee las partidas, también con mapas sin tipar (iOS)', () {
+      final sugerencia = SugerenciaIA.fromMap({
+        'tipo': 'presupuesto',
+        'titulo': 'Cambio de grifo',
+        'descripcion': 'Sustitución del grifo de la cocina.',
+        'notas': 'Validez 30 días.',
+        'lineas': <Object?>[
+          <Object?, Object?>{'descripcion': 'Grifo', 'cantidad': 1, 'precioUnitario': 89.9, 'ivaPorcentaje': 21},
+          <Object?, Object?>{'descripcion': 'Mano de obra', 'cantidad': 2, 'precioUnitario': 35, 'ivaPorcentaje': null},
+          <Object?, Object?>{'descripcion': '', 'cantidad': 1, 'precioUnitario': 5},
+          'basura',
+        ],
+      });
+      expect(sugerencia.titulo, 'Cambio de grifo');
+      expect(sugerencia.notas, 'Validez 30 días.');
+      expect(sugerencia.lineas, hasLength(2));
+      expect(sugerencia.lineas![0].precioUnitario, 89.9);
+      expect(sugerencia.lineas![0].ivaPorcentaje, 21);
+      expect(sugerencia.lineas![1].cantidad, 2);
+      expect(sugerencia.lineas![1].ivaPorcentaje, isNull);
+    });
+
+    test('una lista sin ninguna partida válida se lee como null', () {
+      final sugerencia = SugerenciaIA.fromMap({
+        'tipo': 'presupuesto',
+        'lineas': [
+          {'descripcion': 'Sin precio'},
+        ],
+      });
+      expect(sugerencia.lineas, isNull);
+    });
   });
 
   group('streamDocumentos con elemento + registro (consulta de Pro)', () {

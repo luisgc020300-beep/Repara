@@ -11,6 +11,44 @@ import 'package:repara_core/documento.dart';
 import 'package:repara_core/stream_error_logging.dart';
 import 'package:repara_core/stream_sharing.dart';
 
+/// Partida de un presupuesto leída por la IA (classifyDocument, diciembre
+/// 2026). Ya viene saneada del servidor (functions/sugerencia_documento.js):
+/// cantidad > 0, precio sin IVA y no negativo, IVA en {0, 4, 10, 21} o null
+/// si el documento no lo dice. Solo es una propuesta: el profesional la ve y
+/// la edita antes de enviar nada.
+class LineaSugerida {
+  const LineaSugerida({
+    required this.descripcion,
+    required this.cantidad,
+    required this.precioUnitario,
+    this.ivaPorcentaje,
+  });
+
+  final String descripcion;
+  final double cantidad;
+  final double precioUnitario;
+  final double? ivaPorcentaje;
+
+  /// Null si la línea no trae lo mínimo (descripción y precio) -- se
+  /// descarta en vez de reventar toda la sugerencia.
+  static LineaSugerida? fromMap(Object? raw) {
+    if (raw is! Map) return null;
+    final descripcion = raw['descripcion'];
+    final precio = raw['precioUnitario'];
+    final cantidad = raw['cantidad'];
+    final iva = raw['ivaPorcentaje'];
+    if (descripcion is! String || descripcion.trim().isEmpty) return null;
+    if (precio is! num || !precio.isFinite || precio < 0) return null;
+    final cant = cantidad is num && cantidad.isFinite && cantidad > 0 ? cantidad.toDouble() : 1.0;
+    return LineaSugerida(
+      descripcion: descripcion.trim(),
+      cantidad: cant,
+      precioUnitario: precio.toDouble(),
+      ivaPorcentaje: iva is num && iva.isFinite ? iva.toDouble() : null,
+    );
+  }
+}
+
 class SugerenciaIA {
   const SugerenciaIA({
     required this.tipo,
@@ -29,6 +67,10 @@ class SugerenciaIA {
     this.elementoSugerido,
     this.proveedorSugerido,
     this.confianza,
+    this.titulo,
+    this.descripcion,
+    this.notas,
+    this.lineas,
   });
 
   final TipoDocumento tipo;
@@ -53,6 +95,16 @@ class SugerenciaIA {
   final String? proveedorSugerido;
   final String? confianza;
 
+  // Campos opcionales nuevos (diciembre 2026, «Añadir foto o documento» en
+  // el presupuesto y el cambio de alcance de Pro). Un servidor antiguo no
+  // los manda: quedan en null y todo sigue como antes.
+  final String? titulo;
+  final String? descripcion;
+  final String? notas;
+
+  /// Null si el documento no enumera partidas (p. ej. solo trae el total).
+  final List<LineaSugerida>? lineas;
+
   factory SugerenciaIA.fromMap(Map<String, dynamic> map) {
     DateTime? parseFecha(String? s) => s == null ? null : DateTime.tryParse(s);
     return SugerenciaIA(
@@ -72,7 +124,17 @@ class SugerenciaIA {
       elementoSugerido: map['elementoSugerido'] as String?,
       proveedorSugerido: map['proveedorSugerido'] as String?,
       confianza: map['confianza'] as String?,
+      titulo: map['titulo'] is String ? map['titulo'] as String : null,
+      descripcion: map['descripcion'] is String ? map['descripcion'] as String : null,
+      notas: map['notas'] is String ? map['notas'] as String : null,
+      lineas: _parsearLineas(map['lineas']),
     );
+  }
+
+  static List<LineaSugerida>? _parsearLineas(Object? raw) {
+    if (raw is! List) return null;
+    final lineas = raw.map(LineaSugerida.fromMap).whereType<LineaSugerida>().toList();
+    return lineas.isEmpty ? null : lineas;
   }
 }
 
