@@ -363,3 +363,40 @@ test('20. un elemento archivado con mantenimiento vencido nunca avisa', async ()
   const notis = await leerNotificaciones(owner.uid);
   assert.equal(notis.some((n) => n.tipo === 'mantenimiento_pendiente'), false);
 });
+
+// «Terminar trabajo» de Pro (CEO, 2026-12-10): el aviso dice qué
+// profesional recomendó la revisión, solo si la fecha sigue siendo la suya.
+test('21. el aviso de mantenimiento nombra al profesional que recomendó la revisión', async () => {
+  const owner = await crearUsuario();
+  const { casaId, elementoId } = await sembrarRegistro({ ownerUid: owner.uid });
+  const ahoraMs = Date.now();
+  const fecha = new Date(ahoraMs + 3 * 24 * 60 * 60 * 1000);
+  await elementoRef(casaId, elementoId).update({
+    nombre: 'Caldera',
+    proximoMantenimiento: fecha,
+    revisionRecomendadaPor: { uid: 'pro-x', nombre: 'Fontanería Pérez', telefono: '600111222', fecha },
+  });
+
+  await _enviarRecordatoriosParaTests(ahoraMs);
+
+  const aviso = (await leerNotificaciones(owner.uid)).find((n) => n.tipo === 'mantenimiento_pendiente');
+  assert.ok(aviso);
+  assert.match(aviso.cuerpo, /Te la recomendó Fontanería Pérez\./);
+});
+
+test('22. si el propietario cambió la fecha, el aviso ya no nombra al profesional', async () => {
+  const owner = await crearUsuario();
+  const { casaId, elementoId } = await sembrarRegistro({ ownerUid: owner.uid });
+  const ahoraMs = Date.now();
+  await elementoRef(casaId, elementoId).update({
+    nombre: 'Caldera',
+    proximoMantenimiento: new Date(ahoraMs + 3 * 24 * 60 * 60 * 1000),
+    revisionRecomendadaPor: { uid: 'pro-x', nombre: 'Fontanería Pérez', fecha: new Date(ahoraMs + 90 * 24 * 60 * 60 * 1000) },
+  });
+
+  await _enviarRecordatoriosParaTests(ahoraMs);
+
+  const aviso = (await leerNotificaciones(owner.uid)).find((n) => n.tipo === 'mantenimiento_pendiente');
+  assert.ok(aviso);
+  assert.doesNotMatch(aviso.cuerpo, /recomendó/);
+});

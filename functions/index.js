@@ -3927,11 +3927,19 @@ async function recordarMantenimientoPendiente(ahoraMs) {
     const casaId = d.ref.parent.parent.id;
     const elementoId = d.id;
     const nombre = el.nombre || 'Un elemento';
-    const cuerpo = umbral === -1
+    // «Terminar trabajo» de Pro (CEO, 2026-12-10): si esta revisión la
+    // recomendó un profesional (y el propietario no ha cambiado la fecha
+    // después), se dice quién -- la pantalla que abre el aviso (ficha del
+    // elemento) tiene el botón para llamarle o escribirle por WhatsApp.
+    const recomendadaPor = el.revisionRecomendadaPor?.fecha?.isEqual?.(el.proximoMantenimiento)
+      ? (typeof el.revisionRecomendadaPor.nombre === 'string' ? el.revisionRecomendadaPor.nombre.trim() : '')
+      : '';
+    const base = umbral === -1
       ? `La revisión de "${nombre}" está pendiente desde hace días.`
       : umbral === 0
         ? `Toca revisar el mantenimiento de "${nombre}".`
         : `El mantenimiento de "${nombre}" está próximo.`;
+    const cuerpo = recomendadaPor ? `${base} Te la recomendó ${recomendadaPor}.` : base;
     const casaSnap = await db.collection('casas').doc(casaId).get();
     for (const memberUid of casaSnap.data()?.members || []) {
       await crearNotificacion(memberUid, 'mantenimiento_pendiente', 'Mantenimiento pendiente', cuerpo,
