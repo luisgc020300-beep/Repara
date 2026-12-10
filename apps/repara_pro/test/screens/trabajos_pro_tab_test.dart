@@ -406,4 +406,250 @@ void main() {
       expect(find.text('Tejas (privado)'), findsNothing);
     },
   );
+
+  group('importe a la derecha de cada fila (2026-12-10)', () {
+    /// Un solo trabajo compartido, con el Registro en [estado] y lo que
+    /// [extra] quiera añadir (presupuestos, cambios, pagos).
+    Future<FakeFirebaseFirestore> unTrabajo({
+      required String estado,
+      double? presupuesto,
+      Future<void> Function(DocumentReference<Map<String, dynamic>> r)? extra,
+    }) async {
+      final db = FakeFirebaseFirestore();
+      await db.collection('users').doc(_uid).set({
+        'registrosProRefs': [
+          {
+            'casaId': 'c1',
+            'elementoId': 'e1',
+            'elementoNombre': 'Caldera',
+            'registroId': 'r1',
+            'registroTitulo': 'Cambio de caldera',
+            'casaNombre': 'Casa Norte',
+          },
+        ],
+      });
+      final r = db
+          .collection('casas')
+          .doc('c1')
+          .collection('elementos')
+          .doc('e1')
+          .collection('registros')
+          .doc('r1');
+      await r.set({
+        'elementoNombre': 'Caldera',
+        'tipo': 'sustitucion',
+        'esConProfesional': true,
+        'titulo': 'Cambio de caldera',
+        'estado': estado,
+        'fecha': Timestamp.now(),
+        // Como lo deja el servidor: aceptado + cambios aprobados.
+        if (presupuesto != null) 'presupuesto': presupuesto,
+      });
+      await extra?.call(r);
+      return db;
+    }
+
+    Future<void> aceptado(
+      DocumentReference<Map<String, dynamic>> r,
+      double total,
+    ) => r.collection('presupuestos').doc('p1').set({
+      'numero': 1,
+      'version': 1,
+      'estado': 'aceptado',
+      'lineas': [],
+      'subtotal': total,
+      'iva': 0,
+      'total': total,
+      'fechaCreacion': Timestamp.now(),
+    });
+
+    Future<void> abrir(WidgetTester tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildReparaLightTheme(),
+          home: const TrabajosProTab(),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets(
+      'con saldo por cobrar: «Pendiente» con coma decimal, en color de aviso y leído por el lector',
+      (tester) async {
+        final semantics = tester.ensureSemantics();
+        final db = await unTrabajo(
+          estado: 'pendientePago',
+          presupuesto: 1240,
+          extra: (r) async {
+            await aceptado(r, 1000);
+            await r.collection('cambiosAlcance').doc('ca1').set({
+              'titulo': 'Válvula extra',
+              'estado': 'aprobado',
+              'importeAdicional': 240,
+              'createdAt': Timestamp.now(),
+            });
+            await r.collection('pagos').doc('pg1').set({
+              'fecha': Timestamp.now(),
+              'importe': 920,
+            });
+          },
+        );
+        _usar(db);
+        await abrir(tester);
+
+        final importe = find.text('Pendiente 320,00 €');
+        expect(importe, findsOneWidget);
+        expect(
+          tester.widget<Text>(importe).style?.color,
+          ReparaColors.light.warningText,
+        );
+        expect(
+          find.bySemanticsLabel(RegExp('Pendiente de cobro: 320,00 €')),
+          findsOneWidget,
+        );
+
+        // También en el Tablero, en su columna.
+        tester.view.physicalSize = const Size(2400, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Ver como tablero'));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.widgetWithText(ChoiceChip, 'Pendiente de cobro (1)'),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Pendiente 320,00 €'), findsOneWidget);
+        semantics.dispose();
+      },
+    );
+
+    testWidgets(
+      'sin nada por cobrar todavía: el total acordado (aceptado + cambios aprobados)',
+      (tester) async {
+        final semantics = tester.ensureSemantics();
+        final db = await unTrabajo(
+          estado: 'enCurso',
+          presupuesto: 1240,
+          extra: (r) async {
+            await aceptado(r, 1000);
+            await r.collection('cambiosAlcance').doc('ca1').set({
+              'titulo': 'Válvula extra',
+              'estado': 'aprobado',
+              'importeAdicional': 240,
+              'createdAt': Timestamp.now(),
+            });
+            // Un cambio rechazado no suma.
+            await r.collection('cambiosAlcance').doc('ca2').set({
+              'titulo': 'Termostato',
+              'estado': 'rechazado',
+              'importeAdicional': 90,
+              'createdAt': Timestamp.now(),
+            });
+          },
+        );
+        _usar(db);
+        await abrir(tester);
+
+        expect(find.text('1.240,00 €'), findsOneWidget);
+        expect(find.textContaining('Pendiente'), findsNothing);
+        expect(find.bySemanticsLabel(RegExp('Total: 1.240,00 €')), findsOneWidget);
+        semantics.dispose();
+      },
+    );
+
+    testWidgets('sin presupuesto aceptado: ningún importe', (tester) async {
+      final db = await unTrabajo(
+        estado: 'nuevo',
+        extra: (r) => r.collection('presupuestos').doc('p1').set({
+          'numero': 1,
+          'version': 1,
+          'estado': 'enviado',
+          'lineas': [],
+          'subtotal': 500,
+          'iva': 0,
+          'total': 500,
+          'fechaCreacion': Timestamp.now(),
+        }),
+      );
+      _usar(db);
+      await abrir(tester);
+
+      expect(find.text('Cambio de caldera'), findsOneWidget);
+      expect(find.textContaining('€'), findsNothing);
+    });
+
+    testWidgets(
+      'privado: su importe estimado; vinculado o sin estimado, nada',
+      (tester) async {
+        final semantics = tester.ensureSemantics();
+        final db = FakeFirebaseFirestore();
+        await db.collection('users').doc(_uid).set({'registrosProRefs': []});
+        _usar(db);
+        await TrabajoProfesionalService.crear(
+          const TrabajoProfesional(
+            id: '',
+            clienteId: 'cliente-1',
+            clienteNombre: 'Ana',
+            titulo: 'Con estimado',
+            tipo: TipoRegistro.reparacion,
+            estado: EstadoTrabajoProfesional.abierto,
+            presupuestoEstimado: 300,
+          ),
+        );
+        await TrabajoProfesionalService.crear(
+          const TrabajoProfesional(
+            id: '',
+            clienteId: 'cliente-1',
+            clienteNombre: 'Ana',
+            titulo: 'Sin estimado',
+            tipo: TipoRegistro.reparacion,
+            estado: EstadoTrabajoProfesional.abierto,
+          ),
+        );
+        await abrir(tester);
+
+        expect(find.text('Con estimado'), findsOneWidget);
+        expect(find.text('Sin estimado'), findsOneWidget);
+        expect(find.text('≈ 300,00 €'), findsOneWidget);
+        expect(find.textContaining('€'), findsOneWidget);
+        expect(
+          find.bySemanticsLabel(RegExp('Importe estimado: 300,00 €')),
+          findsOneWidget,
+        );
+        semantics.dispose();
+      },
+    );
+
+    testWidgets(
+      'móvil estrecho con texto del sistema grande: no desborda',
+      (tester) async {
+        tester.view.physicalSize = const Size(360, 640);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+        final db = await unTrabajo(
+          estado: 'pendientePago',
+          presupuesto: 123456.78,
+          extra: (r) => aceptado(r, 123456.78),
+        );
+        _usar(db);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildReparaLightTheme(),
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: const TextScaler.linear(1.3)),
+              child: child!,
+            ),
+            home: const TrabajosProTab(),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(find.text('Pendiente 123.456,78 €'), findsOneWidget);
+      },
+    );
+  });
 }
