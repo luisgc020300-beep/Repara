@@ -39,6 +39,7 @@ import 'package:repara_ui/app_dialog.dart';
 import 'package:repara_ui/app_error.dart';
 import 'package:repara_ui/ayuda_primer_uso.dart';
 import '../widgets/documento_abrir.dart';
+import '../widgets/garantia_profesional.dart';
 import 'package:repara_ui/estado_registro_chip.dart' show nombreEstadoRegistro;
 import 'package:repara_ui/foto_ampliada_screen.dart';
 import 'package:repara_ui/ios_list.dart';
@@ -573,6 +574,16 @@ class ElementoDetailScreen extends StatelessWidget {
               ),
               const SizedBox(height: 20),
               _TarjetaInformacion(elemento: elemento),
+              // Garantía declarada al terminar un trabajo en Pro (CEO,
+              // 2026-12-10). Solo si sigue siendo la fecha que declaró.
+              if (elemento.garantiaDeclaradaVigente != null)
+                Padding(
+                  key: const ValueKey('elemento-garantia-declarada'),
+                  padding: const EdgeInsets.only(top: 8, left: 4),
+                  child: LineaDeclaradaPor(
+                    texto: 'Garantía declarada por ${elemento.garantiaDeclaradaVigente!.nombre}',
+                  ),
+                ),
               const SizedBox(height: 16),
               _TarjetaMantenimiento(
                 elemento: elemento,
@@ -1386,6 +1397,13 @@ class _TarjetaMantenimiento extends StatelessWidget {
               ),
             ],
           ),
+          if (elemento.revisionRecomendadaVigente != null) ...[
+            const SizedBox(height: 8),
+            LineaDeclaradaPor(
+              key: const ValueKey('elemento-revision-recomendada'),
+              texto: 'Recomendada por ${elemento.revisionRecomendadaVigente!.nombre}',
+            ),
+          ],
           const SizedBox(height: 12),
           Row(
             children: [
@@ -1408,6 +1426,13 @@ class _TarjetaMantenimiento extends StatelessWidget {
               ],
             ],
           ),
+          // Aviso de revisión (recordarMantenimientoPendiente) abre esta
+          // pantalla: desde aquí se llama o se escribe por WhatsApp al
+          // profesional que la recomendó, sin chat dentro de Repara.
+          if (elemento.revisionRecomendadaVigente?.tieneTelefono ?? false) ...[
+            const SizedBox(height: 8),
+            BotonContactarProfesional(declaracion: elemento.revisionRecomendadaVigente!),
+          ],
         ],
       ),
     );

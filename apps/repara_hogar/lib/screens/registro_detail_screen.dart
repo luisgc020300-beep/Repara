@@ -39,6 +39,7 @@ import 'package:repara_core/design_tokens.dart';
 import 'package:repara_ui/app_dialog.dart';
 import 'package:repara_ui/app_error.dart';
 import '../widgets/documento_abrir.dart';
+import '../widgets/garantia_profesional.dart';
 import 'package:repara_ui/cambio_alcance_section.dart';
 import 'package:repara_ui/cita_section.dart';
 import 'package:repara_ui/estado_registro_chip.dart';
@@ -1043,6 +1044,15 @@ class _ResumenTab extends StatelessWidget {
               ? registro.listaProfesionales.map((p) => p.nombre).join(', ')
               : null,
         ),
+        // Garantía, próxima revisión y fotos que declaró el profesional al
+        // terminar en Pro (CEO, 2026-12-10).
+        if (SeccionFinTrabajo.tieneContenido(registro)) ...[
+          const SizedBox(height: 20),
+          SeccionFinTrabajo(
+            key: const ValueKey('resumen-fin-trabajo'),
+            registro: registro,
+          ),
+        ],
         const SizedBox(height: 20),
         _TarjetaMantenimiento(
           key: const ValueKey('resumen-mantenimiento'),
