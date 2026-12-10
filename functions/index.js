@@ -15,6 +15,7 @@ const { getStorage } = require('firebase-admin/storage');
 const crypto = require('crypto');
 const { sanearSugerenciaDocumento } = require('./sugerencia_documento');
 const finTrabajo = require('./finalizar_trabajo');
+const origenDocumento = require('./origen_documento');
 
 // Guard idempotente (noviembre 2026): en producción nunca hay una app por
 // defecto ya creada, así que esto sigue llamando a initializeApp() exacto
@@ -3628,6 +3629,21 @@ exports.onPagoEscritoHistorial = onDocumentWritten(
 // cuelga de un registro concreto (uno suelto de la casa/elemento, sin
 // registroId, no tiene "al otro lado" a quien avisar) y ese registro tiene
 // un profesional vinculado -- documento añadido (noviembre 2026).
+async function adjuntoDeAccionQueYaAvisa(regRef, registro, doc) {
+  const origen = origenDocumento.sanearOrigen(doc.origen);
+  if (origen === 'manual') return false;
+  let entidad = null;
+  const coleccion = origenDocumento.coleccionDeOrigen(origen);
+  if (coleccion) {
+    const origenId = doc.origenId;
+    // Un id de documento válido: nada de rutas ni valores raros.
+    if (typeof origenId !== 'string' || !origenId || origenId.length > 200 || origenId.includes('/')) return false;
+    const snap = await regRef.collection(coleccion).doc(origenId).get();
+    entidad = snap.exists ? snap.data() : null;
+  }
+  return origenDocumento.accionYaAvisa({ doc, registro, entidad, ahoraMs: Date.now() });
+}
+
 exports.onDocumentoCreado = onDocumentCreated(
   { region: REGION, document: 'casas/{casaId}/documentos/{did}' },
   async (event) => {
@@ -3645,6 +3661,13 @@ exports.onDocumentoCreado = onDocumentCreated(
     await registrarHistorial(regRef, {
       actorUid: doc.createdBy || null, entidad: 'documento', entidadId: did, accion: 'añadido',
     });
+
+    // Un solo aviso por acción (CEO, 2026-12-10): el adjunto de un cambio,
+    // presupuesto, fin de trabajo o pago no avisa otra vez -- esa acción ya
+    // avisó. `origen` lo escribe el cliente, así que se comprueba contra la
+    // acción real (ver origen_documento.js); si no cuadra, avisa como
+    // siempre.
+    if (await adjuntoDeAccionQueYaAvisa(regRef, registro, doc)) return;
 
     if (doc.createdBy === registro.profesionalUid) {
       // Tipo distinto del de la rama de abajo (aunque el texto sea
