@@ -27,12 +27,14 @@ import 'package:flutter/foundation.dart' show kDebugMode, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:intl/intl.dart';
+import 'package:repara_core/aceptacion_legal.dart';
 import 'package:repara_core/analytics_service.dart';
 import 'package:repara_core/claims_sync.dart';
 import 'package:repara_core/design_tokens.dart';
 import 'package:repara_core/profesional_service.dart';
 import 'package:repara_core/theme_controller.dart';
 import 'package:repara_ui/keyboard_dismiss_bar.dart';
+import 'package:repara_ui/legal/aceptacion_legal_gate.dart';
 import 'package:repara_ui/login_screen.dart';
 
 import 'firebase_options.dart';
@@ -154,8 +156,16 @@ class ReparaProApp extends StatelessWidget {
             if (snapshot.connectionState == ConnectionState.waiting) {
               return const Scaffold(body: Center(child: CircularProgressIndicator()));
             }
-            if (snapshot.hasData) return const ActivarProfesionalGateScreen();
-            return const LoginScreen();
+            // Aceptación de Términos/Privacidad antes de activar o abrir el
+            // perfil profesional (feat/legal-nativo, diciembre 2026).
+            if (snapshot.hasData) {
+              return AceptacionLegalGate(
+                key: ValueKey(snapshot.data!.uid),
+                app: AppRepara.pro,
+                child: const ActivarProfesionalGateScreen(),
+              );
+            }
+            return const LoginScreen(app: AppRepara.pro);
           },
         ),
       ),

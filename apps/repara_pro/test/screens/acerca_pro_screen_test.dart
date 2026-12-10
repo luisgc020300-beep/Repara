@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:repara_core/design_tokens.dart';
 import 'package:repara_pro/screens/acerca_pro_screen.dart';
 import 'package:repara_pro/screens/guia_uso_pro_screen.dart';
+import 'package:repara_ui/legal/documento_legal_screen.dart';
 
 void main() {
   testWidgets('Acerca de REPARA ofrece la Guía de uso y lleva a ella', (
@@ -28,6 +29,33 @@ void main() {
 
     expect(find.byType(GuiaUsoProScreen), findsOneWidget);
     expect(find.text('Todo lo que hace REPARA Pro'), findsOneWidget);
+  });
+
+  // Textos legales nativos (feat/legal-nativo, diciembre 2026): antes abrían
+  // una web externa.
+  testWidgets('Privacidad y Términos de uso se abren dentro de la app', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildReparaLightTheme(),
+        home: const AcercaProScreen(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    for (final (fila, titulo) in [
+      ('Política de privacidad', 'Política de privacidad de Repara'),
+      ('Términos de uso', 'Términos de uso de Repara'),
+    ]) {
+      await tester.ensureVisible(find.text(fila));
+      await tester.tap(find.text(fila));
+      await tester.pumpAndSettle();
+      expect(find.byType(DocumentoLegalScreen), findsOneWidget);
+      expect(find.textContaining(titulo), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+    }
   });
 
   testWidgets(

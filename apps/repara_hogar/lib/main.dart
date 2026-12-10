@@ -25,11 +25,13 @@ import 'package:flutter/foundation.dart' show kDebugMode, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:intl/intl.dart';
+import 'package:repara_core/aceptacion_legal.dart';
 import 'package:repara_core/analytics_service.dart';
 import 'package:repara_core/claims_sync.dart';
 import 'package:repara_core/design_tokens.dart';
 import 'package:repara_core/theme_controller.dart';
 import 'package:repara_ui/keyboard_dismiss_bar.dart';
+import 'package:repara_ui/legal/aceptacion_legal_gate.dart';
 import 'package:repara_ui/login_screen.dart';
 
 import 'firebase_options.dart';
@@ -145,8 +147,17 @@ class ReparaHogarApp extends StatelessWidget {
             if (snapshot.connectionState == ConnectionState.waiting) {
               return const Scaffold(body: Center(child: CircularProgressIndicator()));
             }
-            if (snapshot.hasData) return const CasaGateScreen();
+            // Aceptación de Términos/Privacidad antes de crear o abrir la
+            // vivienda (feat/legal-nativo, diciembre 2026).
+            if (snapshot.hasData) {
+              return AceptacionLegalGate(
+                key: ValueKey(snapshot.data!.uid),
+                app: AppRepara.hogar,
+                child: const CasaGateScreen(),
+              );
+            }
             return const LoginScreen(
+              app: AppRepara.hogar,
               backgroundImageAsset: 'assets/images/login_background.jpg',
               backgroundImageAssetDark: 'assets/images/login_background_dark.png',
             );

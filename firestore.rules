@@ -45,15 +45,32 @@ service cloud.firestore {
     // momento -- nacen vacíos en asegurarPerfilUsuario() (lib/services/
     // casa_service.dart) y solo createCasa/joinCasa/responderInvitacion/
     // eliminarCuenta (Admin SDK, Cloud Functions) los mutan después.
+    // Aceptación de Términos/Privacidad (feat/legal-nativo, diciembre 2026,
+    // ver packages/repara_core/lib/aceptacion_legal.dart): el propio usuario
+    // la escribe, pero si toca cualquiera de esos campos tiene que dejar los
+    // cuatro bien formados y la fecha de aceptación debe ser la del servidor
+    // (request.time) -- nunca una fecha elegida por el cliente, que es lo
+    // que da valor de prueba al registro.
+    function aceptacionLegalValida(cambiados) {
+      let d = request.resource.data;
+      return !cambiados.hasAny(['terminosVersion', 'privacidadVersion', 'terminosAceptadosEn', 'app'])
+          || (d.terminosVersion is string && d.terminosVersion.size() <= 20
+              && d.privacidadVersion is string && d.privacidadVersion.size() <= 20
+              && d.terminosAceptadosEn == request.time
+              && d.app in ['hogar', 'pro']);
+    }
+
     match /users/{uid} {
       allow read: if isAuth() && isOwner(uid);
 
       allow create: if isAuth() && isOwner(uid)
           && (!('casaIds' in request.resource.data) || request.resource.data.casaIds.size() == 0)
-          && !('registrosProRefs' in request.resource.data);
+          && !('registrosProRefs' in request.resource.data)
+          && aceptacionLegalValida(request.resource.data.keys());
 
       allow update: if isAuth() && isOwner(uid)
-          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['casaIds', 'registrosProRefs']);
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['casaIds', 'registrosProRefs'])
+          && aceptacionLegalValida(request.resource.data.diff(resource.data).affectedKeys());
 
       allow delete: if isAuth() && isOwner(uid);
     }
