@@ -6,8 +6,6 @@
 // del elemento padre (ver firestore.rules: el acceso está condicionado a
 // profesionalUid == su uid, y Registro.elementoNombre va denormalizado para
 // no necesitar leer el elemento).
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:repara_core/documento.dart';
@@ -22,6 +20,11 @@ import 'package:repara_core/pago_service.dart';
 import 'package:repara_core/mensajes_error.dart';
 import 'package:repara_core/registro_service.dart';
 import 'package:repara_core/design_tokens.dart';
+import 'package:repara_ui/adjunto_ia.dart'
+    show
+        descripcionDocumentoFinDeTrabajo,
+        guardarDocumentoDelEvento,
+        nombreDeArchivoLocal;
 import 'package:repara_ui/app_dialog.dart';
 import 'package:repara_ui/app_error.dart';
 import 'package:repara_ui/cambio_alcance_section.dart';
@@ -83,12 +86,15 @@ class RegistroProDetailScreen extends StatelessWidget {
       sugerencia: sugerencia,
       onConfirmar: (datos) async {
         final urls = <String>[];
+        final nombres = <String>[];
         for (final foto in datos.fotos) {
+          final nombre = 'fin_${nombreDeArchivoLocal(foto)}';
+          nombres.add(nombre);
           urls.add(
             await DocumentoService.subirArchivo(
               casaId,
               foto,
-              'fin_${foto.path.split(Platform.pathSeparator).last}',
+              nombre,
               elementoId: elementoId,
               registroId: registroId,
             ),
@@ -104,6 +110,21 @@ class RegistroProDetailScreen extends StatelessWidget {
           garantiaAlcance: datos.garantiaAlcance,
           fotos: urls,
         );
+        // Las fotos del final también como Documento del evento (CEO,
+        // 2026-12-10), con las URLs ya subidas a la carpeta del registro.
+        // Después de finalizar y sin lanzar nunca: si falla, el trabajo ya
+        // está terminado y el fallo queda registrado.
+        if (urls.isNotEmpty) {
+          await guardarDocumentoDelEvento(
+            casaId: casaId,
+            elementoId: elementoId,
+            registroId: registroId,
+            urls: urls,
+            nombreArchivo: nombres.first,
+            tipo: TipoDocumento.otro,
+            descripcionTrabajo: descripcionDocumentoFinDeTrabajo,
+          );
+        }
       },
     );
     if (finalizado && context.mounted) {
