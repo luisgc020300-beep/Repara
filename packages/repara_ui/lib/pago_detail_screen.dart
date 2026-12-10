@@ -20,6 +20,7 @@ import 'package:repara_core/pago.dart';
 import 'package:repara_core/pago_service.dart';
 
 import 'abrir_protegido.dart';
+import 'adjunto_ia.dart' show guardarJustificanteDePago;
 import 'app_dialog.dart';
 import 'app_error.dart';
 import 'package:repara_core/design_tokens.dart';
@@ -38,6 +39,7 @@ class PagoDetailScreen extends StatefulWidget {
     this.fechaSugerida,
     this.importeSugerido,
     this.comprobanteSugerido,
+    this.comprobanteNombreSugerido,
     this.verificarAcceso,
     super.key,
   });
@@ -73,6 +75,10 @@ class PagoDetailScreen extends StatefulWidget {
   /// URL del recibo/justificante escaneado (ver iniciarEscaneoPago). Solo
   /// se usa al crear un pago nuevo; al editar manda el de widget.pago.
   final String? comprobanteSugerido;
+
+  /// Nombre del archivo escaneado, para su Documento (si no, se saca de la
+  /// URL).
+  final String? comprobanteNombreSugerido;
 
   /// Capacidad inyectada para abrir el comprobante adjunto (ver
   /// MiniaturaDocumento) -- sin ella, se abre sin gate.
@@ -185,7 +191,7 @@ class _PagoDetailScreenState extends State<PagoDetailScreen> {
     );
     try {
       if (widget.pago == null) {
-        await PagoService.crear(
+        final pagoId = await PagoService.crear(
           widget.casaId,
           widget.elementoId,
           widget.registroId,
@@ -193,6 +199,18 @@ class _PagoDetailScreenState extends State<PagoDetailScreen> {
           clientRequestId: _clientRequestId,
         );
         unawaited(AnalyticsService.paymentCreated(importe: importe));
+        // El justificante también a Documentos (CEO, 2026-12-10), ahora que
+        // el pago existe. Nunca tumba el guardado: si falla, se registra.
+        await guardarJustificanteDePago(
+          casaId: widget.casaId,
+          elementoId: widget.elementoId,
+          registroId: widget.registroId,
+          pagoId: pagoId ?? _clientRequestId,
+          comprobanteUrl: _comprobante,
+          concepto: pago.concepto,
+          fecha: pago.fecha,
+          nombreArchivo: widget.comprobanteNombreSugerido,
+        );
       } else {
         await PagoService.actualizar(
           widget.casaId,

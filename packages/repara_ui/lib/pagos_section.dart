@@ -24,6 +24,7 @@ import 'package:repara_core/pago_service.dart';
 import 'package:repara_core/registro.dart' show RolEnTrabajo;
 
 import 'abrir_protegido.dart';
+import 'adjunto_ia.dart' show guardarJustificanteDePago;
 import 'app_dialog.dart';
 import 'app_error.dart';
 import 'package:repara_core/design_tokens.dart';
@@ -308,6 +309,16 @@ Future<void> _adjuntarComprobante(
       registroId,
       pago,
       urls.first,
+    );
+    // El justificante también a Documentos (CEO, 2026-12-10). Nunca lanza.
+    await guardarJustificanteDePago(
+      casaId: casaId,
+      elementoId: elementoId,
+      registroId: registroId,
+      pagoId: pago.id,
+      comprobanteUrl: urls.first,
+      concepto: pago.concepto,
+      fecha: pago.fecha,
     );
     if (context.mounted) {
       AppError.showSuccess(context, 'Comprobante guardado en el pago.');

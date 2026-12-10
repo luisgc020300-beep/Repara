@@ -1564,11 +1564,13 @@ class _DocumentosTab extends StatelessWidget {
                               style: ReparaText.amount(context),
                             )
                           : null,
-                      showChevron: false,
+                      // Abre la ficha con todas sus páginas (CEO,
+                      // 2026-12-10), así que lleva chevron.
                       onTap: () => mostrarAccionesDocumento(
                         context,
                         casaId: casa.id,
                         documento: d,
+                        profesionalUid: registro.profesionalUid,
                       ),
                     ),
                   )
@@ -1928,7 +1930,6 @@ class _SeccionCategoriaDocumentos extends StatelessWidget {
                             style: ReparaText.amount(context),
                           )
                         : null,
-                    showChevron: false,
                     onTap: () => mostrarAccionesDocumento(
                       context,
                       casaId: casaId,

@@ -8,10 +8,14 @@
 // La IA solo PROPONE: rellena campos editables y nada se envía solo. El
 // dinero que cuenta lo siguen calculando y validando crearPresupuesto y
 // crearCambioAlcance en Cloud Functions. El archivo se guarda como Documento
-// del evento (visible en Hogar y Pro), igual que en PR #12.
+// del evento (visible en Hogar y Pro), igual que en PR #12. Desde
+// 2026-12-10 (decisión del CEO) TODO adjunto de un evento -- fotos y PDF de
+// cambios y presupuestos, fotos de «Terminar trabajo» -- acaba también en
+// Documentos (ver guardarDocumentoDelEvento).
+
+import 'dart:io';
 
 import 'package:cloud_functions/cloud_functions.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:repara_core/design_tokens.dart';
@@ -19,6 +23,7 @@ import 'package:repara_core/documento.dart';
 import 'package:repara_core/documento_service.dart';
 import 'package:repara_core/presupuesto.dart';
 
+import 'app_error.dart';
 import 'aviso_en_linea.dart';
 import 'nuevo_documento_flow.dart' show elegirPaginasDocumento;
 import 'presupuesto_desde_documento.dart' show lineaDesdeImporte;
@@ -49,6 +54,11 @@ class AdjuntoIA {
 
 /// Texto del botón en las dos hojas.
 const textoBotonAdjuntoIA = 'Añadir foto o documento';
+
+/// Aviso bajo las fotos de un cambio: además de fotos del cambio, van a
+/// Documentos del evento (CEO, 2026-12-10).
+const textoFotosTambienEnDocumentos =
+    'Las fotos también se guardarán en Documentos del evento';
 
 bool esPaginaPdf(PaginaDocumento p) => p.mediaType == 'application/pdf';
 
@@ -199,48 +209,212 @@ Future<List<String>> subirPaginasDelRegistro({
   return urls;
 }
 
-/// Crea el Documento del evento con las páginas ya subidas ([urls]), para
-/// que el propietario lo vea en su pestaña Documentos. [conImporte] false
-/// en un cambio de alcance: su dinero lo lleva el propio cambio (aprobado en
-/// servidor) y no se duplica aquí (mismo criterio que PR #12).
+/// Descripción del Documento según de dónde viene el adjunto (CEO,
+/// 2026-12-10: «todo lo que se adjunte esté en documentos»). Así, en la
+/// lista de Documentos se sabe de un vistazo qué es cada cosa.
+String descripcionDocumentoCambio(String tituloCambio) => 'Cambio: ${tituloCambio.trim()}';
+
+/// «Presupuesto», o «Presupuesto: <lo que leyó la IA>» si leyó qué trabajo
+/// cubre (o su título).
+String descripcionDocumentoPresupuesto(SugerenciaIA? s) {
+  final descripcion = s?.descripcionTrabajo?.trim() ?? '';
+  final titulo = s?.titulo?.trim() ?? '';
+  final detalle = descripcion.isNotEmpty ? descripcion : titulo;
+  return detalle.isEmpty ? 'Presupuesto' : 'Presupuesto: $detalle';
+}
+
+const descripcionDocumentoFinDeTrabajo = 'Fin de trabajo';
+
+/// «Pago: <concepto>», o «Pago» sin concepto.
+String descripcionDocumentoPago(String? concepto) {
+  final c = concepto?.trim() ?? '';
+  return c.isEmpty ? 'Pago' : 'Pago: $c';
+}
+
+/// Nombre legible de un archivo ya subido a Storage a partir de su URL de
+/// descarga («…/o/casas%2F…%2F1733_recibo.jpg?alt=media» -> «recibo.jpg»).
+/// Quita el prefijo numérico que añade la subida. [porDefecto] si no se
+/// puede sacar nada.
+String nombreArchivoDeUrl(String url, {String porDefecto = 'archivo'}) {
+  try {
+    final segmentos = Uri.parse(url).pathSegments;
+    if (segmentos.isEmpty) return porDefecto;
+    // pathSegments ya viene decodificado: «casas/…/1733_recibo.jpg».
+    final nombre = segmentos.last.split('/').last;
+    final sinPrefijo = nombre.replaceFirst(RegExp(r'^\d+_'), '');
+    return sinPrefijo.isEmpty ? porDefecto : sinPrefijo;
+  } catch (_) {
+    return porDefecto;
+  }
+}
+
+/// Nombre del archivo tal como se sube (sin la carpeta local).
+String nombreDeArchivoLocal(File archivo) =>
+    archivo.path.split(Platform.pathSeparator).last;
+
+/// El Documento del evento con los archivos ya subidos ([urls], el primero
+/// es el principal). Función pura: lo que se guarda, sin tocar Firebase.
+///
+/// [conImporte] false en todo lo que no es el propio presupuesto: el dinero
+/// de un cambio lo lleva el cambio (aprobado en servidor) y unas fotos no
+/// tienen importe; nunca se duplica aquí (mismo criterio que PR #12).
+Documento documentoDelEvento({
+  required String elementoId,
+  required String registroId,
+  required List<String> urls,
+  required String nombreArchivo,
+  required TipoDocumento tipo,
+  required String? descripcionTrabajo,
+  required OrigenDocumento origen,
+  String? origenId,
+  SugerenciaIA? sugerencia,
+  bool conImporte = true,
+  EstadoIA estadoIA = EstadoIA.confirmado,
+  DateTime? fecha,
+  DateTime? ahora,
+}) {
+  final s = sugerencia;
+  return Documento(
+    id: '',
+    url: urls.first,
+    nombreArchivo: nombreArchivo,
+    tipo: tipo,
+    fecha: fecha ?? s?.fecha ?? ahora ?? DateTime.now(),
+    proveedor: s?.proveedor,
+    importe: conImporte ? s?.importe : null,
+    numeroReferencia: s?.numeroReferencia,
+    fechaVencimiento: s?.fechaVencimiento,
+    nifCif: s?.nifCif,
+    baseImponible: conImporte ? s?.baseImponible : null,
+    impuestos: conImporte ? s?.impuestos : null,
+    moneda: conImporte ? s?.moneda : null,
+    descripcionTrabajo: descripcionTrabajo,
+    garantiaTexto: s?.garantiaTexto,
+    archivosAdicionales: urls.skip(1).toList(),
+    elementoId: elementoId,
+    registroId: registroId,
+    estadoIA: estadoIA,
+    creadoPorIA: s != null,
+    origen: origen,
+    origenId: origenId,
+  );
+}
+
+/// Crea el Documento del evento con los archivos ya subidos ([urls]), para
+/// que propietario y profesional lo vean en Documentos. Lanza si falla: el
+/// llamador decide (ver [guardarDocumentoDelEvento]).
 Future<String> crearDocumentoDelEvento({
   required String casaId,
   required String elementoId,
   required String registroId,
-  required List<PaginaDocumento> paginas,
   required List<String> urls,
+  required String nombreArchivo,
   required TipoDocumento tipo,
   required String? descripcionTrabajo,
+  required OrigenDocumento origen,
+  String? origenId,
   SugerenciaIA? sugerencia,
   bool conImporte = true,
   EstadoIA estadoIA = EstadoIA.confirmado,
+  DateTime? fecha,
 }) {
-  final s = sugerencia;
   return DocumentoService.crear(
     casaId,
-    Documento(
-      id: '',
-      url: urls.first,
-      nombreArchivo: paginas.first.nombre,
-      tipo: tipo,
-      fecha: s?.fecha ?? DateTime.now(),
-      proveedor: s?.proveedor,
-      importe: conImporte ? s?.importe : null,
-      numeroReferencia: s?.numeroReferencia,
-      fechaVencimiento: s?.fechaVencimiento,
-      nifCif: s?.nifCif,
-      baseImponible: conImporte ? s?.baseImponible : null,
-      impuestos: conImporte ? s?.impuestos : null,
-      moneda: conImporte ? s?.moneda : null,
-      descripcionTrabajo: descripcionTrabajo,
-      garantiaTexto: s?.garantiaTexto,
-      archivosAdicionales: urls.skip(1).toList(),
+    documentoDelEvento(
       elementoId: elementoId,
       registroId: registroId,
+      urls: urls,
+      nombreArchivo: nombreArchivo,
+      tipo: tipo,
+      descripcionTrabajo: descripcionTrabajo,
+      origen: origen,
+      origenId: origenId,
+      sugerencia: sugerencia,
+      conImporte: conImporte,
       estadoIA: estadoIA,
-      creadoPorIA: s != null,
+      fecha: fecha,
     ),
-    createdBy: FirebaseAuth.instance.currentUser?.uid ?? '',
+    createdBy: DocumentoService.uidActual ?? '',
+  );
+}
+
+/// Igual que [crearDocumentoDelEvento], pero NUNCA lanza: guardar el
+/// adjunto en Documentos es un extra de la acción principal (enviar el
+/// cambio, el presupuesto, terminar el trabajo), que ya se ha hecho y no
+/// puede darse por fallida por esto. Un fallo se registra con
+/// [AppError.registrar] (nunca en silencio) y devuelve null. Sin [urls],
+/// no hace nada.
+///
+/// [origen]/[origenId]: de qué acción viene (cambio, presupuesto, pago...),
+/// para que onDocumentoCreado no avise otra vez (un solo aviso por acción,
+/// CEO 2026-12-10). Sin [origenId] en cambio/presupuesto/pago, el servidor
+/// no puede comprobarlo y avisa como un documento normal.
+Future<String?> guardarDocumentoDelEvento({
+  required String casaId,
+  required String elementoId,
+  required String registroId,
+  required List<String> urls,
+  required String nombreArchivo,
+  required TipoDocumento tipo,
+  required String? descripcionTrabajo,
+  required OrigenDocumento origen,
+  String? origenId,
+  SugerenciaIA? sugerencia,
+  bool conImporte = false,
+  DateTime? fecha,
+}) async {
+  if (urls.isEmpty) return null;
+  try {
+    return await crearDocumentoDelEvento(
+      casaId: casaId,
+      elementoId: elementoId,
+      registroId: registroId,
+      urls: urls,
+      nombreArchivo: nombreArchivo,
+      tipo: tipo,
+      descripcionTrabajo: descripcionTrabajo,
+      origen: origen,
+      origenId: origenId,
+      sugerencia: sugerencia,
+      conImporte: conImporte,
+      fecha: fecha,
+    );
+  } catch (e, st) {
+    AppError.registrar(e, st);
+    return null;
+  }
+}
+
+/// Justificante de un pago a Documentos del evento (CEO, 2026-12-10: «es
+/// tan importante como presupuestos o facturas»). Se llama al GUARDAR el
+/// pago (o al adjuntarle el comprobante después), nunca al escanear: si el
+/// propietario cancela, no queda un documento huérfano. Misma URL que el
+/// comprobante del pago (no se sube nada dos veces) y sin importe: el dinero
+/// ya lo lleva el pago. Nunca lanza (ver [guardarDocumentoDelEvento]).
+Future<String?> guardarJustificanteDePago({
+  required String casaId,
+  required String elementoId,
+  required String registroId,
+  required String? pagoId,
+  required String? comprobanteUrl,
+  required String? concepto,
+  required DateTime fecha,
+  String? nombreArchivo,
+}) {
+  final url = comprobanteUrl?.trim() ?? '';
+  if (url.isEmpty) return Future.value(null);
+  final nombre = nombreArchivo?.trim() ?? '';
+  return guardarDocumentoDelEvento(
+    casaId: casaId,
+    elementoId: elementoId,
+    registroId: registroId,
+    urls: [url],
+    nombreArchivo: nombre.isNotEmpty ? nombre : nombreArchivoDeUrl(url, porDefecto: 'justificante'),
+    tipo: TipoDocumento.justificante,
+    descripcionTrabajo: descripcionDocumentoPago(concepto),
+    origen: OrigenDocumento.pago,
+    origenId: pagoId,
+    fecha: fecha,
   );
 }
 

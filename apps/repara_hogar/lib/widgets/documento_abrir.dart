@@ -16,6 +16,11 @@
 // documento solo existía (sin ningún indicio visual) como gesto de mantener
 // pulsado en el listado de la casa; editar no existía en ningún sitio.
 //
+// Ficha compartida (CEO, 2026-12-10): tocar un documento abre ya la misma
+// ficha que Pro (packages/repara_ui/lib/documento_ficha.dart), con todas
+// sus páginas y, solo aquí, las acciones de editar, adjuntar/sustituir y
+// eliminar. Sustituye al menú corto anterior.
+//
 // "Adjuntar PDF o foto" / "Sustituir archivo" (CEO, noviembre 2026): un
 // presupuesto o factura rellenado a mano puede recibir su archivo después,
 // en el mismo documento -- antes, subir el PDF creaba un documento nuevo
@@ -25,112 +30,89 @@ import 'package:repara_core/documento.dart';
 import 'package:repara_core/documento_service.dart';
 
 import '../screens/editar_documento_sheet.dart';
-import 'package:repara_core/design_tokens.dart';
 import 'package:repara_core/documento_gate.dart';
 import 'package:repara_ui/abrir_protegido.dart';
 import 'package:repara_ui/app_dialog.dart';
 import 'package:repara_ui/app_error.dart';
-import 'package:repara_ui/ios_list.dart';
+import 'package:repara_ui/documento_ficha.dart';
 import 'package:repara_ui/nuevo_documento_flow.dart'
     show elegirYSubirArchivosAdjuntos;
 
+/// Abre la ficha del documento (la misma que Pro, con todas sus páginas) con
+/// las acciones del propietario: adjuntar/sustituir archivo, editar y
+/// eliminar (CEO, 2026-12-10: Hogar usa la misma ficha que Pro). Abrir
+/// cualquier archivo pasa por el gate biométrico, como antes.
 Future<void> mostrarAccionesDocumento(
   BuildContext context, {
   required String casaId,
   required Documento documento,
+  String? profesionalUid,
 }) {
   final tieneArchivo = documento.url.isNotEmpty;
-  return showModalBottomSheet<void>(
-    context: context,
-    builder: (ctx) => SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(
-          ReparaSpace.s4,
-          ReparaSpace.s2,
-          ReparaSpace.s4,
-          ReparaSpace.s4,
+  return Navigator.of(context).push<void>(
+    MaterialPageRoute<void>(
+      builder: (_) => DocumentoFichaScreen(
+        documento: documento,
+        subidoPor: textoSubidoPorEnHogar(
+          documento,
+          miUid: DocumentoService.uidActual,
+          profesionalUid: profesionalUid,
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 36,
-              height: 4,
-              margin: const EdgeInsets.only(bottom: ReparaSpace.s4),
-              decoration: BoxDecoration(
-                color: ctx.colors.inkMuted.withValues(alpha: 0.3),
-                borderRadius: BorderRadius.circular(2),
-              ),
+        verificarAcceso: verificarAccesoDocumento,
+        // Cada acción se ejecuta con el contexto de la lista, ya cerrada la
+        // ficha (ver AccionDocumento).
+        acciones: [
+          AccionDocumento(
+            icono: tieneArchivo ? Icons.sync_outlined : Icons.attach_file,
+            titulo: tieneArchivo ? 'Sustituir archivo' : 'Adjuntar PDF o foto',
+            subtitulo: tieneArchivo
+                ? null
+                : 'Los datos que ya rellenaste no cambian',
+            alPulsar: () => _adjuntarArchivo(
+              context,
+              casaId: casaId,
+              documento: documento,
             ),
-            IosSection(
-              rows: [
-                if (tieneArchivo)
-                  IosRow(
-                    icon: Icons.open_in_new,
-                    iconColor: ctx.colors.brand,
-                    title: 'Abrir documento',
-                    onTap: () {
-                      Navigator.pop(ctx);
-                      abrirDocumento(context, documento);
-                    },
-                  ),
-                IosRow(
-                  icon: tieneArchivo ? Icons.sync_outlined : Icons.attach_file,
-                  iconColor: ctx.colors.brand,
-                  title: tieneArchivo
-                      ? 'Sustituir archivo'
-                      : 'Adjuntar PDF o foto',
-                  subtitle: tieneArchivo
-                      ? null
-                      : 'Los datos que ya rellenaste no cambian',
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    _adjuntarArchivo(
-                      context,
-                      casaId: casaId,
-                      documento: documento,
-                    );
-                  },
-                ),
-                IosRow(
-                  icon: Icons.edit_outlined,
-                  iconColor: ctx.colors.inkMuted,
-                  title: 'Editar datos',
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    mostrarEditarDocumentoSheet(
-                      context,
-                      casaId: casaId,
-                      documento: documento,
-                    );
-                  },
-                ),
-              ],
+          ),
+          AccionDocumento(
+            icono: Icons.edit_outlined,
+            titulo: 'Editar datos',
+            alPulsar: () => mostrarEditarDocumentoSheet(
+              context,
+              casaId: casaId,
+              documento: documento,
             ),
-            IosSection(
-              rows: [
-                IosRow(
-                  icon: Icons.delete_outline,
-                  iconColor: ctx.colors.errorText,
-                  title: 'Eliminar documento',
-                  titleColor: ctx.colors.errorText,
-                  showChevron: false,
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    _eliminarDocumento(
-                      context,
-                      casaId: casaId,
-                      documento: documento,
-                    );
-                  },
-                ),
-              ],
+          ),
+          AccionDocumento(
+            icono: Icons.delete_outline,
+            titulo: 'Eliminar documento',
+            destructiva: true,
+            alPulsar: () => _eliminarDocumento(
+              context,
+              casaId: casaId,
+              documento: documento,
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     ),
   );
+}
+
+/// «Subido por ti» / «Subido por el profesional» desde Hogar. Lo que suba
+/// otro miembro de la casa no lleva etiqueta.
+String? textoSubidoPorEnHogar(
+  Documento documento, {
+  required String? miUid,
+  String? profesionalUid,
+}) {
+  final autor = documento.createdBy;
+  if (autor == null || autor.isEmpty) return null;
+  if (miUid != null && autor == miUid) return textoSubidoPorTi;
+  if (profesionalUid != null && autor == profesionalUid) {
+    return 'Subido por el profesional';
+  }
+  return null;
 }
 
 /// Sube un PDF/foto y lo enlaza a ESTE documento -- nunca crea uno nuevo.

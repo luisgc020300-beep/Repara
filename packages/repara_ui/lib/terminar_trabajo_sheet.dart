@@ -3,7 +3,8 @@
 // Hoja «Terminar trabajo» de Pro (CEO, 2026-12-10). Sustituye al diálogo
 // «Marcar como finalizado»: el profesional declara la garantía que da, la
 // próxima revisión que recomienda y, si quiere, hasta 3 fotos del trabajo
-// terminado (sin IA). Si no toca nada: sin garantía y sin revisión. Lo
+// terminado (sin IA), que se guardan también como Documento del evento
+// «Fin de trabajo» (CEO, 2026-12-10). Si no toca nada: sin garantía y sin revisión. Lo
 // único que se pre-selecciona es lo que la IA leyó de su presupuesto o
 // cambio aceptado, siempre con la etiqueta «Leído de tu presupuesto,
 // revísalo»; nada se guarda hasta pulsar «Confirmar y finalizar».
@@ -33,6 +34,8 @@ const textoGarantiaDeclarada =
     'La garantía la declaras tú como profesional; Repara no la emite.';
 const textoLeidoDelPresupuesto = 'Leído de tu presupuesto, revísalo';
 const textoConfirmarFinalizar = 'Confirmar y finalizar';
+// CEO, 2026-12-10: todo adjunto del evento acaba también en Documentos.
+const textoFotosFinEnDocumentos = 'Se guardarán también en Documentos del evento.';
 
 typedef ElegirFotoTerminarTrabajo =
     Future<File?> Function(BuildContext context);
@@ -343,7 +346,11 @@ class _TerminarTrabajoSheetState extends State<TerminarTrabajoSheet> {
             const SizedBox(height: ReparaSpace.s5),
             Text('Fotos del trabajo terminado', style: textTheme.titleMedium),
             const SizedBox(height: ReparaSpace.s1),
-            Text('Opcional, hasta $maxFotosTerminarTrabajo.', style: textTheme.bodySmall),
+            Text(
+              'Opcional, hasta $maxFotosTerminarTrabajo. $textoFotosFinEnDocumentos',
+              key: const ValueKey('terminar-fotos-ayuda'),
+              style: textTheme.bodySmall,
+            ),
             const SizedBox(height: ReparaSpace.s2),
             _Fotos(
               fotos: _fotos,

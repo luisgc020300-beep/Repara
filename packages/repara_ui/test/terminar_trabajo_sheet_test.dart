@@ -183,6 +183,12 @@ void main() {
     expect(llamadas.datos.single.fotos, hasLength(3));
   });
 
+  testWidgets('avisa de que las fotos del final también van a Documentos', (tester) async {
+    await _abrir(tester, _Llamadas());
+    expect(find.textContaining(textoFotosFinEnDocumentos), findsOneWidget);
+    expect(find.text('Opcional, hasta 3. $textoFotosFinEnDocumentos'), findsOneWidget);
+  });
+
   testWidgets('Cancelar no finaliza', (tester) async {
     final llamadas = _Llamadas();
     await _abrir(tester, llamadas);

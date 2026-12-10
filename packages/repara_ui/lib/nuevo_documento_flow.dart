@@ -521,12 +521,21 @@ Future<void> elegirFormaDeAnadirPago(
 
 /// Escanear un recibo/justificante para registrar un pago -- mismo flujo de
 /// IA que los Documentos (elegir origen, previsualizar, "Analizando
-/// documento…"), pero el resultado nunca se guarda como Documento: solo
-/// prerellena el recibo de PagoDetailScreen (importe/fecha/concepto), que
-/// el propietario siempre revisa y confirma como con cualquier otro pago
-/// (sección 61 del spec: nunca se asume información no confirmada). Si la
-/// IA falla, cae a PagoDetailScreen sin prerellenar -- igual que
-/// iniciarNuevoDocumento cae al formulario manual.
+/// documento…"). La lectura solo prerellena el recibo de PagoDetailScreen
+/// (importe/fecha/concepto), que el propietario siempre revisa y confirma
+/// como con cualquier otro pago (sección 61 del spec: nunca se asume
+/// información no confirmada). Si la IA falla, cae a PagoDetailScreen sin
+/// prerellenar -- igual que iniciarNuevoDocumento cae al formulario manual.
+///
+/// Desde 2026-12-10 (CEO) el justificante SÍ acaba en Documentos del
+/// evento, pero al GUARDAR el pago en PagoDetailScreen (ver
+/// guardarJustificanteDePago), nunca aquí: si el propietario cancela, no
+/// queda ningún documento huérfano.
+/// Aviso cuando el comprobante escaneado no se pudo subir.
+const textoComprobanteNoSubido =
+    'No se pudo subir el comprobante. Puedes registrar el pago igualmente '
+    'y adjuntarlo después desde el pago.';
+
 Future<void> iniciarEscaneoPago(
   BuildContext context, {
   required String casaId,
@@ -551,6 +560,7 @@ Future<void> iniciarEscaneoPago(
   SugerenciaIA? sugerencia;
   String? comprobanteUrl;
   String? errorIA;
+  var comprobanteFallido = false;
   showDialog<void>(
     context: context,
     barrierDismissible: false,
@@ -597,15 +607,19 @@ Future<void> iniciarEscaneoPago(
   }
   try {
     comprobanteUrl = await subirFuture;
-  } catch (e) {
+  } catch (e, st) {
     // No bloquea el flujo -- el pago se puede registrar igual, solo sin
-    // comprobante adjunto.
-    debugPrint('iniciarEscaneoPago: no se pudo subir el comprobante: $e');
+    // comprobante adjunto. Pero nunca en silencio: se registra y se avisa
+    // (antes era un debugPrint y el propietario creía que el comprobante
+    // estaba guardado).
+    AppError.registrar(e, st);
+    comprobanteFallido = true;
   }
   if (context.mounted) Navigator.pop(context);
 
   if (!context.mounted) return;
   if (errorIA != null) AppError.show(context, errorIA);
+  if (comprobanteFallido) AppError.show(context, textoComprobanteNoSubido);
 
   await Navigator.push<void>(
     context,
@@ -620,6 +634,7 @@ Future<void> iniciarEscaneoPago(
         fechaSugerida: sugerencia?.fecha,
         importeSugerido: sugerencia?.importe,
         comprobanteSugerido: comprobanteUrl,
+        comprobanteNombreSugerido: confirmadas.first.nombre,
         conceptoSugerido:
             sugerencia?.proveedor ??
             sugerencia?.descripcionTrabajo ??

@@ -6,8 +6,6 @@
 // del elemento padre (ver firestore.rules: el acceso está condicionado a
 // profesionalUid == su uid, y Registro.elementoNombre va denormalizado para
 // no necesitar leer el elemento).
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:repara_core/documento.dart';
@@ -22,10 +20,16 @@ import 'package:repara_core/pago_service.dart';
 import 'package:repara_core/mensajes_error.dart';
 import 'package:repara_core/registro_service.dart';
 import 'package:repara_core/design_tokens.dart';
+import 'package:repara_ui/adjunto_ia.dart'
+    show
+        descripcionDocumentoFinDeTrabajo,
+        guardarDocumentoDelEvento,
+        nombreDeArchivoLocal;
 import 'package:repara_ui/app_dialog.dart';
 import 'package:repara_ui/app_error.dart';
 import 'package:repara_ui/cambio_alcance_section.dart';
 import 'package:repara_ui/cita_section.dart';
+import 'package:repara_ui/documento_ficha.dart';
 import 'package:repara_ui/estado_registro_chip.dart';
 import 'package:repara_ui/ios_list.dart';
 import 'package:repara_ui/pagos_section.dart';
@@ -83,12 +87,15 @@ class RegistroProDetailScreen extends StatelessWidget {
       sugerencia: sugerencia,
       onConfirmar: (datos) async {
         final urls = <String>[];
+        final nombres = <String>[];
         for (final foto in datos.fotos) {
+          final nombre = 'fin_${nombreDeArchivoLocal(foto)}';
+          nombres.add(nombre);
           urls.add(
             await DocumentoService.subirArchivo(
               casaId,
               foto,
-              'fin_${foto.path.split(Platform.pathSeparator).last}',
+              nombre,
               elementoId: elementoId,
               registroId: registroId,
             ),
@@ -104,6 +111,22 @@ class RegistroProDetailScreen extends StatelessWidget {
           garantiaAlcance: datos.garantiaAlcance,
           fotos: urls,
         );
+        // Las fotos del final también como Documento del evento (CEO,
+        // 2026-12-10), con las URLs ya subidas a la carpeta del registro.
+        // Después de finalizar y sin lanzar nunca: si falla, el trabajo ya
+        // está terminado y el fallo queda registrado.
+        if (urls.isNotEmpty) {
+          await guardarDocumentoDelEvento(
+            casaId: casaId,
+            elementoId: elementoId,
+            registroId: registroId,
+            urls: urls,
+            nombreArchivo: nombres.first,
+            tipo: TipoDocumento.otro,
+            descripcionTrabajo: descripcionDocumentoFinDeTrabajo,
+            origen: OrigenDocumento.finTrabajo,
+          );
+        }
       },
     );
     if (finalizado && context.mounted) {
@@ -471,31 +494,53 @@ class RegistroProDetailScreen extends StatelessWidget {
                       icon: Icons.description_outlined,
                     );
                   }
+                  // Cada fila abre la ficha del documento, solo lectura
+                  // (CEO, 2026-12-10: «una lista en la que no puedes
+                  // entrar»). Pro nunca edita ni borra documentos.
+                  final miUid = DocumentoService.uidActual;
                   return IosSection(
-                    rows: documentos
-                        .map(
-                          (d) => IosRow(
-                            icon: Icons.insert_drive_file_outlined,
-                            iconColor: context.colors.brand,
-                            title: d.proveedor ?? d.nombreArchivo,
-                            // Registro compartido (CEO, diciembre 2026):
-                            // distinguir lo que sube el cliente de lo tuyo.
-                            subtitle:
-                                registro.profesionalUid != null &&
-                                    d.createdBy != null &&
-                                    d.createdBy != registro.profesionalUid
-                                ? 'Subido por el cliente'
-                                : null,
-                            trailing: d.importe != null
-                                ? Text(
-                                    '${d.importe!.toStringAsFixed(0)} €',
+                    rows: documentos.map((d) {
+                      // Registro compartido (CEO, diciembre 2026):
+                      // distinguir lo que sube el cliente de lo tuyo.
+                      final subidoPor = textoSubidoPor(d, miUid: miUid);
+                      final descripcion = d.descripcionTrabajo?.trim() ?? '';
+                      final subtitulo = [
+                        if (descripcion.isNotEmpty) descripcion,
+                        if (subidoPor == textoSubidoPorCliente) textoSubidoPorCliente,
+                      ].join(' · ');
+                      return IosRow(
+                        key: ValueKey('pro-documento-${d.id}'),
+                        icon: Icons.insert_drive_file_outlined,
+                        iconColor: context.colors.brand,
+                        title: tituloDocumento(d),
+                        subtitle: subtitulo.isEmpty ? null : subtitulo,
+                        trailing: d.importe != null
+                            ? Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    '${d.importe!.euros} €',
                                     style: ReparaText.amount(context),
-                                  )
-                                : null,
-                            showChevron: false,
+                                  ),
+                                  Icon(
+                                    Icons.chevron_right,
+                                    color: context.colors.inkMuted,
+                                    size: 20,
+                                  ),
+                                ],
+                              )
+                            : null,
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => DocumentoFichaScreen(
+                              documento: d,
+                              subidoPor: subidoPor,
+                              verificarAcceso: verificarAccesoDocumento,
+                            ),
                           ),
-                        )
-                        .toList(),
+                        ),
+                      );
+                    }).toList(),
                   );
                 },
               ),

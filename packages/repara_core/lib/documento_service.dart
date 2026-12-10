@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:repara_core/storage_upload.dart';
 import 'package:flutter/foundation.dart';
@@ -170,6 +171,18 @@ class DocumentoService {
   static FirebaseFirestore? debugFirestoreOverride;
 
   static FirebaseFirestore get _db => debugFirestoreOverride ?? FirebaseFirestore.instance;
+
+  /// Seam de solo test para [uidActual] (mismo criterio que
+  /// NotificacionService: solo cuenta cuando [debugFirestoreOverride] está
+  /// puesto, así un test nunca toca FirebaseAuth real).
+  @visibleForTesting
+  static String? debugUidOverride;
+
+  /// Uid de quien usa la app: el `createdBy` de los documentos que crea y
+  /// lo que distingue «Subido por ti» de «Subido por el cliente».
+  static String? get uidActual =>
+      debugFirestoreOverride != null ? debugUidOverride : FirebaseAuth.instance.currentUser?.uid;
+
   static const _region = 'europe-west1';
 
   static CollectionReference<Map<String, dynamic>> _col(String casaId) =>
