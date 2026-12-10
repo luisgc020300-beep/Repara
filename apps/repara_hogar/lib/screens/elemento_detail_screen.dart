@@ -1496,7 +1496,6 @@ class _DocumentoTile extends StatelessWidget {
               style: ReparaText.amount(context),
             )
           : null,
-      showChevron: false,
       onTap: () => mostrarAccionesDocumento(
         context,
         casaId: casaId,

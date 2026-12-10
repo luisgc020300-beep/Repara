@@ -1,0 +1,112 @@
+// apps/repara_hogar/test/widgets/documento_abrir_test.dart
+//
+// Hogar usa la misma ficha de documento que Pro (CEO, 2026-12-10), con
+// todas las páginas y, solo aquí, las acciones del propietario (adjuntar o
+// sustituir archivo, editar, eliminar).
+import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
+import 'package:repara_core/design_tokens.dart';
+import 'package:repara_core/documento.dart';
+import 'package:repara_core/documento_service.dart';
+import 'package:repara_hogar/widgets/documento_abrir.dart';
+import 'package:repara_ui/documento_ficha.dart';
+
+const _foto1 =
+    'https://firebasestorage.googleapis.com/v0/b/x/o/casas%2Fc1%2Fdocumentos%2FporRegistro%2Fe1%2Fr1%2F1_IMG_1.jpg?alt=media';
+const _foto2 =
+    'https://firebasestorage.googleapis.com/v0/b/x/o/casas%2Fc1%2Fdocumentos%2FporRegistro%2Fe1%2Fr1%2F2_IMG_2.jpg?alt=media';
+
+Documento _documento({String? createdBy = 'pro-1', String url = _foto1}) => Documento(
+  id: 'd1',
+  url: url,
+  nombreArchivo: 'IMG_1.jpg',
+  tipo: TipoDocumento.otro,
+  fecha: DateTime(2026, 12, 10),
+  descripcionTrabajo: 'Cambio: Válvula',
+  archivosAdicionales: url.isEmpty ? const [] : const [_foto2],
+  elementoId: 'e1',
+  registroId: 'r1',
+  createdBy: createdBy,
+);
+
+void main() {
+  setUpAll(() => initializeDateFormatting('es_ES'));
+  tearDown(() {
+    DocumentoService.debugFirestoreOverride = null;
+    DocumentoService.debugUidOverride = null;
+  });
+
+  test('textoSubidoPorEnHogar: tú, el profesional o nada', () {
+    expect(textoSubidoPorEnHogar(_documento(createdBy: 'yo'), miUid: 'yo'), textoSubidoPorTi);
+    expect(
+      textoSubidoPorEnHogar(_documento(), miUid: 'yo', profesionalUid: 'pro-1'),
+      'Subido por el profesional',
+    );
+    // Otro miembro de la casa, o sin saber quién es el profesional.
+    expect(textoSubidoPorEnHogar(_documento(createdBy: 'otro'), miUid: 'yo', profesionalUid: 'pro-1'), isNull);
+    expect(textoSubidoPorEnHogar(_documento(createdBy: null), miUid: 'yo'), isNull);
+  });
+
+  Future<void> abrir(WidgetTester tester, Documento documento) async {
+    DocumentoService.debugFirestoreOverride = FakeFirebaseFirestore();
+    DocumentoService.debugUidOverride = 'yo';
+    await tester.binding.setSurfaceSize(const Size(800, 1600));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildReparaLightTheme(),
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () => mostrarAccionesDocumento(
+                context,
+                casaId: 'c1',
+                documento: documento,
+                profesionalUid: 'pro-1',
+              ),
+              child: const Text('abrir'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('abrir'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('tocar un documento abre la ficha con todas las páginas y las acciones del propietario', (
+    tester,
+  ) async {
+    await abrir(tester, _documento());
+
+    expect(find.byType(DocumentoFichaScreen), findsOneWidget);
+    expect(find.text('Subido por el profesional'), findsWidgets);
+    expect(find.text('Cambio: Válvula'), findsOneWidget);
+    expect(find.text('Foto 1 de 2'), findsOneWidget);
+    expect(find.text('Foto 2 de 2'), findsOneWidget);
+    expect(find.text('Sustituir archivo'), findsOneWidget);
+    expect(find.text('Editar datos'), findsOneWidget);
+    expect(find.text('Eliminar documento'), findsOneWidget);
+    expect(find.text(textoDocumentoSoloLectura), findsNothing);
+  });
+
+  testWidgets('sin archivo: ofrece «Adjuntar PDF o foto» en vez de sustituir', (tester) async {
+    await abrir(tester, _documento(url: ''));
+
+    expect(find.text(textoDocumentoSinArchivo), findsOneWidget);
+    expect(find.text('Adjuntar PDF o foto'), findsOneWidget);
+    expect(find.text('Sustituir archivo'), findsNothing);
+  });
+
+  testWidgets('«Eliminar documento» cierra la ficha y pide confirmación', (tester) async {
+    await abrir(tester, _documento());
+
+    await tester.tap(find.text('Eliminar documento'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(DocumentoFichaScreen), findsNothing);
+    expect(find.text('¿Eliminar este documento?'), findsOneWidget);
+  });
+}
