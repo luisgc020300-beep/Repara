@@ -265,9 +265,8 @@ Para cada uso te decimos qué datos, para qué y con qué base legal del Reglame
 
 **Estadísticas de uso (Firebase Analytics)**
 
-- Datos: qué pasos se usan (por ejemplo, «presupuesto aceptado»), identificador de instalación y país o ciudad aproximados. **Nunca** textos, documentos, direcciones ni importes exactos (solo un rango).
-- Para qué: saber qué partes de la app se usan y mejorarla.
-- Base legal: tu **consentimiento** (art. 6.1.a RGPD y art. 22.2 de la Ley 34/2002, LSSI). Puedes retirarlo en Ajustes cuando quieras.
+- **Ahora mismo está desactivada**: la app no recoge estadísticas de uso.
+- Si la activamos en el futuro, **te pediremos permiso antes en la app** y solo se recogerá si aceptas (art. 6.1.a RGPD y art. 22.2 de la Ley 34/2002, LSSI). Serían datos como qué pasos se usan (por ejemplo, «presupuesto aceptado»), identificador de instalación y país o ciudad aproximados; **nunca** textos, documentos, direcciones ni importes exactos (solo un rango). Podrías retirar ese permiso en Ajustes cuando quisieras.
 
 **Bloqueo con huella o cara**
 
@@ -326,7 +325,7 @@ La regla general: **mientras tengas la cuenta**.
 
 Puedes pedir **acceso, rectificación, supresión, oposición, limitación del tratamiento y portabilidad** de tus datos. También puedes **retirar tu consentimiento** cuando quieras, sin que afecte a lo hecho antes.
 
-- **Desde la app**: puedes editar tus datos, exportar el expediente de tu vivienda en PDF, apagar avisos y estadísticas, desactivar «Visible cerca de ti» y **borrar tu cuenta** en Ajustes.
+- **Desde la app**: puedes editar tus datos, exportar el expediente de tu vivienda en PDF, apagar avisos, desactivar «Visible cerca de ti» y **borrar tu cuenta** en Ajustes.
 - **Por email**: escribe a **ayudaycontactorepara@gmail.com** desde el email de tu cuenta y dinos qué derecho quieres ejercer. Si no podemos comprobar que eres tú, te pediremos lo mínimo para hacerlo.
 - **Plazo**: te respondemos en **un mes**. Si la petición es compleja, podemos ampliarlo dos meses más, avisándote dentro del primer mes.
 - **Coste**: gratis, salvo peticiones claramente infundadas o repetitivas.
