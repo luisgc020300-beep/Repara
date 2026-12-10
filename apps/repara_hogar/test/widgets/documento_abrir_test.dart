@@ -9,7 +9,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:repara_core/design_tokens.dart';
 import 'package:repara_core/documento.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:repara_core/documento_service.dart';
+import 'package:repara_core/pago_service.dart';
 import 'package:repara_hogar/widgets/documento_abrir.dart';
 import 'package:repara_ui/documento_ficha.dart';
 
@@ -36,6 +38,7 @@ void main() {
   tearDown(() {
     DocumentoService.debugFirestoreOverride = null;
     DocumentoService.debugUidOverride = null;
+    PagoService.debugFirestoreOverride = null;
   });
 
   test('textoSubidoPorEnHogar: tú, el profesional o nada', () {
@@ -108,5 +111,49 @@ void main() {
 
     expect(find.byType(DocumentoFichaScreen), findsNothing);
     expect(find.text('¿Eliminar este documento?'), findsOneWidget);
+  });
+
+  // CEO, 2026-12-11: el justificante, con título legible y el dinero del
+  // pago (leído del pago; el Documento no guarda importe, o Hogar lo sumaría
+  // dos veces).
+  testWidgets('justificante de pago: «Justificante · concepto» y el importe del pago', (tester) async {
+    final db = FakeFirebaseFirestore();
+    await db
+        .collection('casas')
+        .doc('c1')
+        .collection('elementos')
+        .doc('e1')
+        .collection('registros')
+        .doc('r1')
+        .collection('pagos')
+        .doc('pg1')
+        .set({
+          'fecha': Timestamp.fromDate(DateTime(2026, 12, 9)),
+          'importe': 2400,
+          'metodo': 'efectivo',
+          'concepto': 'Señal',
+          'createdBy': 'yo',
+        });
+    PagoService.debugFirestoreOverride = db;
+    const doc = Documento(
+      id: 'dj',
+      url: _foto1,
+      nombreArchivo: 'image_picker_33828362-A9E3.jpg',
+      tipo: TipoDocumento.justificante,
+      descripcionTrabajo: 'Pago: Señal',
+      elementoId: 'e1',
+      registroId: 'r1',
+      createdBy: 'yo',
+      origen: OrigenDocumento.pago,
+      origenId: 'pg1',
+    );
+    await abrir(tester, doc);
+
+    expect(find.text('Justificante · Señal'), findsOneWidget);
+    expect(find.textContaining('image_picker'), findsNothing);
+    expect(find.text('2.400,00 €'), findsOneWidget);
+    expect(find.text('Efectivo'), findsOneWidget);
+    // Las acciones del propietario siguen ahí.
+    expect(find.text('Editar datos'), findsOneWidget);
   });
 }

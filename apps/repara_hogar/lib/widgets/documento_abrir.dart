@@ -53,6 +53,7 @@ Future<void> mostrarAccionesDocumento(
     MaterialPageRoute<void>(
       builder: (_) => DocumentoFichaScreen(
         documento: documento,
+        casaId: casaId,
         subidoPor: textoSubidoPorEnHogar(
           documento,
           miUid: DocumentoService.uidActual,

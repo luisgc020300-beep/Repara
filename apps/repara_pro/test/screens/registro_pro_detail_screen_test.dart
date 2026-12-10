@@ -269,5 +269,83 @@ void main() {
       expect(find.text('Foto 1 de 2'), findsOneWidget);
       expect(find.text('Foto 2 de 2'), findsOneWidget);
     });
+
+    // CEO, 2026-12-11: título legible y el dinero del pago en la ficha.
+    testWidgets('justificante de pago: título «Justificante · concepto» y la ficha enseña el importe del pago', (
+      tester,
+    ) async {
+      final db = await _sembrar();
+      await sembrarDocumentos(db);
+      final registro = db
+          .collection('casas')
+          .doc(_casaId)
+          .collection('elementos')
+          .doc(_elementoId)
+          .collection('registros')
+          .doc(_registroId);
+      const urlRecibo =
+          'https://firebasestorage.googleapis.com/v0/b/x/o/casas%2Fcasa-1%2Fdocumentos%2FporRegistro%2Felem-1%2Freg-1%2F4_image_picker_33828362-A9E3.jpg?alt=media';
+      await registro.collection('pagos').doc('pg1').set({
+        'fecha': Timestamp.fromDate(DateTime(2026, 12, 9)),
+        'importe': 400,
+        'metodo': 'transferencia',
+        'concepto': 'Señal',
+        'comprobante': urlRecibo,
+        'createdBy': 'cliente-1',
+      });
+      await db.collection('casas').doc(_casaId).collection('documentos').doc('doc-justificante').set({
+        'url': urlRecibo,
+        'nombreArchivo': 'image_picker_33828362-A9E3.jpg',
+        'tipo': 'justificante',
+        'descripcionTrabajo': 'Pago: Señal',
+        'archivosAdicionales': <String>[],
+        'elementoId': _elementoId,
+        'registroId': _registroId,
+        'estadoIA': 'confirmado',
+        'creadoPorIA': false,
+        'createdBy': 'cliente-1',
+        'origen': 'pago',
+        'origenId': 'pg1',
+        'fecha': Timestamp.fromDate(DateTime(2026, 12, 9)),
+        'createdAt': Timestamp.fromDate(DateTime(2026, 12, 9)),
+      });
+      _conectarServicios(db);
+      DocumentoService.debugUidOverride = 'pro-1';
+      tester.view.physicalSize = const Size(800, 3600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildReparaLightTheme(),
+          home: const RegistroProDetailScreen(
+            casaId: _casaId,
+            elementoId: _elementoId,
+            registroId: _registroId,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final fila = find.byKey(const ValueKey('pro-documento-doc-justificante'));
+      expect(
+        find.descendant(of: fila, matching: find.text('Justificante · Señal')),
+        findsOneWidget,
+      );
+      // La descripción no se repite debajo; solo quién lo subió.
+      expect(
+        find.descendant(of: fila, matching: find.text(textoSubidoPorCliente)),
+        findsOneWidget,
+      );
+      expect(find.descendant(of: fila, matching: find.textContaining('image_picker')), findsNothing);
+
+      await tester.ensureVisible(fila);
+      await tester.tap(fila);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(DocumentoFichaScreen), findsOneWidget);
+      expect(find.text('Importe del pago'), findsOneWidget);
+      expect(find.text('400,00 €'), findsOneWidget);
+      expect(find.text('Transferencia'), findsOneWidget);
+    });
   });
 }

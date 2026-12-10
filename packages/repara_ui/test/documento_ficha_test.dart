@@ -9,7 +9,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:intl/intl.dart';
 import 'package:repara_core/design_tokens.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:repara_core/documento.dart';
+import 'package:repara_core/pago_service.dart';
+import 'package:repara_ui/app_error.dart';
 import 'package:repara_ui/documento_ficha.dart';
 
 const _urlPdf =
@@ -220,5 +224,113 @@ void main() {
     await tester.pumpAndSettle();
     expect(pulsadas, ['editar']);
     expect(find.byType(DocumentoFichaScreen), findsNothing);
+  });
+
+  // CEO, 2026-12-11: el justificante enseña el dinero del pago (leído del
+  // propio pago; el Documento nunca guarda ese importe) y un título legible.
+  group('justificante de pago', () {
+    const tecnico = 'image_picker_33828362-A9E3-4F6B-9C51-1D2E3F4A5B6C.jpg';
+
+    Documento justificante({String? origenId = 'pg1'}) => Documento(
+      id: 'dj',
+      url: _urlFoto1,
+      nombreArchivo: tecnico,
+      tipo: TipoDocumento.justificante,
+      fecha: DateTime(2026, 12, 9),
+      descripcionTrabajo: 'Pago: Señal',
+      elementoId: 'e1',
+      registroId: 'r1',
+      createdBy: 'owner-1',
+      origen: OrigenDocumento.pago,
+      origenId: origenId,
+    );
+
+    late List<Object> registrados;
+
+    setUp(() {
+      registrados = [];
+      AppError.debugRegistrar = (e, _) => registrados.add(e);
+    });
+
+    tearDown(() {
+      AppError.debugRegistrar = null;
+      PagoService.debugFirestoreOverride = null;
+    });
+
+    Future<void> sembrarPago() async {
+      final db = FakeFirebaseFirestore();
+      await db
+          .collection('casas')
+          .doc('c1')
+          .collection('elementos')
+          .doc('e1')
+          .collection('registros')
+          .doc('r1')
+          .collection('pagos')
+          .doc('pg1')
+          .set({
+            'fecha': Timestamp.fromDate(DateTime(2026, 12, 9)),
+            'importe': 2400,
+            'metodo': 'bizum',
+            'concepto': 'Señal',
+            'comprobante': _urlFoto1,
+            'createdBy': 'owner-1',
+          });
+      PagoService.debugFirestoreOverride = db;
+    }
+
+    Future<void> abrir(WidgetTester tester, Documento d, {String? casaId = 'c1'}) async {
+      await tester.binding.setSurfaceSize(const Size(800, 1600));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildReparaLightTheme(),
+          home: DocumentoFichaScreen(documento: d, casaId: casaId),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('enseña importe, método y concepto del pago, y un título legible', (tester) async {
+      await sembrarPago();
+      await abrir(tester, justificante());
+
+      expect(find.text('Justificante · Señal'), findsOneWidget);
+      expect(find.textContaining('image_picker'), findsNothing);
+      expect(find.text('Importe del pago'), findsOneWidget);
+      expect(find.text('2.400,00 €'), findsOneWidget);
+      expect(find.text('Bizum'), findsOneWidget);
+      expect(find.text('Concepto'), findsOneWidget);
+      // El Documento no lleva importe propio: no hay fila «Importe».
+      expect(find.text('Importe'), findsNothing);
+      expect(registrados, isEmpty);
+    });
+
+    testWidgets('si el pago ya no existe: sin fila de pago y sin error', (tester) async {
+      PagoService.debugFirestoreOverride = FakeFirebaseFirestore();
+      await abrir(tester, justificante());
+
+      expect(find.text('Importe del pago'), findsNothing);
+      expect(find.text('Justificante · Señal'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      expect(registrados, isEmpty);
+    });
+
+    testWidgets('si no se puede leer: sin fila, sin error en pantalla y queda registrado', (tester) async {
+      // Sin override: en el test no hay Firebase y la lectura falla de verdad.
+      await abrir(tester, justificante());
+
+      expect(find.text('Importe del pago'), findsNothing);
+      expect(tester.takeException(), isNull);
+      expect(registrados, hasLength(1));
+    });
+
+    testWidgets('sin casaId o sin origenId no intenta leer nada', (tester) async {
+      await abrir(tester, justificante(), casaId: null);
+      expect(find.text('Importe del pago'), findsNothing);
+      await abrir(tester, justificante(origenId: null));
+      expect(find.text('Importe del pago'), findsNothing);
+      expect(registrados, isEmpty);
+    });
   });
 }

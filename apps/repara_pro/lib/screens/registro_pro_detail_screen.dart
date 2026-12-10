@@ -539,6 +539,7 @@ class RegistroProDetailScreen extends StatelessWidget {
                           MaterialPageRoute<void>(
                             builder: (_) => DocumentoFichaScreen(
                               documento: d,
+                              casaId: casaId,
                               subidoPor: subidoPor,
                               verificarAcceso: verificarAccesoDocumento,
                             ),
