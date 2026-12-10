@@ -275,6 +275,36 @@ class RegistroService {
     });
   }
 
+  /// «Terminar trabajo» de Pro (CEO, 2026-12-10): igual que
+  /// [marcarFinalizadoProfesional] (deja el registro pendiente de que el
+  /// propietario confirme) y además guarda la garantía declarada, la próxima
+  /// revisión recomendada y las fotos del final ([fotos]: URLs ya subidas a
+  /// la carpeta del registro). Todo lo valida y escribe la Cloud Function.
+  static Future<void> finalizarTrabajoPro(
+    String casaId,
+    String elementoId,
+    String registroId, {
+    required int garantiaMeses,
+    required int revisionMeses,
+    required String fechaFin,
+    String? garantiaAlcance,
+    List<String> fotos = const [],
+  }) async {
+    final callable = FirebaseFunctions.instanceFor(
+      region: _region,
+    ).httpsCallable('finalizarTrabajoPro');
+    await callable.call<Map<String, dynamic>>({
+      'casaId': casaId,
+      'elementoId': elementoId,
+      'registroId': registroId,
+      'garantiaMeses': garantiaMeses,
+      'revisionMeses': revisionMeses,
+      'fechaFin': fechaFin,
+      'garantiaAlcance': ?garantiaAlcance,
+      'fotos': fotos,
+    });
+  }
+
   /// El propietario dice que todavía no está terminado -- devuelve el
   /// registro al estado en que estaba antes de que el profesional lo
   /// marcara, y avisa al profesional.
