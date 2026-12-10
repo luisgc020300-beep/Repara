@@ -13,6 +13,15 @@
 // Retención en cuanto el SDK está inicializado (recolección automática de
 // first_open/session_start) -- userReturned() es un evento complementario,
 // no la fuente de esa métrica.
+//
+// APAGADO (decisión del CEO, 2026-12-10): la recogida está desactivada en
+// AndroidManifest.xml (firebase_analytics_collection_enabled=false) e
+// Info.plist (FIREBASE_ANALYTICS_COLLECTION_ENABLED=false) de cada app,
+// porque sin consentimiento no se puede recoger (LSSI art. 22.2). Estas
+// llamadas siguen en el código pero no envían nada. Para reactivarlo:
+// pedir permiso en Ajustes y, solo si el usuario acepta, llamar a
+// instance.setAnalyticsCollectionEnabled(true) (y actualizar
+// docs/legal/privacidad.md). No activarlo sin ese consentimiento.
 import 'package:firebase_analytics/firebase_analytics.dart';
 
 class AnalyticsService {
