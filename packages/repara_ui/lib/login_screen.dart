@@ -5,14 +5,18 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import 'package:repara_core/aceptacion_legal.dart';
 import 'package:repara_core/analytics_service.dart';
 import 'package:repara_core/cuenta_service.dart';
 
 import 'package:repara_core/design_tokens.dart';
 import 'package:repara_core/mensajes_error.dart';
 
+import 'legal/casilla_aceptacion_legal.dart';
+
 class LoginScreen extends StatefulWidget {
   const LoginScreen({
+    required this.app,
     this.backgroundImageAsset,
     this.backgroundImageAssetDark,
     super.key,
@@ -28,6 +32,9 @@ class LoginScreen extends StatefulWidget {
   /// Foto de fondo para modo oscuro (REPARA Hogar, noviembre 2026). Si es
   /// `null`, en modo oscuro se usa la misma que en claro.
   final String? backgroundImageAssetDark;
+
+  /// App desde la que se registra (campo `app` de la aceptación legal).
+  final AppRepara app;
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -50,6 +57,10 @@ class _LoginScreenState extends State<LoginScreen> {
   // campo exacto de siempre.
   bool _passwordVisible = false;
 
+  // Aceptación de Términos/Privacidad al registrarse (feat/legal-nativo,
+  // diciembre 2026) -- siempre empieza sin marcar.
+  bool _aceptaLegal = false;
+
   @override
   void dispose() {
     _nombreCtrl.dispose();
@@ -58,8 +69,22 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
+  /// En modo registro, no deja seguir sin la casilla marcada. Si está
+  /// marcada, deja anotada la aceptación para que AceptacionLegalGate la
+  /// guarde en cuanto exista el usuario.
+  bool _comprobarAceptacionLegal() {
+    if (!_esRegistro) return true;
+    if (!_aceptaLegal) {
+      setState(() => _error = kErrorAceptacionLegal);
+      return false;
+    }
+    AceptacionLegalService.aceptadaAlRegistrarse = widget.app;
+    return true;
+  }
+
   Future<void> _enviar() async {
     if (!_formKey.currentState!.validate()) return;
+    if (!_comprobarAceptacionLegal()) return;
     setState(() {
       _cargando = true;
       _error = null;
@@ -97,6 +122,7 @@ class _LoginScreenState extends State<LoginScreen> {
       // del sistema no siempre llega a mostrarse tras cambiar de pantalla.
       TextInput.finishAutofillContext();
     } on FirebaseAuthException catch (e) {
+      AceptacionLegalService.aceptadaAlRegistrarse = null;
       setState(() => _error = mensajeErrorAuth(e));
     } finally {
       if (mounted) setState(() => _cargando = false);
@@ -108,7 +134,13 @@ class _LoginScreenState extends State<LoginScreen> {
   // sola si no existía. Igual que en el registro con correo, el nombre se
   // rellena best-effort (ver comentario de _enviar) para que el saludo de
   // Inicio no se quede en "Tu perfil".
+  //
+  // Aceptación legal: en modo registro exige la casilla antes de abrir
+  // Google. Desde «Entrar» no se sabe si la cuenta es nueva hasta después de
+  // iniciar sesión; si lo es, el perfil (nombre) no se crea aquí sino tras
+  // aceptar los textos en AceptacionLegalGate.
   Future<void> _iniciarSesionConGoogle() async {
+    if (!_comprobarAceptacionLegal()) return;
     setState(() {
       _cargando = true;
       _error = null;
@@ -116,6 +148,7 @@ class _LoginScreenState extends State<LoginScreen> {
     try {
       final googleUser = await GoogleSignIn().signIn();
       if (googleUser == null) {
+        AceptacionLegalService.aceptadaAlRegistrarse = null;
         if (mounted) setState(() => _cargando = false);
         return;
       }
@@ -130,7 +163,10 @@ class _LoginScreenState extends State<LoginScreen> {
       final esNuevo = userCred.additionalUserInfo?.isNewUser ?? false;
       if (esNuevo) {
         final nombre = userCred.user?.displayName?.trim();
-        if (nombre != null && nombre.isNotEmpty) {
+        if (!_esRegistro) {
+          // Aún sin aceptar: el nombre se guarda después (ver arriba).
+          AceptacionLegalService.nombrePendienteDeGoogle = nombre;
+        } else if (nombre != null && nombre.isNotEmpty) {
           try {
             await CuentaService.actualizarNombrePerfil(nombre);
           } catch (_) {
@@ -142,8 +178,10 @@ class _LoginScreenState extends State<LoginScreen> {
         unawaited(AnalyticsService.authLogin());
       }
     } on FirebaseAuthException catch (e) {
+      AceptacionLegalService.aceptadaAlRegistrarse = null;
       setState(() => _error = mensajeErrorAuth(e, porDefecto: 'No se pudo iniciar sesión con Google.'));
     } catch (_) {
+      AceptacionLegalService.aceptadaAlRegistrarse = null;
       setState(() => _error = 'No se pudo iniciar sesión con Google.');
     } finally {
       if (mounted) setState(() => _cargando = false);
@@ -275,6 +313,18 @@ class _LoginScreenState extends State<LoginScreen> {
         ],
       ),
     ),
+    if (_esRegistro) ...[
+      const SizedBox(height: ReparaSpace.s3),
+      CasillaAceptacionLegal(
+        valor: _aceptaLegal,
+        habilitada: !_cargando,
+        sobreFoto: widget.backgroundImageAsset != null,
+        onChanged: (v) => setState(() {
+          _aceptaLegal = v;
+          if (v && _error == kErrorAceptacionLegal) _error = null;
+        }),
+      ),
+    ],
     if (_error != null) ...[
       const SizedBox(height: ReparaSpace.s3),
       Row(
