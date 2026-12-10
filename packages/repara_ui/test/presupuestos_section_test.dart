@@ -4,6 +4,9 @@
 // Fase 3, noviembre 2026): la fecha y las observaciones del presupuesto,
 // antes guardadas pero nunca mostradas, ahora se ven; y el editor ofrece
 // los conceptos frecuentes guardados para insertarlos de un toque.
+import 'dart:async';
+import 'dart:io';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
@@ -11,8 +14,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:repara_core/conceptos_frecuentes_service.dart';
 import 'package:repara_core/design_tokens.dart';
+import 'package:repara_core/documento.dart' show TipoDocumento;
+import 'package:repara_core/documento_service.dart';
 import 'package:repara_core/presupuesto_service.dart';
 import 'package:repara_core/registro.dart' show RolEnTrabajo;
+import 'package:repara_ui/adjunto_ia.dart';
 import 'package:repara_ui/presupuestos_section.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -178,17 +184,166 @@ void main() {
     },
   );
 
-  testWidgets(
-    'el editor ofrece subir el presupuesto ya hecho en PDF',
-    (tester) async {
-      await abrirEditor(tester);
+  // «Añadir foto o documento» (CEO, diciembre 2026): sustituye a «Subir PDF
+  // del presupuesto». La IA rellena las líneas; nada se envía solo.
+  group('Añadir foto o documento', () {
+    tearDown(AdjuntoIA.debugReset);
 
-      expect(
-        find.widgetWithText(OutlinedButton, 'Subir PDF del presupuesto'),
-        findsOneWidget,
+    final pdf = PaginaDocumento(
+      archivo: File('/no/existe/presupuesto-banio.pdf'),
+      mediaType: 'application/pdf',
+      nombre: 'presupuesto-banio.pdf',
+    );
+
+    Finder botonAdjunto() =>
+        find.byKey(const ValueKey('presupuesto-anadir-adjunto'));
+
+    Future<Completer<SugerenciaIA?>> anadirDocumento(
+      WidgetTester tester,
+    ) async {
+      final respuesta = Completer<SugerenciaIA?>();
+      AdjuntoIA.debugElegir = (_) async => [pdf];
+      AdjuntoIA.debugClasificar = (_) => respuesta.future;
+      await tester.ensureVisible(botonAdjunto());
+      await tester.tap(botonAdjunto());
+      await tester.pump();
+      return respuesta;
+    }
+
+    FilledButton botonEnviar(WidgetTester tester) => tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, 'Enviar al propietario'),
+    );
+
+    testWidgets(
+      'el botón está justo encima de «Enviar al propietario» y ya no hay «Subir PDF»',
+      (tester) async {
+        await abrirEditor(tester);
+
+        expect(botonAdjunto(), findsOneWidget);
+        expect(find.text('Añadir foto o documento'), findsOneWidget);
+        expect(find.text('Subir PDF del presupuesto'), findsNothing);
+        final yAdjunto = tester.getTopLeft(botonAdjunto()).dy;
+        final yEnviar = tester
+            .getTopLeft(find.widgetWithText(FilledButton, 'Enviar al propietario'))
+            .dy;
+        final yNotas = tester
+            .getTopLeft(find.widgetWithText(TextField, 'Notas (opcional)'))
+            .dy;
+        expect(yAdjunto, lessThan(yEnviar));
+        expect(yAdjunto, greaterThan(yNotas));
+      },
+    );
+
+    testWidgets(
+      'muestra el documento y «Leyendo…»; la IA rellena líneas y notas, editables y sin enviar',
+      (tester) async {
+        await abrirEditor(tester);
+        final respuesta = await anadirDocumento(tester);
+
+        expect(find.text('presupuesto-banio.pdf'), findsOneWidget);
+        expect(find.text('Leyendo…'), findsOneWidget);
+        // Mientras lee no se puede enviar: las líneas aún pueden cambiar.
+        expect(botonEnviar(tester).onPressed, isNull);
+
+        respuesta.complete(
+          const SugerenciaIA(
+            tipo: TipoDocumento.presupuesto,
+            importe: 193.48,
+            notas: 'Validez 30 días.',
+            lineas: [
+              LineaSugerida(
+                descripcion: 'Grifo monomando',
+                cantidad: 1,
+                precioUnitario: 89.9,
+                ivaPorcentaje: 21,
+              ),
+              LineaSugerida(
+                descripcion: 'Mano de obra',
+                cantidad: 2,
+                precioUnitario: 35,
+              ),
+            ],
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Leyendo…'), findsNothing);
+        expect(find.text('Grifo monomando'), findsOneWidget);
+        expect(find.text('Mano de obra'), findsOneWidget);
+        expect(find.text('89.9'), findsOneWidget);
+        expect(find.text('2'), findsOneWidget);
+        // IVA ausente en la partida -> 21 % por defecto, editable.
+        expect(find.text('21'), findsNWidgets(2));
+        expect(find.text('Validez 30 días.'), findsOneWidget);
+        expect(find.text('193.48 €'), findsOneWidget);
+        expect(find.textContaining('Revísalas antes de enviar'), findsOneWidget);
+
+        // Editable: el profesional corrige una partida antes de enviar.
+        await tester.enterText(find.text('Mano de obra'), 'Mano de obra (2 h)');
+        expect(find.text('Mano de obra (2 h)'), findsOneWidget);
+
+        // Nada se envía solo: la hoja sigue abierta con el botón activo.
+        expect(find.text('Nuevo presupuesto'), findsOneWidget);
+        expect(botonEnviar(tester).onPressed, isNotNull);
+      },
+    );
+
+    testWidgets(
+      'sin partidas pero con total: una línea con el título cuyo total cuadra',
+      (tester) async {
+        await abrirEditor(tester);
+        final respuesta = await anadirDocumento(tester);
+        respuesta.complete(
+          const SugerenciaIA(
+            tipo: TipoDocumento.presupuesto,
+            titulo: 'Reforma del baño',
+            importe: 1038.18,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Reforma del baño'), findsOneWidget);
+        expect(find.text('1038.18 €'), findsOneWidget);
+        expect(find.textContaining('no trae partidas'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'si la IA falla, mensaje claro dentro de la hoja y se sigue a mano',
+      (tester) async {
+        await abrirEditor(tester);
+        final respuesta = await anadirDocumento(tester);
+        respuesta.completeError(Exception('sin conexión'));
+        await tester.pumpAndSettle();
+
+        expect(find.textContaining('Puedes rellenarlo a mano'), findsOneWidget);
+        expect(find.byType(SnackBar), findsNothing);
+        // El documento se queda adjunto y el formulario sigue utilizable.
+        expect(find.text('presupuesto-banio.pdf'), findsOneWidget);
+        expect(botonEnviar(tester).onPressed, isNotNull);
+      },
+    );
+
+    testWidgets('quitar el documento mientras lee ignora la respuesta', (
+      tester,
+    ) async {
+      await abrirEditor(tester);
+      final respuesta = await anadirDocumento(tester);
+      await tester.tap(find.byTooltip('Quitar documento'));
+      await tester.pump();
+      respuesta.complete(
+        const SugerenciaIA(
+          tipo: TipoDocumento.presupuesto,
+          titulo: 'No debería aparecer',
+          importe: 100,
+        ),
       );
-    },
-  );
+      await tester.pumpAndSettle();
+
+      expect(find.text('presupuesto-banio.pdf'), findsNothing);
+      expect(find.text('No debería aparecer'), findsNothing);
+    });
+  });
 
   testWidgets(
     'una línea con descripción y sin precio no se envía: error en el campo',
