@@ -14,6 +14,7 @@ const { getMessaging } = require('firebase-admin/messaging');
 const { getStorage } = require('firebase-admin/storage');
 const crypto = require('crypto');
 const { sanearSugerenciaDocumento } = require('./sugerencia_documento');
+const finTrabajo = require('./finalizar_trabajo');
 
 // Guard idempotente (noviembre 2026): en producción nunca hay una app por
 // defecto ya creada, así que esto sigue llamando a initializeApp() exacto
@@ -3013,6 +3014,123 @@ exports.marcarTrabajoFinalizadoProfesional = onCall({ region: REGION }, async (r
       { casaId, elementoId, registroId });
   }
   return { ok: true };
+});
+
+// =============================================================================
+// «TERMINAR TRABAJO» DE PRO (CEO, 2026-12-10) -- sustituye en la app a
+// marcarTrabajoFinalizadoProfesional (que se conserva para builds antiguas).
+// Mismo modelo de DOS PASOS: el registro queda en pendienteConfirmacion y el
+// propietario lo confirma o rechaza igual que siempre. Además guarda lo que
+// DECLARA el profesional (garantía, próxima revisión recomendada, fotos del
+// final) en el registro y, en el ELEMENTO, garantiaHasta/proximoMantenimiento
+// sin pisar lo de otros profesionales (ver cambiosElemento). Todo por Admin
+// SDK: firestore.rules sigue sin dejar al profesional tocar nada del
+// registro salvo `estado`, ni nada del elemento.
+// =============================================================================
+exports.finalizarTrabajoPro = onCall({ region: REGION }, async (request) => {
+  if (!request.auth) throw new HttpsError('unauthenticated', 'Debes estar autenticado.');
+  const uid = request.auth.uid;
+  const { casaId, elementoId, registroId, fechaFin, garantiaAlcance, fotos } = request.data || {};
+  if (!casaId || !elementoId || !registroId) throw new HttpsError('invalid-argument', 'Faltan datos.');
+
+  const garantiaMeses = finTrabajo.sanearMeses(request.data?.garantiaMeses);
+  const revisionMeses = finTrabajo.sanearMeses(request.data?.revisionMeses);
+  if (garantiaMeses == null) throw new HttpsError('invalid-argument', 'Los meses de garantía deben ser un número entero entre 0 y 120.');
+  if (revisionMeses == null) throw new HttpsError('invalid-argument', 'Los meses de la próxima revisión deben ser un número entero entre 0 y 120.');
+  const fin = finTrabajo.resolverFechaFin(fechaFin, Date.now());
+  if (!fin) throw new HttpsError('invalid-argument', 'La fecha de finalización no es válida.');
+  if (fotos != null && !Array.isArray(fotos)) throw new HttpsError('invalid-argument', 'Fotos inválidas.');
+  const listaFotos = Array.isArray(fotos) ? fotos : [];
+  if (listaFotos.length > finTrabajo.MAX_FOTOS_FINALIZACION) {
+    throw new HttpsError('invalid-argument', `Como mucho ${finTrabajo.MAX_FOTOS_FINALIZACION} fotos.`);
+  }
+  const bucket = getStorage().bucket().name;
+  if (!listaFotos.every((u) => finTrabajo.urlFotoFinalizacionValida(u, { bucket, casaId, elementoId, registroId }))) {
+    throw new HttpsError('invalid-argument', 'Alguna foto no es válida.');
+  }
+
+  // Nombre y teléfono de la ficha del profesional (profesionales/{uid}, que
+  // el propietario no puede leer): se copian para que Hogar muestre
+  // «Declarada por …» y el botón de contacto del aviso de revisión.
+  const profSnap = await db.collection('profesionales').doc(uid).get();
+  const nombre = await nombreActorProfesional(uid);
+  const telefonoFicha = profSnap.exists && typeof profSnap.data().telefono === 'string'
+    ? profSnap.data().telefono.trim().slice(0, 40) : '';
+  const declaradaPor = { uid, nombre: nombre || null, ...(telefonoFicha ? { telefono: telefonoFicha } : {}) };
+
+  const finMs = finTrabajo.msDia(fin);
+  const garantiaHastaMs = garantiaMeses > 0 ? finTrabajo.msDia(finTrabajo.sumarMeses(fin, garantiaMeses)) : null;
+  const proximaRevisionMs = revisionMeses > 0 ? finTrabajo.msDia(finTrabajo.sumarMeses(fin, revisionMeses)) : null;
+
+  const regRef = registroRef(casaId, elementoId, registroId);
+  const elRef = elementoRef(casaId, elementoId);
+  const registro = await db.runTransaction(async (tx) => {
+    const [snap, elSnap] = await Promise.all([tx.get(regRef), tx.get(elRef)]);
+    if (!snap.exists) throw new HttpsError('not-found', 'El registro no existe.');
+    const data = snap.data();
+    if (data.profesionalUid !== uid) throw new HttpsError('permission-denied', 'No eres el profesional de este registro.');
+    if (!_ESTADOS_PREVIOS_VALIDOS.includes(data.estado)) {
+      throw new HttpsError('failed-precondition', 'Este registro ya está pendiente de confirmación o finalizado.');
+    }
+    const alcance = garantiaMeses > 0 ? (finTrabajo.sanearAlcance(garantiaAlcance) || finTrabajo.sanearAlcance(data.titulo)) : null;
+
+    tx.update(regRef, {
+      estado: 'pendienteConfirmacion',
+      estadoPrevioAPendiente: data.estado,
+      fechaFinalizacionPro: Timestamp.fromMillis(finMs),
+      garantiaMeses,
+      garantiaAlcance: alcance,
+      // Sin garantía no se toca un garantiaHasta que ya tuviera el registro
+      // (p. ej. el que puso el propietario al crearlo).
+      ...(garantiaHastaMs != null ? { garantiaHasta: Timestamp.fromMillis(garantiaHastaMs) } : {}),
+      revisionMeses,
+      proximaRevision: proximaRevisionMs != null ? Timestamp.fromMillis(proximaRevisionMs) : null,
+      garantiaDeclaradaPor: declaradaPor,
+      fotosFinalizacion: listaFotos,
+    });
+
+    if (elSnap.exists) {
+      const el = elSnap.data();
+      const cambios = finTrabajo.cambiosElemento({
+        garantiaActualMs: el.garantiaHasta?.toMillis?.() ?? null,
+        proximoActualMs: el.proximoMantenimiento?.toMillis?.() ?? null,
+        garantiaNuevaMs: garantiaHastaMs,
+        proximoNuevoMs: proximaRevisionMs,
+        finMs,
+      });
+      const update = {};
+      if (cambios.garantiaHastaMs != null) {
+        update.garantiaHasta = Timestamp.fromMillis(cambios.garantiaHastaMs);
+        // `hasta` repite la fecha: si el propietario la edita luego en Hogar,
+        // deja de coincidir y Hogar ya no muestra «Declarada por».
+        update.garantiaDeclaradaPor = { ...declaradaPor, registroId, alcance, hasta: update.garantiaHasta };
+      }
+      if (cambios.proximoMantenimientoMs != null) {
+        update.proximoMantenimiento = Timestamp.fromMillis(cambios.proximoMantenimientoMs);
+        update.revisionRecomendadaPor = { ...declaradaPor, registroId, fecha: update.proximoMantenimiento };
+        // Para que «Marcar hecha» de Hogar funcione; nunca pisa el intervalo
+        // que ya hubiera elegido el propietario.
+        if (el.intervaloMantenimientoMeses == null) update.intervaloMantenimientoMeses = revisionMeses;
+      }
+      if (Object.keys(update).length) tx.update(elRef, update);
+    }
+
+    registrarHistorial(regRef, {
+      tx, actorUid: uid, actorNombre: nombre, entidad: 'registro', entidadId: registroId, accion: 'pendienteConfirmacion',
+      estadoAnterior: data.estado, estadoNuevo: 'pendienteConfirmacion',
+      motivo: finTrabajo.resumenFinalizacion({ garantiaMeses, garantiaAlcance: alcance, revisionMeses }),
+    });
+    return data;
+  });
+
+  const casaSnap = await db.collection('casas').doc(casaId).get();
+  const extraGarantia = garantiaMeses > 0 ? ` Te da ${garantiaMeses} ${garantiaMeses === 1 ? 'mes' : 'meses'} de garantía.` : '';
+  for (const memberUid of casaSnap.data()?.members || []) {
+    await crearNotificacion(memberUid, 'trabajo_pendiente_confirmacion',
+      'Pendiente de confirmar', `El profesional dice que ha terminado "${registro.titulo}". Confirma si está completo.${extraGarantia}`,
+      { casaId, elementoId, registroId });
+  }
+  return { ok: true, garantiaHasta: garantiaHastaMs, proximaRevision: proximaRevisionMs };
 });
 
 exports.rechazarFinalizacionProfesional = onCall({ region: REGION }, async (request) => {
