@@ -123,4 +123,68 @@ void main() {
     expect(numeroParaCampo(85.9504, decimales: 4), '85.9504');
     expect(numeroParaCampo(1.5, decimales: 3), '1.5');
   });
+
+  // «Solicitar cambio del evento»: título, descripción y coste adicional.
+  group('datosCambioDesdeSugerencia', () {
+    test('título, descripción y el total del documento como coste', () {
+      final d = datosCambioDesdeSugerencia(
+        const SugerenciaIA(
+          tipo: TipoDocumento.presupuesto,
+          titulo: '  Válvula adicional ',
+          descripcion: 'Sustituir la válvula de corte de la cocina.',
+          importe: 145.2,
+        ),
+      );
+      expect(d.titulo, 'Válvula adicional');
+      expect(d.descripcion, 'Sustituir la válvula de corte de la cocina.');
+      expect(d.coste, 145.2);
+    });
+
+    test('sin descripción usa la descripción del trabajo', () {
+      final d = datosCambioDesdeSugerencia(
+        const SugerenciaIA(
+          tipo: TipoDocumento.presupuesto,
+          descripcionTrabajo: 'Cambio de bajante',
+        ),
+      );
+      expect(d.descripcion, 'Cambio de bajante');
+      expect(d.titulo, isNull);
+      expect(d.coste, isNull);
+    });
+
+    test('sin total pero con partidas: su suma con IVA (21 % si no lo dice), al céntimo', () {
+      final d = datosCambioDesdeSugerencia(
+        const SugerenciaIA(
+          tipo: TipoDocumento.presupuesto,
+          lineas: [
+            LineaSugerida(descripcion: 'Válvula', cantidad: 1, precioUnitario: 18.35, ivaPorcentaje: 10),
+            LineaSugerida(descripcion: 'Mano de obra', cantidad: 1.5, precioUnitario: 35),
+          ],
+        ),
+      );
+      // 18,35 × 1,10 = 20,185 + 52,50 × 1,21 = 63,525 -> 83,71
+      expect(d.coste, 83.71);
+    });
+
+    test('total cero, negativo o ausente sin partidas: sin coste (nunca se inventa)', () {
+      for (final importe in [null, 0.0, -10.0]) {
+        final d = datosCambioDesdeSugerencia(
+          SugerenciaIA(tipo: TipoDocumento.otro, importe: importe),
+        );
+        expect(d.coste, isNull, reason: '$importe');
+      }
+    });
+
+    test('textos vacíos quedan en null y los largos se recortan a los topes del servidor', () {
+      final d = datosCambioDesdeSugerencia(
+        SugerenciaIA(
+          tipo: TipoDocumento.otro,
+          titulo: '   ',
+          descripcion: 'x' * 1500,
+        ),
+      );
+      expect(d.titulo, isNull);
+      expect(d.descripcion!.length, 1000);
+    });
+  });
 }

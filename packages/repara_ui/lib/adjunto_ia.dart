@@ -131,6 +131,42 @@ List<LineaPresupuesto> lineasDesdeSugerencia(SugerenciaIA s) {
   return linea == null ? const [] : [linea];
 }
 
+/// Lo que la IA propone para «Solicitar cambio del evento». Cualquier campo
+/// puede ser null (no se pudo leer). El motivo no se propone: un documento
+/// casi nunca dice POR QUÉ cambia el trabajo, y inventarlo sería peor que
+/// dejarlo vacío.
+typedef DatosCambioIA = ({String? titulo, String? descripcion, double? coste});
+
+/// Título, descripción y coste adicional de un cambio a partir de lo que
+/// leyó la IA. El coste es el total del documento (lo que se suma al
+/// presupuesto del trabajo al aprobarse); sin total pero con partidas, la
+/// suma de las partidas con su IVA (21 % si no lo dice, como en el
+/// presupuesto). crearCambioAlcance lo vuelve a validar y redondear.
+DatosCambioIA datosCambioDesdeSugerencia(SugerenciaIA s) {
+  String? limpio(String? t, int max) {
+    final v = t?.trim() ?? '';
+    if (v.isEmpty) return null;
+    return v.length > max ? v.substring(0, max) : v;
+  }
+
+  double? coste;
+  final importe = s.importe;
+  if (importe != null && importe.isFinite && importe > 0) {
+    coste = importe;
+  } else if (s.lineas != null && s.lineas!.isNotEmpty) {
+    var total = 0.0;
+    for (final l in s.lineas!) {
+      total += l.cantidad * l.precioUnitario * (1 + (l.ivaPorcentaje ?? 21) / 100);
+    }
+    if (total > 0) coste = total;
+  }
+  return (
+    titulo: limpio(s.titulo, 120),
+    descripcion: limpio(s.descripcion ?? s.descripcionTrabajo, 1000),
+    coste: coste == null ? null : (coste * 100).roundToDouble() / 100,
+  );
+}
+
 /// Número como lo vería el profesional en un campo: sin ".0" sobrante.
 String numeroParaCampo(double n, {int decimales = 2}) {
   if (n == n.roundToDouble()) return n.toStringAsFixed(0);
