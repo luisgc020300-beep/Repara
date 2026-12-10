@@ -13,12 +13,18 @@
 // error del botón (vuelve a habilitarse, muestra un aviso, no deja la
 // fila en un estado roto) funciona de verdad, aunque no se pueda probar
 // el camino de ÉXITO de la llamada real sin ese emulador.
+import 'dart:async';
+import 'dart:io';
+
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:repara_core/cambio_alcance_service.dart';
 import 'package:repara_core/design_tokens.dart';
+import 'package:repara_core/documento.dart' show TipoDocumento;
+import 'package:repara_core/documento_service.dart';
 import 'package:repara_core/registro.dart' show RolEnTrabajo;
+import 'package:repara_ui/adjunto_ia.dart';
 import 'package:repara_ui/cambio_alcance_section.dart';
 
 const _casaId = 'c1';
@@ -177,5 +183,175 @@ void main() {
     expect(find.text('Escribe un título para la solicitud.'), findsOneWidget);
     expect(find.byType(SnackBar), findsNothing);
     expect(find.text('Solicitar cambio del evento'), findsOneWidget);
+  });
+
+  // «Añadir foto o documento» (CEO, diciembre 2026): sustituye a «Añadir
+  // fotos» + «Adjuntar documento (PDF)». La IA propone título, descripción
+  // y coste; todo editable y nada se envía solo.
+  group('Añadir foto o documento', () {
+    tearDown(AdjuntoIA.debugReset);
+
+    final pdf = PaginaDocumento(
+      archivo: File('/no/existe/ampliacion.pdf'),
+      mediaType: 'application/pdf',
+      nombre: 'ampliacion.pdf',
+    );
+    final foto = PaginaDocumento(
+      archivo: File('/no/existe/IMG_0001.jpg'),
+      mediaType: 'image/jpeg',
+      nombre: 'IMG_0001.jpg',
+    );
+
+    Finder botonAdjunto() => find.byKey(const ValueKey('cambio-anadir-adjunto'));
+    Finder campo(String etiqueta) => find.widgetWithText(TextField, etiqueta);
+    const etiquetaTitulo = 'Título (p.ej. Sustituir válvula adicional)';
+    String texto(WidgetTester tester, String etiqueta) =>
+        tester.widget<TextField>(campo(etiqueta)).controller!.text;
+    FilledButton botonEnviar(WidgetTester tester) => tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, 'Enviar al propietario'),
+    );
+
+    Future<void> abrirHoja(WidgetTester tester) async {
+      await _prepararCambio(estado: 'aceptado');
+      await tester.pumpWidget(_envolver(RolEnTrabajo.profesional));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Solicitar cambio'));
+      await tester.pumpAndSettle();
+    }
+
+    /// Elige [paginas] y deja la lectura de la IA pendiente del Completer.
+    Future<(Completer<SugerenciaIA?>, List<List<PaginaDocumento>>)> anadir(
+      WidgetTester tester,
+      List<PaginaDocumento> paginas,
+    ) async {
+      final respuesta = Completer<SugerenciaIA?>();
+      final leidas = <List<PaginaDocumento>>[];
+      AdjuntoIA.debugElegir = (_) async => paginas;
+      AdjuntoIA.debugClasificar = (p) {
+        leidas.add(p);
+        return respuesta.future;
+      };
+      await tester.ensureVisible(botonAdjunto());
+      await tester.tap(botonAdjunto());
+      await tester.pump();
+      return (respuesta, leidas);
+    }
+
+    testWidgets('un solo botón «Añadir foto o documento»; ya no hay «Añadir fotos» ni «Adjuntar documento (PDF)»', (
+      tester,
+    ) async {
+      await abrirHoja(tester);
+
+      expect(botonAdjunto(), findsOneWidget);
+      expect(find.text('Añadir foto o documento'), findsOneWidget);
+      expect(find.text('Añadir fotos'), findsNothing);
+      expect(find.text('Adjuntar documento (PDF)'), findsNothing);
+    });
+
+    testWidgets('PDF: «Leyendo…», la IA rellena título, descripción y coste, editables y sin enviar', (
+      tester,
+    ) async {
+      await abrirHoja(tester);
+      final (respuesta, leidas) = await anadir(tester, [pdf]);
+
+      expect(find.text('ampliacion.pdf'), findsOneWidget);
+      expect(find.text('Se guardará en Documentos del evento'), findsOneWidget);
+      expect(find.text('Leyendo…'), findsOneWidget);
+      expect(botonEnviar(tester).onPressed, isNull);
+      expect(leidas.single, [pdf]);
+
+      respuesta.complete(
+        const SugerenciaIA(
+          tipo: TipoDocumento.presupuesto,
+          titulo: 'Válvula de corte adicional',
+          descripcion: 'Sustituir también la válvula de la cocina.',
+          importe: 145.2,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Leyendo…'), findsNothing);
+      expect(texto(tester, etiquetaTitulo), 'Válvula de corte adicional');
+      expect(texto(tester, 'Descripción'), 'Sustituir también la válvula de la cocina.');
+      expect(texto(tester, 'Coste adicional (€)'), '145.2');
+      // El motivo no se inventa.
+      expect(texto(tester, 'Motivo'), isEmpty);
+      expect(find.textContaining('Revísalo antes de enviar'), findsOneWidget);
+
+      // Editable y nada se envía solo.
+      await tester.enterText(campo('Coste adicional (€)'), '150');
+      expect(texto(tester, 'Coste adicional (€)'), '150');
+      expect(find.text('Solicitar cambio del evento'), findsOneWidget);
+      expect(botonEnviar(tester).onPressed, isNotNull);
+    });
+
+    testWidgets('lo que ya escribió el profesional no se pisa', (tester) async {
+      await abrirHoja(tester);
+      await tester.enterText(campo(etiquetaTitulo), 'Mi título');
+      final (respuesta, _) = await anadir(tester, [pdf]);
+      respuesta.complete(
+        const SugerenciaIA(
+          tipo: TipoDocumento.presupuesto,
+          titulo: 'Título de la IA',
+          descripcion: 'Descripción de la IA',
+          importe: 80,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(texto(tester, etiquetaTitulo), 'Mi título');
+      expect(texto(tester, 'Descripción'), 'Descripción de la IA');
+      expect(texto(tester, 'Coste adicional (€)'), '80');
+    });
+
+    testWidgets('foto: se queda como foto del cambio (no como documento) y la IA la lee', (
+      tester,
+    ) async {
+      await abrirHoja(tester);
+      final (respuesta, leidas) = await anadir(tester, [foto]);
+
+      expect(leidas.single, [foto]);
+      // Ninguna fila de documento: es una foto del cambio.
+      expect(find.text('Se guardará en Documentos del evento'), findsNothing);
+      expect(find.byType(Image), findsOneWidget);
+
+      respuesta.complete(
+        const SugerenciaIA(tipo: TipoDocumento.otro, titulo: 'Tubería picada'),
+      );
+      await tester.pumpAndSettle();
+      expect(texto(tester, etiquetaTitulo), 'Tubería picada');
+      expect(texto(tester, 'Coste adicional (€)'), isEmpty);
+    });
+
+    testWidgets('si la IA falla o se agota el límite: mensaje claro en la hoja y se sigue a mano', (
+      tester,
+    ) async {
+      await abrirHoja(tester);
+      final (respuesta, _) = await anadir(tester, [pdf]);
+      respuesta.completeError(Exception('sin conexión'));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Puedes rellenarlo a mano'), findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
+      expect(find.text('ampliacion.pdf'), findsOneWidget);
+      expect(botonEnviar(tester).onPressed, isNotNull);
+      expect(tester.widget<OutlinedButton>(botonAdjunto()).onPressed, isNotNull);
+    });
+
+    testWidgets('quitar el documento mientras lee ignora la respuesta', (tester) async {
+      await abrirHoja(tester);
+      final (respuesta, _) = await anadir(tester, [pdf]);
+      await tester.ensureVisible(find.byTooltip('Quitar documento'));
+      await tester.tap(find.byTooltip('Quitar documento'));
+      await tester.pump();
+      respuesta.complete(
+        const SugerenciaIA(tipo: TipoDocumento.presupuesto, titulo: 'No debería aparecer'),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('ampliacion.pdf'), findsNothing);
+      expect(texto(tester, etiquetaTitulo), isEmpty);
+      expect(find.text('Leyendo…'), findsNothing);
+    });
   });
 }
