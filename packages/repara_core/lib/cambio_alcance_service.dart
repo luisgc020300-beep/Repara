@@ -53,7 +53,9 @@ class CambioAlcanceService {
   /// (ver lib/core/idempotency.dart) -- un reintento de red que reutilice el
   /// mismo valor no duplica la solicitud en servidor (DATA-6, auditoría de
   /// integridad económica, octubre 2026).
-  static Future<void> crear({
+  /// Devuelve el id del cambio creado (o el ya existente en un reintento
+  /// idempotente); null si el servidor no lo devuelve.
+  static Future<String?> crear({
     required String casaId,
     required String elementoId,
     required String registroId,
@@ -69,7 +71,7 @@ class CambioAlcanceService {
     int? revisionMesesSugerida,
   }) async {
     final callable = FirebaseFunctions.instanceFor(region: _region).httpsCallable('crearCambioAlcance');
-    await callable.call<Map<String, dynamic>>({
+    final resultado = await callable.call<Map<String, dynamic>>({
       'casaId': casaId,
       'elementoId': elementoId,
       'registroId': registroId,
@@ -85,6 +87,7 @@ class CambioAlcanceService {
       // ignore: use_null_aware_elements
       if (clientRequestId != null) 'clientRequestId': clientRequestId,
     });
+    return resultado.data['cambioAlcanceId'] as String?;
   }
 
   static Future<void> responder({

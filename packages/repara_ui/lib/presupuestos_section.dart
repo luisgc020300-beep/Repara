@@ -23,7 +23,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:repara_core/analytics_service.dart';
 import 'package:repara_core/conceptos_frecuentes_service.dart';
-import 'package:repara_core/documento.dart' show TipoDocumento;
+import 'package:repara_core/documento.dart' show OrigenDocumento, TipoDocumento;
 import 'package:repara_core/documento_service.dart'
     show PaginaDocumento, SugerenciaIA;
 import 'package:repara_core/presupuesto.dart';
@@ -655,7 +655,10 @@ class _EditorPresupuestoSheetState extends State<_EditorPresupuestoSheet> {
   /// (es el documento del propio presupuesto). Si falla, el presupuesto ya
   /// está creado y se sigue: el documento es un extra, no puede tumbar el
   /// envío (el fallo queda registrado, ver guardarDocumentoDelEvento).
-  Future<void> _guardarAdjuntoComoDocumento(List<String> urls) async {
+  Future<void> _guardarAdjuntoComoDocumento(
+    List<String> urls, {
+    required String? presupuestoId,
+  }) async {
     final paginas = _adjunto;
     if (paginas == null || urls.isEmpty) return;
     await guardarDocumentoDelEvento(
@@ -667,6 +670,8 @@ class _EditorPresupuestoSheetState extends State<_EditorPresupuestoSheet> {
       tipo: TipoDocumento.presupuesto,
       sugerencia: _sugerencia,
       descripcionTrabajo: descripcionDocumentoPresupuesto(_sugerencia),
+      origen: OrigenDocumento.presupuesto,
+      origenId: presupuestoId,
       conImporte: true,
     );
   }
@@ -945,7 +950,10 @@ class _EditorPresupuestoSheetState extends State<_EditorPresupuestoSheet> {
           revisionMesesSugerida: _sugerencia?.revisionMeses,
         );
       }
-      await _guardarAdjuntoComoDocumento(urlsAdjunto);
+      await _guardarAdjuntoComoDocumento(
+        urlsAdjunto,
+        presupuestoId: presupuestoId,
+      );
       unawaited(AnalyticsService.quoteCreated(numLineas: lineasValidas.length));
       if (widget.presupuestoAnteriorId == null) {
         await _guardarPlantilla(lineasValidas);

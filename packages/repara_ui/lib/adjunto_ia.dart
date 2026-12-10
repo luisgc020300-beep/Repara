@@ -242,9 +242,12 @@ Documento documentoDelEvento({
   required String nombreArchivo,
   required TipoDocumento tipo,
   required String? descripcionTrabajo,
+  required OrigenDocumento origen,
+  String? origenId,
   SugerenciaIA? sugerencia,
   bool conImporte = true,
   EstadoIA estadoIA = EstadoIA.confirmado,
+  DateTime? fecha,
   DateTime? ahora,
 }) {
   final s = sugerencia;
@@ -253,7 +256,7 @@ Documento documentoDelEvento({
     url: urls.first,
     nombreArchivo: nombreArchivo,
     tipo: tipo,
-    fecha: s?.fecha ?? ahora ?? DateTime.now(),
+    fecha: fecha ?? s?.fecha ?? ahora ?? DateTime.now(),
     proveedor: s?.proveedor,
     importe: conImporte ? s?.importe : null,
     numeroReferencia: s?.numeroReferencia,
@@ -269,6 +272,8 @@ Documento documentoDelEvento({
     registroId: registroId,
     estadoIA: estadoIA,
     creadoPorIA: s != null,
+    origen: origen,
+    origenId: origenId,
   );
 }
 
@@ -283,9 +288,12 @@ Future<String> crearDocumentoDelEvento({
   required String nombreArchivo,
   required TipoDocumento tipo,
   required String? descripcionTrabajo,
+  required OrigenDocumento origen,
+  String? origenId,
   SugerenciaIA? sugerencia,
   bool conImporte = true,
   EstadoIA estadoIA = EstadoIA.confirmado,
+  DateTime? fecha,
 }) {
   return DocumentoService.crear(
     casaId,
@@ -296,9 +304,12 @@ Future<String> crearDocumentoDelEvento({
       nombreArchivo: nombreArchivo,
       tipo: tipo,
       descripcionTrabajo: descripcionTrabajo,
+      origen: origen,
+      origenId: origenId,
       sugerencia: sugerencia,
       conImporte: conImporte,
       estadoIA: estadoIA,
+      fecha: fecha,
     ),
     createdBy: DocumentoService.uidActual ?? '',
   );
@@ -310,6 +321,11 @@ Future<String> crearDocumentoDelEvento({
 /// puede darse por fallida por esto. Un fallo se registra con
 /// [AppError.registrar] (nunca en silencio) y devuelve null. Sin [urls],
 /// no hace nada.
+///
+/// [origen]/[origenId]: de qué acción viene (cambio, presupuesto, pago...),
+/// para que onDocumentoCreado no avise otra vez (un solo aviso por acción,
+/// CEO 2026-12-10). Sin [origenId] en cambio/presupuesto/pago, el servidor
+/// no puede comprobarlo y avisa como un documento normal.
 Future<String?> guardarDocumentoDelEvento({
   required String casaId,
   required String elementoId,
@@ -318,8 +334,11 @@ Future<String?> guardarDocumentoDelEvento({
   required String nombreArchivo,
   required TipoDocumento tipo,
   required String? descripcionTrabajo,
+  required OrigenDocumento origen,
+  String? origenId,
   SugerenciaIA? sugerencia,
   bool conImporte = false,
+  DateTime? fecha,
 }) async {
   if (urls.isEmpty) return null;
   try {
@@ -331,8 +350,11 @@ Future<String?> guardarDocumentoDelEvento({
       nombreArchivo: nombreArchivo,
       tipo: tipo,
       descripcionTrabajo: descripcionTrabajo,
+      origen: origen,
+      origenId: origenId,
       sugerencia: sugerencia,
       conImporte: conImporte,
+      fecha: fecha,
     );
   } catch (e, st) {
     AppError.registrar(e, st);

@@ -36,6 +36,18 @@ EstadoIA estadoIAFromString(String? s) => EstadoIA.values.firstWhere(
       orElse: () => EstadoIA.manual,
     );
 
+/// De qué acción viene un Documento (CEO, 2026-12-10: todo adjunto de un
+/// evento va a Documentos, con un solo aviso por acción). [manual]: subido
+/// a mano desde Documentos. El resto son adjuntos de una acción que ya
+/// avisa por su cuenta; onDocumentoCreado (functions) lo comprueba contra
+/// la acción real antes de no avisar.
+enum OrigenDocumento { manual, cambio, presupuesto, finTrabajo, pago }
+
+OrigenDocumento origenDocumentoFromString(String? s) => OrigenDocumento.values.firstWhere(
+      (o) => o.name == s,
+      orElse: () => OrigenDocumento.manual,
+    );
+
 class Documento {
   const Documento({
     required this.id,
@@ -62,7 +74,15 @@ class Documento {
     this.creadoPorIA = false,
     this.createdAt,
     this.createdBy,
+    this.origen = OrigenDocumento.manual,
+    this.origenId,
   });
+
+  final OrigenDocumento origen;
+
+  /// Id del cambio, presupuesto o pago de origen (null en manual y en
+  /// finTrabajo, que se comprueba con el propio registro).
+  final String? origenId;
 
   final String id;
   final String url;
@@ -118,6 +138,8 @@ class Documento {
       creadoPorIA: data['creadoPorIA'] as bool? ?? false,
       createdAt: (data['createdAt'] as Timestamp?)?.toDate(),
       createdBy: data['createdBy'] as String?,
+      origen: origenDocumentoFromString(data['origen'] as String?),
+      origenId: data['origenId'] as String?,
     );
   }
 
@@ -144,5 +166,7 @@ class Documento {
         'estadoIA': estadoIA.name,
         'creadoPorIA': creadoPorIA,
         'createdAt': FieldValue.serverTimestamp(),
+        if (origen != OrigenDocumento.manual) 'origen': origen.name,
+        if (origenId != null) 'origenId': origenId,
       };
 }

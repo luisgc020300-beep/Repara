@@ -235,6 +235,8 @@ void main() {
         urls: const ['u1', 'u2', 'u3'],
         nombreArchivo: 'IMG_1.jpg',
         tipo: TipoDocumento.otro,
+        origen: OrigenDocumento.cambio,
+        origenId: 'c1',
         descripcionTrabajo: 'Cambio: Válvula',
         ahora: DateTime(2026, 12, 10),
       );
@@ -246,6 +248,39 @@ void main() {
       expect(d.fecha, DateTime(2026, 12, 10));
       expect(d.creadoPorIA, isFalse);
       expect(d.descripcionTrabajo, 'Cambio: Válvula');
+      expect(d.origen, OrigenDocumento.cambio);
+      expect(d.origenId, 'c1');
+      expect(d.toMap()['origen'], 'cambio');
+      expect(d.toMap()['origenId'], 'c1');
+    });
+
+    test('un documento manual no escribe origen', () {
+      final d = documentoDelEvento(
+        elementoId: 'e1',
+        registroId: 'r1',
+        urls: const ['u1'],
+        nombreArchivo: 'a.pdf',
+        tipo: TipoDocumento.otro,
+        descripcionTrabajo: null,
+        origen: OrigenDocumento.manual,
+      );
+      expect(d.toMap().containsKey('origen'), isFalse);
+      expect(d.toMap().containsKey('origenId'), isFalse);
+    });
+
+    test('la fecha explícita (p. ej. la del pago) manda sobre la de la IA', () {
+      final d = documentoDelEvento(
+        elementoId: 'e1',
+        registroId: 'r1',
+        urls: const ['u1'],
+        nombreArchivo: 'recibo.jpg',
+        tipo: TipoDocumento.otro,
+        descripcionTrabajo: 'Pago',
+        origen: OrigenDocumento.pago,
+        sugerencia: SugerenciaIA(tipo: TipoDocumento.factura, fecha: DateTime(2026, 1, 1)),
+        fecha: DateTime(2026, 12, 9),
+      );
+      expect(d.fecha, DateTime(2026, 12, 9));
     });
 
     test('sin importe (cambio, fotos): nunca duplica el dinero, pero guarda proveedor y fecha', () {
@@ -255,6 +290,7 @@ void main() {
         urls: const ['u1'],
         nombreArchivo: 'a.pdf',
         tipo: TipoDocumento.otro,
+        origen: OrigenDocumento.cambio,
         descripcionTrabajo: 'Cambio: x',
         sugerencia: sugerencia,
         conImporte: false,
@@ -276,6 +312,8 @@ void main() {
         urls: const ['u1'],
         nombreArchivo: 'p.pdf',
         tipo: TipoDocumento.presupuesto,
+        origen: OrigenDocumento.presupuesto,
+        origenId: 'p1',
         descripcionTrabajo: 'Presupuesto',
         sugerencia: sugerencia,
       );
@@ -310,6 +348,8 @@ void main() {
         urls: const ['https://x/cambiosAlcance/1.jpg', 'https://x/cambiosAlcance/2.jpg'],
         nombreArchivo: '1.jpg',
         tipo: TipoDocumento.otro,
+        origen: OrigenDocumento.cambio,
+        origenId: 'c1',
         descripcionTrabajo: 'Cambio: Tubería picada',
         sugerencia: const SugerenciaIA(tipo: TipoDocumento.otro, importe: 80),
       );
@@ -321,6 +361,8 @@ void main() {
       expect(data['url'], 'https://x/cambiosAlcance/1.jpg');
       expect(data['archivosAdicionales'], ['https://x/cambiosAlcance/2.jpg']);
       expect(data['descripcionTrabajo'], 'Cambio: Tubería picada');
+      expect(data['origen'], 'cambio');
+      expect(data['origenId'], 'c1');
       expect(data['elementoId'], 'e1');
       expect(data['registroId'], 'r1');
       expect(data.containsKey('importe'), isFalse);
@@ -338,6 +380,7 @@ void main() {
         urls: const [],
         nombreArchivo: '',
         tipo: TipoDocumento.otro,
+        origen: OrigenDocumento.finTrabajo,
         descripcionTrabajo: descripcionDocumentoFinDeTrabajo,
       );
       expect(id, isNull);
@@ -354,6 +397,7 @@ void main() {
         urls: const ['u1'],
         nombreArchivo: 'fin_1.jpg',
         tipo: TipoDocumento.otro,
+        origen: OrigenDocumento.finTrabajo,
         descripcionTrabajo: descripcionDocumentoFinDeTrabajo,
       );
       expect(id, isNull);

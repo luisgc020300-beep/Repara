@@ -61,7 +61,10 @@ class PagoService {
   /// [clientRequestId]: generado UNA SOLA VEZ por intento lógico de guardado
   /// (ver lib/core/idempotency.dart) -- un reintento de red que reutilice el
   /// mismo valor no duplica el pago en servidor.
-  static Future<void> crear(
+  ///
+  /// Devuelve el id del pago (o el ya existente en un reintento); null si el
+  /// servidor no lo devuelve.
+  static Future<String?> crear(
     String casaId,
     String elementoId,
     String registroId,
@@ -71,7 +74,7 @@ class PagoService {
     final callable = FirebaseFunctions.instanceFor(
       region: _region,
     ).httpsCallable('registrarPago');
-    await callable.call<Map<String, dynamic>>({
+    final resultado = await callable.call<Map<String, dynamic>>({
       'casaId': casaId,
       'elementoId': elementoId,
       'registroId': registroId,
@@ -84,6 +87,7 @@ class PagoService {
       // ignore: use_null_aware_elements
       if (clientRequestId != null) 'clientRequestId': clientRequestId,
     });
+    return resultado.data['pagoId'] as String?;
   }
 
   static Future<void> actualizar(

@@ -124,6 +124,7 @@ class RegistroProDetailScreen extends StatelessWidget {
             nombreArchivo: nombres.first,
             tipo: TipoDocumento.otro,
             descripcionTrabajo: descripcionDocumentoFinDeTrabajo,
+            origen: OrigenDocumento.finTrabajo,
           );
         }
       },

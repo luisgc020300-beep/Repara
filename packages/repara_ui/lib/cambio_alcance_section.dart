@@ -26,7 +26,7 @@ import 'package:flutter/material.dart';
 import 'package:repara_core/analytics_service.dart';
 import 'package:repara_core/cambio_alcance.dart';
 import 'package:repara_core/cambio_alcance_service.dart';
-import 'package:repara_core/documento.dart' show TipoDocumento;
+import 'package:repara_core/documento.dart' show OrigenDocumento, TipoDocumento;
 import 'package:repara_core/documento_service.dart'
     show PaginaDocumento, SugerenciaIA;
 import 'package:repara_core/idempotency.dart';
@@ -655,7 +655,7 @@ class _FormularioCambioSheetState extends State<_FormularioCambioSheet> {
       final importeAdicional = double.tryParse(
         _importeCtrl.text.replaceAll(',', '.'),
       );
-      await CambioAlcanceService.crear(
+      final cambioId = await CambioAlcanceService.crear(
         casaId: widget.casaId,
         elementoId: widget.elementoId,
         registroId: widget.registroId,
@@ -685,6 +685,8 @@ class _FormularioCambioSheetState extends State<_FormularioCambioSheet> {
           nombreArchivo: _documento!.nombre,
           tipo: TipoDocumento.otro,
           descripcionTrabajo: descripcionDocumentoCambio(titulo),
+          origen: OrigenDocumento.cambio,
+          origenId: cambioId,
           sugerencia: _sugerenciaDocumento,
         );
       }
@@ -701,6 +703,8 @@ class _FormularioCambioSheetState extends State<_FormularioCambioSheet> {
           nombreArchivo: nombreDeArchivoLocal(_fotos.first.archivo),
           tipo: TipoDocumento.otro,
           descripcionTrabajo: descripcionDocumentoCambio(titulo),
+          origen: OrigenDocumento.cambio,
+          origenId: cambioId,
           sugerencia: _sugerenciaFotos,
         );
       }
