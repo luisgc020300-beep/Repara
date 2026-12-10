@@ -13,6 +13,7 @@ const { getAuth } = require('firebase-admin/auth');
 const { getMessaging } = require('firebase-admin/messaging');
 const { getStorage } = require('firebase-admin/storage');
 const crypto = require('crypto');
+const { sanearSugerenciaDocumento } = require('./sugerencia_documento');
 
 // Guard idempotente (noviembre 2026): en producción nunca hay una app por
 // defecto ya creada, así que esto sigue llamando a initializeApp() exacto
@@ -3914,7 +3915,11 @@ Devuelve EXCLUSIVAMENTE un objeto JSON con esta forma exacta, sin texto adiciona
   "observaciones": "cualquier detalle relevante que no encaje en los campos anteriores, o null",
   "elementoSugerido": "uno de los nombres EXACTOS de la lista de elementos, o null",
   "proveedorSugerido": "uno de los nombres EXACTOS de la lista de contactos, o null",
-  "confianza": "alta|media|baja"
+  "confianza": "alta|media|baja",
+  "titulo": "título breve (máximo 8 palabras) del trabajo o del cambio que describe el documento, o null",
+  "descripcion": "resumen en 1-3 frases de lo que se presupuesta, se cambia o se factura, o null",
+  "notas": "condiciones o notas del documento (validez, plazos, forma de pago, exclusiones), o null",
+  "lineas": [{"descripcion": "texto de la partida", "cantidad": numero, "precioUnitario": numero SIN IVA, "ivaPorcentaje": 0|4|10|21 o null}] o null
 }
 Reglas estrictas:
 - Nunca inventes un dato que no puedas leer en el documento: si no se ve o no aparece, usa null.
@@ -3923,6 +3928,7 @@ Reglas estrictas:
 - "elementoSugerido" debe ser EXACTAMENTE uno de los nombres de la lista de abajo, o null si ninguno encaja -- nunca inventes un nombre nuevo aquí.
 - "proveedorSugerido" debe ser EXACTAMENTE uno de los nombres de la lista de contactos de abajo, o null si ninguno encaja razonablemente o la lista está vacía -- nunca inventes un nombre nuevo aquí. Tolera diferencias pequeñas de mayúsculas, espacios o errores de OCR entre el "proveedor" que extraes del documento y el nombre del contacto, pero si dudas entre varios contactos o el parecido es solo superficial, usa null en vez de arriesgar una coincidencia equivocada -- "proveedor" (el texto libre) nunca depende de este campo, ya lo rellenas igual.
 - "confianza" baja significa que la imagen es difícil de leer o el documento es ambiguo.
+- "lineas" solo si el documento enumera partidas con su precio (máximo 50, en el orden del documento). "precioUnitario" es el precio de UNA unidad sin IVA; si solo aparece el importe de la partida, cantidad 1 y ese importe. "ivaPorcentaje" solo si el documento lo indica (0, 4, 10 o 21); si no, null. Si el documento solo trae un total sin partidas, "lineas" es null -- nunca repartas el total en partidas inventadas.
 Elementos existentes en esta casa: ${listaElementos.length ? listaElementos.join(', ') : '(ninguno todavía)'}
 Contactos ya guardados en esta casa: ${listaContactos.length ? listaContactos.join(', ') : '(ninguno todavía)'}`;
 
@@ -3949,7 +3955,10 @@ Contactos ya guardados en esta casa: ${listaContactos.length ? listaContactos.jo
         },
         body: JSON.stringify({
           model: 'claude-haiku-4-5-20251001',
-          max_tokens: 1536,
+          // 3072 (antes 1536): con las partidas de un presupuesto largo la
+          // respuesta crece, y un JSON cortado a medias no se puede parsear
+          // (se perdería TODA la sugerencia, no solo las líneas).
+          max_tokens: 3072,
           system: systemPrompt,
           messages: [{ role: 'user', content: contenido }],
         }),
@@ -3988,7 +3997,9 @@ Contactos ya guardados en esta casa: ${listaContactos.length ? listaContactos.jo
     const data = await res.json();
     const textoRespuesta = data.content?.[0]?.text || '{}';
     const parsed = _parsearJsonDeRespuestaIA(textoRespuesta);
-    if (parsed) return { ok: true, sugerencia: parsed };
+    // Solo se sanean los campos nuevos (lineas/titulo/descripcion/notas);
+    // el resto llega igual que siempre (ver sugerencia_documento.js).
+    if (parsed) return { ok: true, sugerencia: sanearSugerenciaDocumento(parsed) };
 
     // Si el modelo no devuelve JSON válido, no se revienta la función -- el
     // cliente cae al flujo de clasificación manual (ver estadoIA en
