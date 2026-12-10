@@ -3,9 +3,9 @@
 // "Acerca de REPARA" (rediseño de Ajustes, noviembre 2026) -- identidad de
 // la app, versión (de pubspec.yaml, sin añadir package_info_plus solo para
 // esto), la guía de uso (texto nativo, ver guia_uso_screen.dart) y los
-// enlaces legales. Versión Hogar de lib/screens/acerca_screen.dart
-// (monolito), con el mismo enlace legal -- no se inventa ningún documento
-// nuevo, es el mismo ya publicado.
+// textos legales (texto nativo desde diciembre 2026, ver
+// packages/repara_ui/lib/legal/documento_legal_screen.dart). Versión Hogar
+// de lib/screens/acerca_screen.dart (monolito).
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -13,12 +13,9 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:repara_core/design_tokens.dart';
 import 'package:repara_ui/app_error.dart';
 import 'package:repara_ui/ios_list.dart';
-import 'guia_uso_screen.dart';
+import 'package:repara_ui/legal/documento_legal_screen.dart';
 
-// Misma URL que el monolito (lib/screens/acerca_screen.dart) -- un único
-// documento legal para todo REPARA, con dos secciones (#privacidad /
-// #terminos).
-const _urlLegal = 'https://claude.ai/artifact/G771r2pFWuiAFRXxHA69rC';
+import 'guia_uso_screen.dart';
 
 // Contacto de soporte (noviembre 2026) -- mismo buzón en Hogar, Pro y el
 // monolito: un único punto de contacto para todo REPARA.
@@ -37,22 +34,6 @@ class AcercaHogarScreen extends StatefulWidget {
 }
 
 class _AcercaHogarScreenState extends State<AcercaHogarScreen> {
-  Future<void> _abrirLegal(String ancla) async {
-    final uri = Uri.parse('$_urlLegal#$ancla');
-    try {
-      final abierto = await launchUrl(
-        uri,
-        mode: LaunchMode.externalApplication,
-      );
-      if (!abierto && mounted) {
-        AppError.show(context, 'No se pudo abrir el enlace.');
-      }
-    } catch (e, st) {
-      await FirebaseCrashlytics.instance.recordError(e, st);
-      if (mounted) AppError.show(context, 'No se pudo abrir el enlace.');
-    }
-  }
-
   Future<void> _contactarSoporte() async {
     final uri = Uri(
       scheme: 'mailto',
@@ -123,13 +104,19 @@ class _AcercaHogarScreenState extends State<AcercaHogarScreen> {
                 icon: Icons.privacy_tip_outlined,
                 iconColor: context.colors.brand,
                 title: 'Política de privacidad',
-                onTap: () => _abrirLegal('privacidad'),
+                onTap: () => DocumentoLegalScreen.abrir(
+                  context,
+                  DocumentoLegal.privacidad,
+                ),
               ),
               IosRow(
                 icon: Icons.description_outlined,
                 iconColor: context.colors.brand,
-                title: 'Términos de servicio',
-                onTap: () => _abrirLegal('terminos'),
+                title: 'Términos de uso',
+                onTap: () => DocumentoLegalScreen.abrir(
+                  context,
+                  DocumentoLegal.terminos,
+                ),
               ),
             ],
           ),

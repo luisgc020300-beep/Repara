@@ -1,9 +1,9 @@
 // apps/repara_pro/lib/screens/acerca_pro_screen.dart
 //
 // "Acerca de REPARA" para el lado Pro -- paridad con
-// apps/repara_hogar/lib/screens/acerca_hogar_screen.dart (mismo patrón,
-// mismo enlace legal ya publicado, nunca uno inventado), adaptada solo en
-// el texto de identidad.
+// apps/repara_hogar/lib/screens/acerca_hogar_screen.dart (mismo patrón y
+// mismos textos legales nativos, ver packages/repara_ui/lib/legal/),
+// adaptada solo en el texto de identidad.
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -11,11 +11,9 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:repara_core/design_tokens.dart';
 import 'package:repara_ui/app_error.dart';
 import 'package:repara_ui/ios_list.dart';
-import 'guia_uso_pro_screen.dart';
+import 'package:repara_ui/legal/documento_legal_screen.dart';
 
-// Misma URL que Hogar y el monolito -- un único documento legal para todo
-// REPARA, con dos secciones (#privacidad / #terminos).
-const _urlLegal = 'https://claude.ai/artifact/G771r2pFWuiAFRXxHA69rC';
+import 'guia_uso_pro_screen.dart';
 
 // Contacto de soporte (noviembre 2026) -- mismo buzón en Hogar, Pro y el
 // monolito: un único punto de contacto para todo REPARA.
@@ -34,22 +32,6 @@ class AcercaProScreen extends StatefulWidget {
 }
 
 class _AcercaProScreenState extends State<AcercaProScreen> {
-  Future<void> _abrirLegal(String ancla) async {
-    final uri = Uri.parse('$_urlLegal#$ancla');
-    try {
-      final abierto = await launchUrl(
-        uri,
-        mode: LaunchMode.externalApplication,
-      );
-      if (!abierto && mounted) {
-        AppError.show(context, 'No se pudo abrir el enlace.');
-      }
-    } catch (e, st) {
-      await FirebaseCrashlytics.instance.recordError(e, st);
-      if (mounted) AppError.show(context, 'No se pudo abrir el enlace.');
-    }
-  }
-
   Future<void> _contactarSoporte() async {
     final uri = Uri(
       scheme: 'mailto',
@@ -120,13 +102,19 @@ class _AcercaProScreenState extends State<AcercaProScreen> {
                 icon: Icons.privacy_tip_outlined,
                 iconColor: context.colors.brand,
                 title: 'Política de privacidad',
-                onTap: () => _abrirLegal('privacidad'),
+                onTap: () => DocumentoLegalScreen.abrir(
+                  context,
+                  DocumentoLegal.privacidad,
+                ),
               ),
               IosRow(
                 icon: Icons.description_outlined,
                 iconColor: context.colors.brand,
-                title: 'Términos de servicio',
-                onTap: () => _abrirLegal('terminos'),
+                title: 'Términos de uso',
+                onTap: () => DocumentoLegalScreen.abrir(
+                  context,
+                  DocumentoLegal.terminos,
+                ),
               ),
             ],
           ),
