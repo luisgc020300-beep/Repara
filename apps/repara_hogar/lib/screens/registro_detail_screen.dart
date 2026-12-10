@@ -1549,7 +1549,7 @@ class _DocumentosTab extends StatelessWidget {
                     (d) => IosRow(
                       icon: Icons.insert_drive_file_outlined,
                       iconColor: context.colors.brand,
-                      title: d.proveedor ?? d.nombreArchivo,
+                      title: tituloVisibleDocumento(d),
                       // Registro compartido (CEO, diciembre 2026): lo que
                       // sube el profesional desde Pro aparece aquí solo --
                       // se marca para saber quién lo aportó.
@@ -1920,7 +1920,7 @@ class _SeccionCategoriaDocumentos extends StatelessWidget {
                   (d) => IosRow(
                     icon: Icons.insert_drive_file_outlined,
                     iconColor: context.colors.brand,
-                    title: d.proveedor ?? d.nombreArchivo,
+                    title: tituloVisibleDocumento(d),
                     subtitle: d.fecha != null
                         ? DateFormat('d MMM yyyy', 'es_ES').format(d.fecha!)
                         : null,

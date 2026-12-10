@@ -60,13 +60,6 @@ String? textoSubidoPor(Documento documento, {required String? miUid}) {
   return autor == miUid ? textoSubidoPorTi : textoSubidoPorCliente;
 }
 
-/// Título de un documento en listas y en su ficha.
-String tituloDocumento(Documento d) {
-  final proveedor = d.proveedor?.trim() ?? '';
-  if (proveedor.isNotEmpty) return proveedor;
-  if (d.nombreArchivo.trim().isNotEmpty) return d.nombreArchivo;
-  return nombreTipoDocumento(d.tipo);
-}
 
 /// Todos los archivos del documento, el principal primero.
 List<String> archivosDelDocumento(Documento d) => [
@@ -172,7 +165,7 @@ class DocumentoFichaScreen extends StatelessWidget {
           Semantics(
             header: true,
             child: Text(
-              tituloDocumento(d),
+              tituloVisibleDocumento(d),
               style: textTheme.displaySmall,
               maxLines: 3,
               overflow: TextOverflow.ellipsis,

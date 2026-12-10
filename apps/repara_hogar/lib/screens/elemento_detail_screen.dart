@@ -1488,7 +1488,7 @@ class _DocumentoTile extends StatelessWidget {
       iconColor: context.colors.brand,
       title: titulo != null
           ? '${nombreTipoDocumento(documento.tipo)} · $titulo'
-          : (documento.proveedor ?? documento.nombreArchivo),
+          : tituloVisibleDocumento(documento),
       subtitle: subtitulo.isEmpty ? null : subtitulo,
       trailing: documento.importe != null
           ? Text(

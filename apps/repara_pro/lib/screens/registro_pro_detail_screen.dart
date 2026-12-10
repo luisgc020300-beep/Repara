@@ -503,7 +503,12 @@ class RegistroProDetailScreen extends StatelessWidget {
                       // Registro compartido (CEO, diciembre 2026):
                       // distinguir lo que sube el cliente de lo tuyo.
                       final subidoPor = textoSubidoPor(d, miUid: miUid);
-                      final descripcion = d.descripcionTrabajo?.trim() ?? '';
+                      final titulo = tituloVisibleDocumento(d);
+                      // Si el título ya sale de la descripción («Cambio ·
+                      // …»), no se repite debajo.
+                      final descripcion = titulo == tituloDeOrigenDocumento(d)
+                          ? ''
+                          : d.descripcionTrabajo?.trim() ?? '';
                       final subtitulo = [
                         if (descripcion.isNotEmpty) descripcion,
                         if (subidoPor == textoSubidoPorCliente) textoSubidoPorCliente,
@@ -512,7 +517,7 @@ class RegistroProDetailScreen extends StatelessWidget {
                         key: ValueKey('pro-documento-${d.id}'),
                         icon: Icons.insert_drive_file_outlined,
                         iconColor: context.colors.brand,
-                        title: tituloDocumento(d),
+                        title: titulo,
                         subtitle: subtitulo.isEmpty ? null : subtitulo,
                         trailing: d.importe != null
                             ? Row(

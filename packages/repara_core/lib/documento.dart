@@ -173,3 +173,39 @@ class Documento {
         if (origenId != null) 'origenId': origenId,
       };
 }
+
+/// Título legible de un documento que viene de una acción (CEO,
+/// 2026-12-11: en iOS el selector nombra las fotos «image_picker_3382…» y
+/// eso salía como título). Se saca de la descripción que ya se guarda
+/// («Pago: Señal», «Cambio: Válvula»…), sin tocar el dato guardado:
+/// «Justificante · Señal», «Cambio · Válvula», «Presupuesto · …»,
+/// «Fin de trabajo». null para un documento manual.
+String? tituloDeOrigenDocumento(Documento d) {
+  String conDetalle(String etiqueta, String prefijo) {
+    final descripcion = d.descripcionTrabajo?.trim() ?? '';
+    final detalle = descripcion.startsWith(prefijo)
+        ? descripcion.substring(prefijo.length).trim()
+        : '';
+    return detalle.isEmpty ? etiqueta : '$etiqueta · $detalle';
+  }
+
+  return switch (d.origen) {
+    OrigenDocumento.manual => null,
+    OrigenDocumento.pago => conDetalle('Justificante', 'Pago:'),
+    OrigenDocumento.cambio => conDetalle('Cambio', 'Cambio:'),
+    OrigenDocumento.presupuesto => conDetalle('Presupuesto', 'Presupuesto:'),
+    OrigenDocumento.finTrabajo => 'Fin de trabajo',
+  };
+}
+
+/// Título de un documento en listas y en su ficha, el mismo en Hogar y Pro:
+/// el proveedor si lo hay; si no, el de su origen ([tituloDeOrigenDocumento]);
+/// si no, el nombre del archivo; y, sin nada, el tipo.
+String tituloVisibleDocumento(Documento d) {
+  final proveedor = d.proveedor?.trim() ?? '';
+  if (proveedor.isNotEmpty) return proveedor;
+  final deOrigen = tituloDeOrigenDocumento(d);
+  if (deOrigen != null) return deOrigen;
+  if (d.nombreArchivo.trim().isNotEmpty) return d.nombreArchivo;
+  return nombreTipoDocumento(d.tipo);
+}
