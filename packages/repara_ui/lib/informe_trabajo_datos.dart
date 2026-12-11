@@ -10,8 +10,6 @@
 // (firestore.rules: presupuestos/, cambiosAlcance/ y pagos/ del registro con
 // su profesionalUid; documentos/ con elementoId + registroId fijados -- por
 // eso streamDocumentos recibe los dos).
-import 'dart:async';
-
 import 'package:repara_core/cambio_alcance.dart';
 import 'package:repara_core/cambio_alcance_service.dart';
 import 'package:repara_core/documento.dart';

@@ -14,7 +14,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:repara_pro/screens/registro_pro_detail_screen.dart';
-import 'package:repara_core/pago.dart';
 import 'package:repara_core/pago_service.dart';
 import 'package:repara_core/registro.dart';
 import 'package:repara_core/registro_service.dart';
@@ -25,6 +24,7 @@ import 'package:repara_core/documento_service.dart';
 import 'package:repara_core/presupuesto_service.dart';
 import 'package:repara_core/stream_sharing.dart';
 import 'package:repara_ui/documento_ficha.dart';
+import 'package:repara_ui/informe_trabajo_datos.dart';
 
 const _casaId = 'casa-1';
 const _elementoId = 'elem-1';
@@ -376,6 +376,24 @@ void main() {
         'concepto': 'Señal',
         'createdBy': 'cliente-1',
       });
+      // Informe completo (CEO, 2026-12-11): también cambios y documentos.
+      await registroRef.collection('cambiosAlcance').doc('c1').set({
+        'titulo': 'Válvula de seguridad',
+        'estado': 'aprobado',
+        'importeAdicional': 80,
+        'createdAt': Timestamp.fromDate(DateTime(2026, 12, 8)),
+      });
+      await db.collection('casas').doc(_casaId).collection('documentos').doc('d1').set({
+        'url': 'https://example.invalid/presupuesto.pdf',
+        'nombreArchivo': 'presupuesto.pdf',
+        'tipo': 'presupuesto',
+        'archivosAdicionales': <String>[],
+        'elementoId': _elementoId,
+        'registroId': _registroId,
+        'estadoIA': 'confirmado',
+        'createdBy': 'pro-1',
+        'createdAt': Timestamp.fromDate(DateTime(2026, 12, 7)),
+      });
       _conectarServicios(db);
       tester.view.physicalSize = const Size(800, 3200);
       tester.view.devicePixelRatio = 1.0;
@@ -394,15 +412,15 @@ void main() {
       return db;
     }
 
-    testWidgets('genera el informe con el registro y sus pagos', (tester) async {
+    testWidgets('genera el informe con el registro, pagos, presupuestos, cambios y documentos', (
+      tester,
+    ) async {
       Registro? registroRecibido;
-      List<Pago>? pagosRecibidos;
-      double? totalRecibido;
+      DatosInformeTrabajo? datosRecibidos;
       RegistroProDetailScreen.debugDescargarPdfOverride =
-          (context, {required registro, required pagos, required totalPagado}) async {
+          (context, {required registro, required datos}) async {
             registroRecibido = registro;
-            pagosRecibidos = pagos;
-            totalRecibido = totalPagado;
+            datosRecibidos = datos;
           };
       await abrir(tester);
 
@@ -426,15 +444,18 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(registroRecibido?.titulo, 'Revisión de la caldera');
-      expect(pagosRecibidos, hasLength(1));
-      expect(totalRecibido, 400);
+      expect(datosRecibidos?.pagos, hasLength(1));
+      expect(datosRecibidos?.totalPagado, 400);
+      expect(datosRecibidos?.presupuestos, hasLength(1));
+      expect(datosRecibidos?.cambios.single.titulo, 'Válvula de seguridad');
+      expect(datosRecibidos?.documentos.single.id, 'd1');
       expect(tester.takeException(), isNull);
     });
 
     testWidgets('también está disponible con el trabajo terminado', (tester) async {
       var llamadas = 0;
       RegistroProDetailScreen.debugDescargarPdfOverride =
-          (context, {required registro, required pagos, required totalPagado}) async {
+          (context, {required registro, required datos}) async {
             llamadas++;
           };
       await abrir(tester, estado: 'terminado');
