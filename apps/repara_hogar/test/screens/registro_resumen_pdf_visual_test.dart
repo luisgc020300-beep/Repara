@@ -17,7 +17,10 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:repara_core/cambio_alcance.dart';
+import 'package:repara_core/documento.dart';
 import 'package:repara_core/pago.dart';
+import 'package:repara_core/presupuesto.dart';
 import 'package:repara_core/registro.dart';
 
 import 'package:repara_hogar/models/casa.dart';
@@ -232,6 +235,127 @@ void main() {
     expect(bytes, isNotEmpty);
     await _guardar('3_muchos_pagos_saldo_pendiente', bytes);
   });
+
+  // --------------------------------------------------------------------
+  // Escenario 4 (CEO, 2026-12-11: «perfectos, ordenados, limpios y sobre
+  // todo completos»): trabajo con presupuesto (dos versiones), varios
+  // cambios de alcance, garantía y revisión, fotos al empezar y al
+  // terminar y documentos -- el caso de la captura en la que el PDF solo
+  // enseñaba los pagos.
+  // --------------------------------------------------------------------
+  test('escenario: trabajo completo con presupuesto, cambios, garantía, fotos y documentos', () async {
+    final registro = Registro(
+      id: 'reg-completo',
+      elementoNombre: 'Caldera',
+      tipo: TipoRegistro.reparacion,
+      esConProfesional: true,
+      titulo: 'Sustitución del termostato y válvula',
+      estado: EstadoRegistro.terminado,
+      fecha: DateTime(2026, 11, 20),
+      descripcion: 'El termostato no regulaba y la válvula de seguridad goteaba.',
+      // 450 aceptado + 80 − 30 de cambios aprobados.
+      presupuesto: 500,
+      profesionalUid: 'uid-pro',
+      profesionales: const [ProfesionalRegistro(nombre: 'Fontanería García', telefono: '611222333')],
+      fotoUrls: [fotoUrl, fotoVerticalUrl],
+      fotosFinalizacion: ['http://127.0.0.1:${servidor.port}/fin_vertical.png'],
+      garantiaMeses: 24,
+      garantiaHasta: DateTime(2028, 12, 10),
+      garantiaAlcance: 'Mano de obra y termostato',
+      revisionMeses: 12,
+      proximaRevision: DateTime(2027, 12, 10),
+      garantiaDeclaradaPor: const DeclaracionProfesional(nombre: 'Fontanería García', uid: 'uid-pro'),
+    );
+    Presupuesto presupuesto(String id, EstadoPresupuesto estado, int version, double total) => Presupuesto(
+      id: id,
+      numero: 1,
+      version: version,
+      estado: estado,
+      lineas: const [
+        LineaPresupuesto(
+          descripcion: 'Termostato digital programable con sonda exterior y conexión wifi',
+          cantidad: 1,
+          precioUnitario: 291.89,
+          ivaPorcentaje: 21,
+        ),
+        LineaPresupuesto(descripcion: 'Mano de obra', cantidad: 2, precioUnitario: 40, ivaPorcentaje: 21),
+      ],
+      subtotal: total / 1.21,
+      iva: total - total / 1.21,
+      total: total,
+      fechaEnvio: DateTime(2026, 11, 18 + version),
+    );
+    final bytes = await _generarParaTest(
+      registro: registro,
+      pagos: [
+        Pago(id: 'p1', fecha: DateTime(2026, 11, 21), importe: 200, concepto: 'Señal', metodo: MetodoPago.transferencia),
+        Pago(id: 'p2', fecha: DateTime(2026, 12, 10), importe: 300, concepto: 'Resto al terminar', metodo: MetodoPago.bizum),
+      ],
+      presupuestos: [
+        presupuesto('v1', EstadoPresupuesto.rechazado, 1, 520),
+        presupuesto('v2', EstadoPresupuesto.aceptado, 2, 450),
+      ],
+      cambios: [
+        CambioAlcance(
+          id: 'c1',
+          titulo: 'Válvula de seguridad',
+          estado: EstadoCambioAlcance.aprobado,
+          descripcion: 'Estaba picada y perdía agua por el desagüe.',
+          importeAdicional: 80,
+          createdAt: DateTime(2026, 11, 25),
+        ),
+        CambioAlcance(
+          id: 'c2',
+          titulo: 'Sin limpieza del radiador',
+          estado: EstadoCambioAlcance.aprobado,
+          importeAdicional: -30,
+          createdAt: DateTime(2026, 11, 26),
+        ),
+        CambioAlcance(
+          id: 'c3',
+          titulo: 'Bomba de recirculación',
+          estado: EstadoCambioAlcance.rechazado,
+          motivo: 'Hace ruido al arrancar',
+          importeAdicional: 210,
+          createdAt: DateTime(2026, 11, 27),
+        ),
+      ],
+      documentos: [
+        Documento(
+          id: 'd1',
+          url: fotoUrl,
+          nombreArchivo: 'image_picker_33821.jpg',
+          tipo: TipoDocumento.presupuesto,
+          fecha: DateTime(2026, 11, 19),
+          importe: 450,
+          createdBy: 'uid-pro',
+          origen: OrigenDocumento.presupuesto,
+          descripcionTrabajo: 'Presupuesto: Termostato',
+        ),
+        Documento(
+          id: 'd2',
+          url: fotoUrl,
+          nombreArchivo: 'justificante.jpg',
+          tipo: TipoDocumento.justificante,
+          fecha: DateTime(2026, 11, 21),
+          importe: 200,
+          createdBy: 'uid-owner',
+          origen: OrigenDocumento.pago,
+          descripcionTrabajo: 'Pago: Señal',
+        ),
+        Documento(
+          id: 'd3',
+          url: fotoUrl,
+          nombreArchivo: 'Manual del termostato.pdf',
+          tipo: TipoDocumento.manual,
+          createdBy: 'uid-owner',
+          createdAt: DateTime(2026, 12, 10),
+        ),
+      ],
+    );
+    expect(bytes, isNotEmpty);
+    await _guardar('4_trabajo_completo', bytes);
+  });
 }
 
 // `construirBytes` es el mismo método público que usa `descargar()` en la
@@ -241,6 +365,9 @@ Future<Uint8List> _generarParaTest({
   required Registro registro,
   required List<Pago> pagos,
   double? totalPagadoOverride,
+  List<Presupuesto> presupuestos = const [],
+  List<CambioAlcance> cambios = const [],
+  List<Documento> documentos = const [],
 }) {
   final totalPagado = totalPagadoOverride ?? pagos.fold<double>(0, (acc, p) => acc + p.importe);
   return RegistroResumenPdf.construirBytes(
@@ -248,5 +375,8 @@ Future<Uint8List> _generarParaTest({
     casaNombre: _casa.nombre,
     pagos: pagos,
     totalPagado: totalPagado,
+    presupuestos: presupuestos,
+    cambios: cambios,
+    documentos: documentos,
   );
 }
