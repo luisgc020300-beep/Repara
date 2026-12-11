@@ -57,6 +57,22 @@ void main() {
               'casaNombre': 'Piso de Luis',
             },
           });
+      // El Registro vinculado existe: si no, la hoja lo trataría como
+      // vínculo huérfano (2026-12-11, ver vinculo_huerfano_pro_test.dart).
+      await db
+          .collection('casas')
+          .doc('casa-luis')
+          .collection('elementos')
+          .doc('elem-caldera')
+          .collection('registros')
+          .doc('reg-caldera')
+          .set({
+            'elementoNombre': 'Caldera no calienta',
+            'tipo': 'averia',
+            'esConProfesional': true,
+            'titulo': 'Caldera no calienta',
+            'estado': 'nuevo',
+          });
       ProfesionalService.debugFirestoreOverride = db;
       ProfesionalService.debugUidOverride = _uid;
       RegistroService.debugFirestoreOverride = db;

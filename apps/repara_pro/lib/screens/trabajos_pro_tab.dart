@@ -19,6 +19,10 @@
 // Importe a la derecha de cada fila (2026-12-10): pendiente de cobro, total
 // acordado o estimado del privado -- ver _importeCompartido/_importePrivado.
 //
+// Vínculo huérfano (2026-12-11): un privado vinculado cuyo Registro de Hogar
+// ya no existe sale con link_off y texto neutro, no como «Vinculado» -- ver
+// _filaPrivado y TrabajoProfesionalService.vinculoHuerfano.
+//
 // El Tablero por fases sigue solo con trabajos compartidos -- los privados
 // no tienen doble confirmación ni las mismas fases (Fase 1, noviembre 2026).
 import 'package:flutter/material.dart';
@@ -454,6 +458,41 @@ class _ImporteFila extends StatelessWidget {
   }
 }
 
+/// Fila de un trabajo privado. [huerfano]: estaba vinculado a REPARA Hogar
+/// pero su Registro ya no existe (el cliente lo borró o borró su casa,
+/// prueba del CEO 2026-12-11) -- deja de salir en verde como «Vinculado».
+Widget _filaPrivado(
+  BuildContext context,
+  TrabajoProfesional t, {
+  required bool huerfano,
+}) {
+  final (icono, color, subtitulo) = !t.estaVinculado
+      ? (
+          Icons.lock_outline,
+          context.colors.brand,
+          '${t.clienteNombre} · Privado · ${nombreEstadoTrabajoProfesional(t.estado)}',
+        )
+      : huerfano
+      ? (
+          Icons.link_off,
+          context.colors.inkMuted,
+          '${t.clienteNombre} · El cliente ya no tiene este trabajo en Repara',
+        )
+      : (
+          Icons.link,
+          context.colors.success,
+          '${t.clienteNombre} · Vinculado a REPARA Hogar',
+        );
+  return IosRow(
+    icon: icono,
+    iconColor: color,
+    title: t.titulo,
+    subtitle: subtitulo,
+    trailing: _ImporteFila.si(_importePrivado(t)),
+    onTap: () => mostrarEditorTrabajoProfesional(context, existente: t),
+  );
+}
+
 class _ListaPorTrabajo extends StatelessWidget {
   const _ListaPorTrabajo({
     required this.trabajos,
@@ -521,19 +560,22 @@ class _ListaPorTrabajo extends StatelessWidget {
                 onTap: () => _abrirTrabajo(context, t),
               ),
             for (final t in privados)
-              IosRow(
-                icon: t.estaVinculado ? Icons.link : Icons.lock_outline,
-                iconColor: t.estaVinculado
-                    ? context.colors.success
-                    : context.colors.brand,
-                title: t.titulo,
-                subtitle: t.estaVinculado
-                    ? '${t.clienteNombre} · Vinculado a REPARA Hogar'
-                    : '${t.clienteNombre} · Privado · ${nombreEstadoTrabajoProfesional(t.estado)}',
-                trailing: _ImporteFila.si(_importePrivado(t)),
-                onTap: () =>
-                    mostrarEditorTrabajoProfesional(context, existente: t),
-              ),
+              if (t.estaVinculado)
+                // Aquí solo llegan los vinculados cuyo Registro no está entre
+                // los compartidos (_sinDuplicados): o aún no ha cargado, o el
+                // cliente lo ha borrado. Se comprueba leyendo el Registro, con
+                // un Future por trabajo cacheado en el servicio.
+                FutureBuilder<bool>(
+                  key: ValueKey('privado-vinculado-${t.id}'),
+                  future: TrabajoProfesionalService.vinculoHuerfano(t),
+                  builder: (context, snapshot) => _filaPrivado(
+                    context,
+                    t,
+                    huerfano: snapshot.data ?? false,
+                  ),
+                )
+              else
+                _filaPrivado(context, t, huerfano: false),
           ],
         ),
       ],
