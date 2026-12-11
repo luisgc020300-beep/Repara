@@ -24,6 +24,7 @@ import 'package:intl/intl.dart';
 import 'package:repara_core/analytics_service.dart';
 import 'package:repara_core/conceptos_frecuentes_service.dart';
 import 'package:repara_core/documento.dart' show OrigenDocumento, TipoDocumento;
+import 'package:repara_core/importe_formato.dart';
 import 'package:repara_core/documento_service.dart'
     show PaginaDocumento, SugerenciaIA;
 import 'package:repara_core/presupuesto.dart';
@@ -381,7 +382,7 @@ class _PresupuestoCardState extends State<_PresupuestoCard> {
                     ),
                     const SizedBox(width: ReparaSpace.s2),
                     Text(
-                      '${l.importeSinIva.toStringAsFixed(2)} €',
+                      formatoEuros(l.importeSinIva),
                       style: Theme.of(context).textTheme.bodyLarge?.copyWith(
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
@@ -395,7 +396,7 @@ class _PresupuestoCardState extends State<_PresupuestoCard> {
               child: Divider(height: 1, color: context.colors.border),
             ),
             Text(
-              'Subtotal ${presupuesto.subtotal.toStringAsFixed(2)} € · IVA ${presupuesto.iva.toStringAsFixed(2)} €',
+              'Subtotal ${formatoEuros(presupuesto.subtotal)} · IVA ${formatoEuros(presupuesto.iva)}',
               style: Theme.of(context).textTheme.bodySmall,
             ),
             const SizedBox(height: ReparaSpace.s1),
@@ -409,7 +410,7 @@ class _PresupuestoCardState extends State<_PresupuestoCard> {
                   ),
                 ),
                 Text(
-                  '${presupuesto.total.toStringAsFixed(2)} €',
+                  formatoEuros(presupuesto.total),
                   style: ReparaText.amount(context, large: true),
                 ),
               ],
@@ -1226,7 +1227,7 @@ class _EditorPresupuestoSheetState extends State<_EditorPresupuestoSheet> {
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                   Text(
-                    '${_totalEstimado.toStringAsFixed(2)} €',
+                    formatoEuros(_totalEstimado),
                     style: ReparaText.amount(context),
                   ),
                 ],

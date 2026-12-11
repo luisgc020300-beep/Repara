@@ -6,6 +6,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:repara_core/documento.dart';
+import 'package:repara_core/importe_formato.dart';
 import 'package:repara_core/documento_service.dart';
 
 import '../models/casa.dart';
@@ -100,7 +101,7 @@ class DocumentosCasaScreen extends StatelessWidget {
                                   child: Text('BORRADOR', style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w700, letterSpacing: 0.4, color: context.colors.ink)),
                                 ),
                               if (borrador && d.importe != null) const SizedBox(height: 4),
-                              if (d.importe != null) Text('${d.importe!.toStringAsFixed(0)} €', style: ReparaText.amount(context)),
+                              if (d.importe != null) Text(formatoEuros(d.importe!), style: ReparaText.amount(context)),
                             ],
                           )
                         : null,

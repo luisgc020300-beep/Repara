@@ -18,6 +18,7 @@ import 'package:repara_core/cambio_alcance.dart';
 import 'package:repara_core/cambio_alcance_service.dart';
 import 'package:repara_core/documento.dart';
 import 'package:repara_core/documento_service.dart';
+import 'package:repara_core/importe_formato.dart';
 import 'package:repara_core/registro.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -85,7 +86,7 @@ class _ExpedienteViviendaScreenState extends State<ExpedienteViviendaScreen> {
             'instalado ${DateFormat('MM/yyyy').format(e.fechaInstalacion!)}',
           if (e.garantiaHasta != null)
             'garantía hasta ${DateFormat('MM/yyyy').format(e.garantiaHasta!)}',
-          if (e.coste != null) '${e.coste!.toStringAsFixed(0)} €',
+          if (e.coste != null) formatoEuros(e.coste!),
         ].join(' · ');
         buffer.writeln(
           '- ${e.nombre}${detalle.isNotEmpty ? ' ($detalle)' : ''}',
@@ -101,7 +102,7 @@ class _ExpedienteViviendaScreenState extends State<ExpedienteViviendaScreen> {
         final coste = _costeRegistro(r);
         final detalle = [
           if (r.profesionalNombre != null) r.profesionalNombre!,
-          if (coste != null) '${coste.toStringAsFixed(0)} €',
+          if (coste != null) formatoEuros(coste),
         ].join(' · ');
         buffer.writeln(
           '- ${r.titulo}${detalle.isNotEmpty ? ' ($detalle)' : ''}',
@@ -389,7 +390,7 @@ class _ExpedienteViviendaScreenState extends State<ExpedienteViviendaScreen> {
                   etiqueta: 'Documentos',
                 ),
                 _Estadistica(
-                  valor: '${costeTotal.toStringAsFixed(0)} €',
+                  valor: formatoEuros(costeTotal),
                   etiqueta: 'Invertido en eventos',
                 ),
                 const SizedBox(),
@@ -413,7 +414,7 @@ class _ExpedienteViviendaScreenState extends State<ExpedienteViviendaScreen> {
                         'garantía hasta ${DateFormat('MM/yyyy').format(e.garantiaHasta!)}',
                     ].where((s) => s.isNotEmpty).join(' · '),
                     valor: e.coste != null
-                        ? '${e.coste!.toStringAsFixed(0)} €'
+                        ? formatoEuros(e.coste!)
                         : null,
                   ),
                 )
@@ -429,7 +430,7 @@ class _ExpedienteViviendaScreenState extends State<ExpedienteViviendaScreen> {
                     titulo: r.titulo,
                     subtitulo: r.profesionalNombre ?? '',
                     valor: _costeRegistro(r) != null
-                        ? '${_costeRegistro(r)!.toStringAsFixed(0)} €'
+                        ? formatoEuros(_costeRegistro(r)!)
                         : null,
                   ),
                 )
@@ -542,8 +543,11 @@ class _Estadistica extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 14),
       child: Column(
         children: [
-          Text(
+          // Encoge (nunca parte en dos líneas) un importe largo como
+          // «12.345,67 €» en un tercio de pantalla.
+          ReparaText.amountFit(
             valor,
+            alignment: Alignment.center,
             style: Theme.of(context).textTheme.headlineSmall?.copyWith(
               fontWeight: FontWeight.w800,
               color: context.colors.brand,

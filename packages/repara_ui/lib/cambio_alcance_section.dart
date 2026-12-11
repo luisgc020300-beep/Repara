@@ -30,6 +30,7 @@ import 'package:repara_core/documento.dart' show OrigenDocumento, TipoDocumento;
 import 'package:repara_core/documento_service.dart'
     show PaginaDocumento, SugerenciaIA;
 import 'package:repara_core/idempotency.dart';
+import 'package:repara_core/importe_formato.dart';
 import 'package:repara_core/registro.dart' show RolEnTrabajo;
 
 import 'adjunto_ia.dart';
@@ -314,7 +315,7 @@ class _CambioCardState extends State<_CambioCard> {
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                   Text(
-                    '+${cambio.importeAdicional!.toStringAsFixed(2)} €',
+                    '+${formatoEuros(cambio.importeAdicional!)}',
                     style: ReparaText.amount(context),
                   ),
                 ],

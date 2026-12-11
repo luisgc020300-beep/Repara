@@ -16,6 +16,7 @@
 // noviembre 2026: se mantiene la privacidad actual.
 import 'package:flutter/material.dart';
 import 'package:repara_core/presupuesto.dart';
+import 'package:repara_core/importe_formato.dart';
 
 import 'package:repara_core/design_tokens.dart';
 import 'package:repara_ui/app_error.dart';
@@ -121,15 +122,15 @@ class ClienteProDetailScreen extends StatelessWidget {
                   ),
                   IosValueRow(
                     label: 'Total acordado',
-                    value: '${totalAcordado.toStringAsFixed(2)} €',
+                    value: formatoEuros(totalAcordado),
                   ),
                   IosValueRow(
                     label: 'Total cobrado',
-                    value: '${totalCobrado.toStringAsFixed(2)} €',
+                    value: formatoEuros(totalCobrado),
                   ),
                   IosValueRow(
                     label: 'Pendiente de cobro',
-                    value: '${pendienteCobro.toStringAsFixed(2)} €',
+                    value: formatoEuros(pendienteCobro),
                     destacado: pendienteCobro > 0,
                   ),
                 ],
@@ -157,7 +158,7 @@ class ClienteProDetailScreen extends StatelessWidget {
                           subtitle: nombreColumnaTableroPro(t.columna),
                           trailing: (t.saldoPendiente ?? 0) > 0
                               ? Text(
-                                  '${t.saldoPendiente!.toStringAsFixed(2)} €',
+                                  formatoEuros(t.saldoPendiente!),
                                   style: ReparaText.amount(context),
                                 )
                               : null,
