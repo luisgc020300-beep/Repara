@@ -18,7 +18,6 @@
 import 'dart:typed_data';
 
 import 'package:intl/intl.dart';
-import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:repara_core/cambio_alcance.dart';
 import 'package:repara_core/pago.dart';
@@ -26,15 +25,12 @@ import 'package:repara_core/registro.dart';
 
 import 'package:repara_ui/estado_registro_chip.dart' show nombreEstadoRegistro;
 import 'package:repara_ui/pdf_estilo.dart';
+import 'package:repara_ui/pdf_registro.dart';
 
-String nombreMetodoPagoPdf(MetodoPago? m) => switch (m) {
-  MetodoPago.bizum => 'Bizum',
-  MetodoPago.transferencia => 'Transferencia',
-  MetodoPago.efectivo => 'Efectivo',
-  MetodoPago.tarjeta => 'Tarjeta',
-  MetodoPago.otro => 'Otro',
-  null => '',
-};
+// Movidos a repara_ui (Pro también genera el Informe de intervención);
+// se reexportan para no cambiar los imports de Hogar.
+export 'package:repara_ui/pdf_registro.dart'
+    show colorEstadoRegistroPdf, nombreMetodoPagoPdf;
 
 enum EstadoGarantiaPdf { vigente, proxima, vencida, desconocida }
 
@@ -56,21 +52,6 @@ bool esImagenEmbebiblePdf(String nombreArchivo) {
   final ext = partes.isEmpty ? null : partes.last;
   return ext == 'jpg' || ext == 'jpeg' || ext == 'png';
 }
-
-/// Tres grupos de estado (CEO, noviembre 2026: "debe poder distinguirse
-/// rápidamente entre un trabajo terminado, uno en curso y uno que todavía
-/// requiere alguna actuación") -- nunca un estado nuevo, solo una
-/// agrupación visual de los ya existentes en [EstadoRegistro]. Mismo
-/// criterio que [montoDebidoRegistro]: una sola función, nunca un switch
-/// repetido en cada sitio que pinta un estado.
-PdfColor colorEstadoRegistroPdf(EstadoRegistro e) => switch (e) {
-  EstadoRegistro.terminado || EstadoRegistro.archivado => pdfSuccess,
-  EstadoRegistro.pendienteConfirmacion ||
-  EstadoRegistro.pendientePago => pdfWarningText,
-  EstadoRegistro.nuevo ||
-  EstadoRegistro.presupuestado ||
-  EstadoRegistro.enCurso => pdfBrand,
-};
 
 /// Un trabajo (Registro) con sus pagos y cambios de alcance ya resueltos --
 /// agregado por quien llama (la pantalla, nunca este fichero): aquí solo se

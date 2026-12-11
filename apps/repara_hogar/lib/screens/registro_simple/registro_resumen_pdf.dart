@@ -29,8 +29,8 @@ import 'package:repara_core/pago.dart';
 import 'package:repara_core/registro.dart';
 
 import '../../models/casa.dart';
-import '../../widgets/pdf_imagenes.dart';
-import '../../widgets/pdf_trabajo.dart' show colorEstadoRegistroPdf, nombreMetodoPagoPdf;
+import 'package:repara_ui/pdf_imagenes.dart';
+import 'package:repara_ui/pdf_registro.dart';
 import 'package:repara_ui/estado_registro_chip.dart' show nombreEstadoRegistro;
 import 'package:repara_ui/pdf_estilo.dart';
 import 'package:repara_ui/pdf_fuente_unicode.dart';
