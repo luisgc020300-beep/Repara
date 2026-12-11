@@ -33,11 +33,16 @@ import 'registro_detail_screen.dart' show RegistroDetailScreen;
 import 'revisiones_pendientes_screen.dart';
 import 'trabajos_pendientes_screen.dart';
 
-// Acento morado solo para la tarjeta "En curso" (rediseño visual, noviembre
-// 2026, sobre una referencia concreta con 3 colores distintos por tarjeta)
-// -- no es un token de ReparaColors porque no tiene ningún significado
-// semántico propio (ni éxito, ni aviso, ni error), es puramente decorativo.
-const _colorEnCurso = Color(0xFF8B7FD1);
+// Acento verde salvia solo para la tarjeta "En curso" (CEO, 2026-12-11:
+// sustituye al morado #8B7FD1, que no pegaba con la paleta y en modo claro
+// no llegaba a 4.5:1 de contraste) -- no es un token de ReparaColors porque
+// no tiene ningún significado semántico propio (ni éxito, ni aviso, ni
+// error), es puramente decorativo. Un tono por modo: el oscuro se lee mal
+// sobre fondo negro y el claro, sobre fondo claro.
+Color _colorEnCurso(BuildContext context) =>
+    Theme.of(context).brightness == Brightness.dark
+        ? const Color(0xFF9DBB86)
+        : const Color(0xFF536C42);
 
 // Saludo según la hora del dispositivo -- sin dato nuevo, nada que no supiera
 // ya el propio teléfono; da a Inicio el tono de "bienvenida" que no tiene
@@ -736,7 +741,7 @@ class _ResumenCasa extends StatelessWidget {
                 Expanded(
                   child: _StatCard(
                     icon: Icons.hourglass_top_outlined,
-                    iconColor: _colorEnCurso,
+                    iconColor: _colorEnCurso(context),
                     numero: pendientes.length,
                     etiqueta: 'En curso',
                     destacado: pendientes.isNotEmpty,
