@@ -13,6 +13,7 @@ import 'dart:typed_data';
 
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
+import 'package:repara_core/documento.dart' show nombreDocumentoLegible;
 
 const pdfBrandStrong = PdfColor.fromInt(0xFF183650);
 const pdfBrand = PdfColor.fromInt(0xFF42658B);
@@ -159,24 +160,13 @@ pw.Widget franjaResumenPdf(List<pw.Widget> celdas) {
 // interno que le puso el selector de imagen (p.ej. "image_picker_12345...
 // .jpg") en vez de uno escrito por el usuario (rediseño del expediente de
 // vivienda, noviembre 2026: "nunca mostrar... cadenas como image_picker_…").
-// Nunca se modifica el dato guardado -- esto solo decide qué texto mostrar
-// EN EL PDF, sustituyendo por una denominación descriptiva (tipo + fecha)
-// cuando el nombre de archivo no parece haberlo escrito una persona.
-final RegExp _patronNombreTecnicoPdf = RegExp(
-  r'^(image_picker|scaled_|trimmed_|cache|file_picker|tmp|img_\d{10,}|[0-9a-f]{16,}|[0-9]{10,})',
-  caseSensitive: false,
-);
-
+// La regla vive en repara_core (nombreDocumentoLegible) desde 2026-12-11,
+// para que las listas y la ficha de las apps usen exactamente la misma.
 String nombreDocumentoLegiblePdf(
   String nombreArchivo,
   String etiquetaTipo, {
   String? fechaTexto,
-}) {
-  final base = nombreArchivo.split('.').first.trim();
-  final pareceTecnico = base.isEmpty || _patronNombreTecnicoPdf.hasMatch(base);
-  if (!pareceTecnico) return nombreArchivo;
-  return fechaTexto != null ? '$etiquetaTipo · $fechaTexto' : etiquetaTipo;
-}
+}) => nombreDocumentoLegible(nombreArchivo, etiquetaTipo, fechaTexto: fechaTexto);
 
 /// Igual que [miniaturaPdf] pero sin forzar un cuadrado: la altura se
 /// calcula a partir de la proporción real de la imagen decodificada, nunca

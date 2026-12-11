@@ -19,6 +19,16 @@ MetodoPago? metodoPagoFromString(String? s) {
   );
 }
 
+/// Nombre visible de un método de pago (recibo del pago y ficha del
+/// justificante).
+String nombreMetodoPago(MetodoPago m) => switch (m) {
+  MetodoPago.bizum => 'Bizum',
+  MetodoPago.transferencia => 'Transferencia',
+  MetodoPago.efectivo => 'Efectivo',
+  MetodoPago.tarjeta => 'Tarjeta',
+  MetodoPago.otro => 'Otro',
+};
+
 class Pago {
   const Pago({
     required this.id,

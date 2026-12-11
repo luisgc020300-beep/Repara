@@ -514,7 +514,7 @@ class _PagoDetailScreenState extends State<PagoDetailScreen> {
               children: MetodoPago.values.map((m) {
                 final seleccionado = _metodo == m;
                 return ChoiceChip(
-                  label: Text(_nombreMetodo(m)),
+                  label: Text(nombreMetodoPago(m)),
                   selected: seleccionado,
                   onSelected: widget.editable
                       ? (_) => setState(() => _metodo = seleccionado ? null : m)
@@ -655,11 +655,3 @@ class _ReciboScallopClipper extends CustomClipper<Path> {
   @override
   bool shouldReclip(covariant CustomClipper<Path> oldClipper) => false;
 }
-
-String _nombreMetodo(MetodoPago m) => switch (m) {
-  MetodoPago.bizum => 'Bizum',
-  MetodoPago.transferencia => 'Transferencia',
-  MetodoPago.efectivo => 'Efectivo',
-  MetodoPago.tarjeta => 'Tarjeta',
-  MetodoPago.otro => 'Otro',
-};

@@ -85,7 +85,7 @@ class DocumentosCasaScreen extends StatelessWidget {
                   return IosRow(
                     icon: _iconoTipo(d.tipo),
                     iconColor: context.colors.brand,
-                    title: d.proveedor ?? d.nombreArchivo,
+                    title: tituloVisibleDocumento(d),
                     subtitle: d.fecha != null ? DateFormat('d MMM yyyy', 'es_ES').format(d.fecha!) : null,
                     showChevron: false,
                     trailing: borrador || d.importe != null

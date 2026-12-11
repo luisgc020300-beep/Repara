@@ -173,3 +173,79 @@ class Documento {
         if (origenId != null) 'origenId': origenId,
       };
 }
+
+/// Título legible de un documento que viene de una acción (CEO,
+/// 2026-12-11: en iOS el selector nombra las fotos «image_picker_3382…» y
+/// eso salía como título). Se saca de la descripción que ya se guarda
+/// («Pago: Señal», «Cambio: Válvula»…), sin tocar el dato guardado:
+/// «Justificante · Señal», «Cambio · Válvula», «Presupuesto · …»,
+/// «Fin de trabajo». null para un documento manual.
+String? tituloDeOrigenDocumento(Documento d) {
+  String conDetalle(String etiqueta, String prefijo) {
+    final descripcion = d.descripcionTrabajo?.trim() ?? '';
+    final detalle = descripcion.startsWith(prefijo)
+        ? descripcion.substring(prefijo.length).trim()
+        : '';
+    return detalle.isEmpty ? etiqueta : '$etiqueta · $detalle';
+  }
+
+  return switch (d.origen) {
+    OrigenDocumento.manual => null,
+    OrigenDocumento.pago => conDetalle('Justificante', 'Pago:'),
+    OrigenDocumento.cambio => conDetalle('Cambio', 'Cambio:'),
+    OrigenDocumento.presupuesto => conDetalle('Presupuesto', 'Presupuesto:'),
+    OrigenDocumento.finTrabajo => 'Fin de trabajo',
+  };
+}
+
+/// Título de un documento en listas y en su ficha, el mismo en Hogar y Pro:
+/// el proveedor si lo hay; si no, el de su origen ([tituloDeOrigenDocumento]);
+/// si no, el nombre del archivo si lo escribió una persona; si es un nombre
+/// técnico («image_picker_…», «IMG_1234», un UUID…), «<Tipo> · <fecha>»
+/// (CEO, 2026-12-11: que no se vea «image_picker_…» en ningún sitio).
+String tituloVisibleDocumento(Documento d) {
+  final proveedor = d.proveedor?.trim() ?? '';
+  if (proveedor.isNotEmpty) return proveedor;
+  final deOrigen = tituloDeOrigenDocumento(d);
+  if (deOrigen != null) return deOrigen;
+  return nombreDocumentoLegible(
+    d.nombreArchivo,
+    nombreTipoDocumento(d.tipo),
+    fechaTexto: d.fecha == null ? null : fechaCortaEs(d.fecha!),
+  );
+}
+
+// Un archivo capturado con la cámara o el selector llega con el nombre
+// técnico que le puso el sistema («image_picker_3382…», «IMG_1234», un
+// UUID…) en vez de uno escrito por el usuario. Nunca se modifica el dato
+// guardado: esto solo decide qué texto se muestra (listas, ficha y el
+// expediente PDF, ver nombreDocumentoLegiblePdf en repara_ui).
+final RegExp _patronNombreTecnico = RegExp(
+  r'^(image_picker|scaled_|trimmed_|cache|file_picker|tmp|img_\d+|[0-9a-f]{8}-[0-9a-f]{4}-|[0-9a-f]{16,}|[0-9]{10,})',
+  caseSensitive: false,
+);
+
+/// true si [nombreArchivo] no parece escrito por una persona (o está vacío).
+bool esNombreArchivoTecnico(String nombreArchivo) {
+  final base = nombreArchivo.split('.').first.trim();
+  return base.isEmpty || _patronNombreTecnico.hasMatch(base);
+}
+
+/// [nombreArchivo] si es legible; si no, «<etiquetaTipo> · <fechaTexto>» o
+/// solo la etiqueta sin fecha.
+String nombreDocumentoLegible(
+  String nombreArchivo,
+  String etiquetaTipo, {
+  String? fechaTexto,
+}) {
+  if (!esNombreArchivoTecnico(nombreArchivo)) return nombreArchivo;
+  return fechaTexto != null ? '$etiquetaTipo · $fechaTexto' : etiquetaTipo;
+}
+
+const _mesesCortosEs = [
+  'ene', 'feb', 'mar', 'abr', 'may', 'jun',
+  'jul', 'ago', 'sept', 'oct', 'nov', 'dic',
+];
+
+/// «9 dic 2026», sin depender de intl (repara_core no lo usa).
+String fechaCortaEs(DateTime d) => '${d.day} ${_mesesCortosEs[d.month - 1]} ${d.year}';

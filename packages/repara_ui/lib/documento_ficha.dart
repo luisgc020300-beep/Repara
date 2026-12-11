@@ -18,8 +18,11 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:repara_core/design_tokens.dart';
 import 'package:repara_core/documento.dart';
+import 'package:repara_core/pago.dart';
+import 'package:repara_core/pago_service.dart';
 
 import 'abrir_protegido.dart';
+import 'app_error.dart';
 import 'foto_ampliada_screen.dart';
 import 'ios_list.dart';
 
@@ -60,13 +63,6 @@ String? textoSubidoPor(Documento documento, {required String? miUid}) {
   return autor == miUid ? textoSubidoPorTi : textoSubidoPorCliente;
 }
 
-/// Título de un documento en listas y en su ficha.
-String tituloDocumento(Documento d) {
-  final proveedor = d.proveedor?.trim() ?? '';
-  if (proveedor.isNotEmpty) return proveedor;
-  if (d.nombreArchivo.trim().isNotEmpty) return d.nombreArchivo;
-  return nombreTipoDocumento(d.tipo);
-}
 
 /// Todos los archivos del documento, el principal primero.
 List<String> archivosDelDocumento(Documento d) => [
@@ -83,6 +79,7 @@ bool esUrlPdf(String url) {
 class DocumentoFichaScreen extends StatelessWidget {
   const DocumentoFichaScreen({
     required this.documento,
+    this.casaId,
     this.subidoPor,
     this.verificarAcceso,
     this.acciones = const [],
@@ -90,6 +87,11 @@ class DocumentoFichaScreen extends StatelessWidget {
   });
 
   final Documento documento;
+
+  /// Casa del documento. Con ella, el justificante de un pago enseña el
+  /// importe, el método y el concepto del pago (se leen del propio pago:
+  /// el Documento nunca guarda ese importe, o Hogar lo sumaría dos veces).
+  final String? casaId;
 
   /// «Subido por ti», «Subido por el cliente»… (cada app sabe quién es el
   /// otro lado; ver [textoSubidoPor]). null: no se muestra.
@@ -100,6 +102,24 @@ class DocumentoFichaScreen extends StatelessWidget {
 
   /// Gate antes de abrir un archivo (biometría en la app real).
   final VerificarAccesoDocumento? verificarAcceso;
+
+  /// Lectura del pago del que es justificante, o null si no aplica.
+  Future<Pago?> Function()? _pagoDeOrigen() {
+    final d = documento;
+    final casa = casaId;
+    final pagoId = d.origenId;
+    final elementoId = d.elementoId;
+    final registroId = d.registroId;
+    if (d.origen != OrigenDocumento.pago ||
+        casa == null ||
+        pagoId == null ||
+        pagoId.isEmpty ||
+        elementoId == null ||
+        registroId == null) {
+      return null;
+    }
+    return () => PagoService.obtenerPago(casa, elementoId, registroId, pagoId);
+  }
 
   Future<void> _abrir(BuildContext context, String url) async {
     if (esUrlPdf(url)) {
@@ -172,7 +192,7 @@ class DocumentoFichaScreen extends StatelessWidget {
           Semantics(
             header: true,
             child: Text(
-              tituloDocumento(d),
+              tituloVisibleDocumento(d),
               style: textTheme.displaySmall,
               maxLines: 3,
               overflow: TextOverflow.ellipsis,
@@ -197,6 +217,8 @@ class DocumentoFichaScreen extends StatelessWidget {
                       ),
             ],
           ),
+          if (_pagoDeOrigen() case final leer?)
+            _DatosDelPago(key: const ValueKey('documento-datos-pago'), leer: leer),
           IosSection(
             header: archivos.length > 1 ? 'Archivos' : 'Archivo',
             rows: [
@@ -290,6 +312,61 @@ class _FilaArchivo extends StatelessWidget {
         title: titulo,
         onTap: onTap,
       ),
+    );
+  }
+}
+
+/// Importe, método y concepto del pago del que es justificante (CEO,
+/// 2026-12-11: «es un pelín raro que en un justificante de pago no ponga el
+/// dinero»). Si el pago ya no existe o no se puede leer, no se muestra nada
+/// (el fallo de lectura queda registrado, sin aviso al usuario).
+class _DatosDelPago extends StatefulWidget {
+  const _DatosDelPago({required this.leer, super.key});
+
+  final Future<Pago?> Function() leer;
+
+  @override
+  State<_DatosDelPago> createState() => _DatosDelPagoState();
+}
+
+class _DatosDelPagoState extends State<_DatosDelPago> {
+  late final Future<Pago?> _pago = _leer();
+
+  Future<Pago?> _leer() async {
+    try {
+      return await widget.leer();
+    } catch (e, st) {
+      AppError.registrar(e, st);
+      return null;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<Pago?>(
+      future: _pago,
+      builder: (context, snapshot) {
+        final pago = snapshot.data;
+        if (pago == null) return const SizedBox.shrink();
+        final concepto = pago.concepto?.trim() ?? '';
+        final filas = <(String, String)>[
+          ('Importe del pago', '${pago.importe.euros} €'),
+          if (pago.metodo != null) ('Método', nombreMetodoPago(pago.metodo!)),
+          if (concepto.isNotEmpty) ('Concepto', concepto),
+        ];
+        return IosSection(
+          header: 'Pago',
+          rows: [
+            for (final (etiqueta, valor) in filas)
+              MergeSemantics(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 48),
+                  child: IosValueRow(label: etiqueta, value: valor),
+                ),
+              ),
+          ],
+        );
+      },
     );
   }
 }

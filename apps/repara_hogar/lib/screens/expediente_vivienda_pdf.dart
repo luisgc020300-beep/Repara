@@ -848,11 +848,14 @@ class ExpedienteViviendaPdf {
     required DateFormat formatoFechaCorta,
   }) {
     final fechaTexto = d.fecha != null ? formatoFechaCorta.format(d.fecha!) : null;
-    final nombreLegible = nombreDocumentoLegiblePdf(
-      d.nombreArchivo,
-      nombreTipoDocumento(d.tipo),
-      fechaTexto: fechaTexto,
-    );
+    // Un adjunto de una acción (pago, cambio…) se titula por su origen
+    // (CEO, 2026-12-11), nunca «image_picker_…».
+    final nombreLegible = tituloDeOrigenDocumento(d) ??
+        nombreDocumentoLegiblePdf(
+          d.nombreArchivo,
+          nombreTipoDocumento(d.tipo),
+          fechaTexto: fechaTexto,
+        );
     return pw.Container(
       padding: const pw.EdgeInsets.all(12),
       decoration: pw.BoxDecoration(
@@ -962,7 +965,7 @@ class ExpedienteViviendaPdf {
               pw.SizedBox(height: 4),
               pw.Text(
                 'Documento justificativo: '
-                '${nombreDocumentoLegiblePdf(doc.nombreArchivo, nombreTipoDocumento(doc.tipo), fechaTexto: doc.fecha != null ? formatoFechaCorta.format(doc.fecha!) : null)}',
+                '${tituloDeOrigenDocumento(doc) ?? nombreDocumentoLegiblePdf(doc.nombreArchivo, nombreTipoDocumento(doc.tipo), fechaTexto: doc.fecha != null ? formatoFechaCorta.format(doc.fecha!) : null)}',
                 style: const pw.TextStyle(fontSize: 9, color: pdfInkMuted),
               ),
             ],
