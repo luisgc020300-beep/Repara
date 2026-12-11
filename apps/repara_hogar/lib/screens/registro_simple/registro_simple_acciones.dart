@@ -13,11 +13,13 @@ import 'package:repara_core/registro.dart';
 
 import '../../models/casa.dart';
 import 'package:repara_ui/app_error.dart';
+import 'package:repara_ui/informe_trabajo_datos.dart';
 import 'package:repara_ui/registro_resumen_pdf.dart';
 
 class RegistroSimpleAcciones extends StatefulWidget {
   const RegistroSimpleAcciones({
     required this.casa,
+    required this.elementoId,
     required this.registro,
     required this.pagos,
     required this.totalPagado,
@@ -26,6 +28,7 @@ class RegistroSimpleAcciones extends StatefulWidget {
   });
 
   final Casa casa;
+  final String elementoId;
   final Registro registro;
   final List<Pago> pagos;
   final double totalPagado;
@@ -41,12 +44,24 @@ class _RegistroSimpleAccionesState extends State<RegistroSimpleAcciones> {
   Future<void> _descargarPdf() async {
     setState(() => _generandoPdf = true);
     try {
+      // Informe completo (CEO, 2026-12-11): mismos datos que Pro --
+      // presupuestos, cambios y documentos del evento además de sus pagos.
+      final datos = await DatosInformeTrabajo.cargar(
+        casaId: widget.casa.id,
+        elementoId: widget.elementoId,
+        registroId: widget.registro.id,
+        pagos: widget.pagos,
+      );
+      if (!mounted) return;
       await RegistroResumenPdf.descargar(
         context,
         registro: widget.registro,
         casaNombre: widget.casa.nombre,
-        pagos: widget.pagos,
+        pagos: datos.pagos,
         totalPagado: widget.totalPagado,
+        presupuestos: datos.presupuestos,
+        cambios: datos.cambios,
+        documentos: datos.documentos,
       );
     } catch (e, st) {
       if (mounted) {
