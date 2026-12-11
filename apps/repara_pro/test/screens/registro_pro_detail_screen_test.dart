@@ -406,6 +406,15 @@ void main() {
           };
       await abrir(tester);
 
+      // Los botones van al final, debajo de Documentos (CEO, 2026-12-11):
+      // el ListView no los construye hasta acercarse, así que se baja antes.
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('pro-descargar-pdf')),
+        300,
+        scrollable: find
+            .descendant(of: find.byType(ListView), matching: find.byType(Scrollable))
+            .first,
+      );
       final boton = find.byKey(const ValueKey('pro-descargar-pdf'));
       expect(boton, findsOneWidget);
       expect(
@@ -484,6 +493,15 @@ void main() {
       RegistroProDetailScreen.debugCompartirOverride = (texto) async {
         compartido = texto;
       };
+      // Los botones van al final, debajo de Documentos (CEO, 2026-12-11):
+      // el ListView no los construye hasta acercarse, así que se baja antes.
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('pro-compartir-resumen')),
+        300,
+        scrollable: find
+            .descendant(of: find.byType(ListView), matching: find.byType(Scrollable))
+            .first,
+      );
       final boton = find.byKey(const ValueKey('pro-compartir-resumen'));
       expect(
         find.descendant(of: boton, matching: find.byIcon(Icons.ios_share_outlined)),

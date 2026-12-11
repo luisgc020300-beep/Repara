@@ -254,7 +254,9 @@ class RegistroProDetailScreen extends StatelessWidget {
                   label: const Text('Finalizar'),
                 ),
           body: ListView(
-            padding: const EdgeInsets.all(16),
+            // Abajo, hueco para el botón flotante «Finalizar»: si no, tapa
+            // los últimos botones y la nota (CEO, 2026-12-11).
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
             children: [
               // Título completo aquí, no en el AppBar -- mismo criterio que
               // registro_detail_screen.dart (el AppBar ya muestra el
@@ -459,25 +461,6 @@ class RegistroProDetailScreen extends StatelessWidget {
                 verificarAcceso: verificarAccesoDocumento,
               ),
               const SizedBox(height: 20),
-              // Compartir resumen + Descargar PDF, mismo patrón visual que
-              // las acciones del Resumen de Hogar (Finalizar aquí ya es el
-              // botón flotante).
-              _CompartirResumenBoton(
-                key: const ValueKey('pro-compartir-resumen'),
-                casaId: casaId,
-                elementoId: elementoId,
-                registroId: registroId,
-                registro: registro,
-              ),
-              const SizedBox(height: 10),
-              _DescargarPdfBoton(
-                key: const ValueKey('pro-descargar-pdf'),
-                casaId: casaId,
-                elementoId: elementoId,
-                registroId: registroId,
-                registro: registro,
-              ),
-              const SizedBox(height: 20),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
@@ -583,6 +566,26 @@ class RegistroProDetailScreen extends StatelessWidget {
                     }).toList(),
                   );
                 },
+              ),
+              const SizedBox(height: 20),
+              // Compartir resumen + Descargar PDF, al final, debajo de
+              // Documentos (CEO, 2026-12-11), mismo patrón visual que las
+              // acciones del Resumen de Hogar (Finalizar aquí ya es el
+              // botón flotante).
+              _CompartirResumenBoton(
+                key: const ValueKey('pro-compartir-resumen'),
+                casaId: casaId,
+                elementoId: elementoId,
+                registroId: registroId,
+                registro: registro,
+              ),
+              const SizedBox(height: 10),
+              _DescargarPdfBoton(
+                key: const ValueKey('pro-descargar-pdf'),
+                casaId: casaId,
+                elementoId: elementoId,
+                registroId: registroId,
+                registro: registro,
               ),
               const SizedBox(height: 16),
               Text(
