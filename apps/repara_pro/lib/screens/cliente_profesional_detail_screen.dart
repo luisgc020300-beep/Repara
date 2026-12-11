@@ -13,6 +13,7 @@ import '../models/trabajo_profesional.dart';
 import '../services/cliente_profesional_service.dart';
 import '../services/trabajo_profesional_service.dart';
 import 'package:repara_core/design_tokens.dart';
+import 'package:repara_core/importe_formato.dart';
 import 'package:repara_ui/app_dialog.dart';
 import 'package:repara_ui/app_error.dart';
 import 'package:repara_ui/ios_list.dart';
@@ -149,7 +150,7 @@ class ClienteProfesionalDetailScreen extends StatelessWidget {
                           subtitle: nombreEstadoTrabajoProfesional(t.estado),
                           trailing: t.presupuestoEstimado != null
                               ? Text(
-                                  '${t.presupuestoEstimado!.toStringAsFixed(0)} €',
+                                  formatoEuros(t.presupuestoEstimado!),
                                   style: ReparaText.amount(context),
                                 )
                               : null,

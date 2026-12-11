@@ -10,6 +10,7 @@ import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:repara_pro/screens/control_economico_pro_tab.dart';
+import 'package:repara_ui/ios_list.dart' show IosValueRow;
 import 'package:repara_core/pago_service.dart';
 import 'package:repara_core/registro_service.dart';
 import 'package:repara_core/design_tokens.dart';
@@ -107,35 +108,34 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // "200.00 €" también aparece en la sección Presupuestos (el mismo
-      // presupuesto aceptado listado ahí) y "150.00 €" también en "Trabajos
-      // con saldo pendiente" -- findsWidgets en esos dos, no
-      // findsOneWidget, porque es el mismo número mostrado en dos sitios
-      // legítimos, no una duplicación por error.
+      // Cada cifra se busca dentro de su fila del desglose (IosValueRow):
+      // el mismo número sale también, legítimamente, en las tarjetas de
+      // arriba, en la sección Presupuestos o en "Trabajos con saldo
+      // pendiente", ahora con el mismo formato («250,00 €»).
       expect(
-        find.text('200.00 €'),
-        findsWidgets,
+        find.widgetWithText(IosValueRow, '200,00 €'),
+        findsOneWidget,
         reason:
             'Presupuestado = total del presupuesto aceptado, no el acordado',
       );
       expect(
-        find.text('50.00 €'),
+        find.widgetWithText(IosValueRow, '50,00 €'),
         findsOneWidget,
         reason: 'Cambios de alcance aprobados, por separado',
       );
       expect(
-        find.text('250.00 €'),
+        find.widgetWithText(IosValueRow, '250,00 €'),
         findsOneWidget,
         reason: 'Importe acordado = registro.presupuesto (200 + 50)',
       );
       expect(
-        find.text('100.00 €'),
+        find.widgetWithText(IosValueRow, '100,00 €'),
         findsOneWidget,
         reason: 'Total cobrado = solo los pagos reales',
       );
       expect(
-        find.text('150.00 €'),
-        findsWidgets,
+        find.widgetWithText(IosValueRow, '150,00 €'),
+        findsOneWidget,
         reason: 'Pendiente de cobro = 250 - 100',
       );
     },

@@ -14,6 +14,7 @@ import 'package:intl/intl.dart';
 import 'package:repara_core/analytics_service.dart';
 import 'package:repara_core/historial_evento.dart';
 import 'package:repara_core/historial_service.dart';
+import 'package:repara_core/importe_formato.dart';
 import 'package:repara_core/invitacion.dart';
 import 'package:repara_core/invitacion_service.dart';
 import 'package:repara_core/profesional.dart';
@@ -221,7 +222,7 @@ class _KpisHero extends StatelessWidget {
             Expanded(
               child: _TarjetaHero(
                 icon: Icons.payments_outlined,
-                valor: '${pendienteCobro.toStringAsFixed(0)} €',
+                valor: formatoEuros(pendienteCobro),
                 etiqueta: 'pendiente de cobro',
                 destacado: pendienteCobro > 0,
               ),
@@ -248,7 +249,7 @@ class _KpisHero extends StatelessWidget {
             const SizedBox(width: ReparaSpace.s2),
             Expanded(
               child: _TarjetaMini(
-                valor: '${cobradoEsteMes.toStringAsFixed(0)} €',
+                valor: formatoEuros(cobradoEsteMes),
                 etiqueta: 'cobrado este mes',
               ),
             ),
@@ -371,7 +372,7 @@ class _NecesitaAtencion extends StatelessWidget {
         color = context.colors.warningText;
       } else if (t.columna == ColumnaTableroPro.pendienteCobro) {
         final saldo = t.saldoPendiente ?? 0;
-        motivo = 'Pendiente de cobro: ${saldo.toStringAsFixed(2)} €';
+        motivo = 'Pendiente de cobro: ${formatoEuros(saldo)}';
         icono = Icons.payments_outlined;
         color = context.colors.warningText;
       } else {
@@ -556,7 +557,7 @@ class _ActividadRecienteState extends State<_ActividadReciente> {
 
 String _tituloHistorial(HistorialEvento h) {
   final importe = h.importe != null
-      ? ' (${h.importe!.toStringAsFixed(2)} €)'
+      ? ' (${formatoEuros(h.importe!)})'
       : '';
   return switch (h.entidad) {
     EntidadHistorial.presupuesto => 'Presupuesto ${h.accion}$importe',

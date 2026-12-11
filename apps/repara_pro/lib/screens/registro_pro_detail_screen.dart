@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:repara_core/documento.dart';
 import 'package:repara_core/documento_service.dart';
+import 'package:repara_core/importe_formato.dart';
 import 'package:repara_core/registro.dart';
 
 import 'package:repara_core/documento_gate.dart';
@@ -71,7 +72,7 @@ class RegistroProDetailScreen extends StatelessWidget {
           context,
           title: 'El cliente todavía no ha pagado del todo',
           message:
-              'Lleva pagado ${pagado.toStringAsFixed(2)} € de ${registro.presupuesto!.toStringAsFixed(2)} €. '
+              'Lleva pagado ${formatoEuros(pagado)} de ${formatoEuros(registro.presupuesto!)}. '
               '¿Quieres finalizar igualmente?',
           confirmLabel: 'Finalizar igualmente',
         );
@@ -364,7 +365,7 @@ class RegistroProDetailScreen extends StatelessWidget {
                         ),
                         const SizedBox(height: 2),
                         ReparaText.amountFit(
-                          '${registro.presupuesto!.toStringAsFixed(0)} €',
+                          formatoEuros(registro.presupuesto!),
                           style: ReparaText.amount(context, large: true),
                         ),
                         const SizedBox(height: 14),

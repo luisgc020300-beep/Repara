@@ -23,6 +23,7 @@
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:repara_core/presupuesto.dart';
+import 'package:repara_core/importe_formato.dart';
 
 import 'package:repara_core/design_tokens.dart';
 import 'package:repara_ui/app_error.dart';
@@ -200,7 +201,7 @@ class _ControlEconomicoProTabState extends State<ControlEconomicoProTab> {
                       Expanded(
                         child: _TarjetaKpi(
                           icon: Icons.handshake_outlined,
-                          valor: '${importeAcordado.toStringAsFixed(0)} €',
+                          valor: formatoEuros(importeAcordado),
                           etiqueta: 'importe acordado',
                         ),
                       ),
@@ -208,7 +209,7 @@ class _ControlEconomicoProTabState extends State<ControlEconomicoProTab> {
                       Expanded(
                         child: _TarjetaKpi(
                           icon: Icons.payments_outlined,
-                          valor: '${totalCobradoPeriodo.toStringAsFixed(0)} €',
+                          valor: formatoEuros(totalCobradoPeriodo),
                           etiqueta:
                               'cobrado (${_nombrePeriodo(_periodo).toLowerCase()})',
                         ),
@@ -221,7 +222,7 @@ class _ControlEconomicoProTabState extends State<ControlEconomicoProTab> {
                       Expanded(
                         child: _TarjetaKpi(
                           icon: Icons.hourglass_bottom_outlined,
-                          valor: '${pendienteCobro.toStringAsFixed(0)} €',
+                          valor: formatoEuros(pendienteCobro),
                           etiqueta: 'pendiente de cobro',
                           destacado: pendienteCobro > 0,
                         ),
@@ -247,25 +248,26 @@ class _ControlEconomicoProTabState extends State<ControlEconomicoProTab> {
                     rows: [
                       IosValueRow(
                         label: 'Presupuestado',
-                        value: '${importePresupuestado.toStringAsFixed(2)} €',
+                        value: formatoEuros(importePresupuestado),
                       ),
                       IosValueRow(
                         label: 'Cambios de alcance aprobados',
-                        value: '${cambiosAprobados.toStringAsFixed(2)} €',
+                        value: formatoEuros(cambiosAprobados),
                       ),
                       IosValueRow(
                         label: 'Importe acordado',
-                        value: '${importeAcordado.toStringAsFixed(2)} €',
+                        value: formatoEuros(importeAcordado),
                         destacado: true,
                       ),
                       IosValueRow(
                         label: 'Total cobrado',
-                        value:
-                            '${activos.fold<double>(0, (acc, t) => acc + t.totalPagado).toStringAsFixed(2)} €',
+                        value: formatoEuros(
+                          activos.fold<double>(0, (acc, t) => acc + t.totalPagado),
+                        ),
                       ),
                       IosValueRow(
                         label: 'Pendiente de cobro',
-                        value: '${pendienteCobro.toStringAsFixed(2)} €',
+                        value: formatoEuros(pendienteCobro),
                       ),
                     ],
                   ),
@@ -305,7 +307,7 @@ class _ControlEconomicoProTabState extends State<ControlEconomicoProTab> {
                               title: t.ref.registroTitulo,
                               subtitle: t.ref.casaNombre,
                               trailing: Text(
-                                '${t.saldoPendiente!.toStringAsFixed(2)} €',
+                                formatoEuros(t.saldoPendiente!),
                                 style: ReparaText.amount(context),
                               ),
                               onTap: () => Navigator.push(
@@ -627,7 +629,7 @@ class _PresupuestosPorEstado extends StatelessWidget {
                       subtitle:
                           '${item.trabajo.ref.casaNombre} · Presupuesto nº${item.presupuesto.numero}${item.presupuesto.version > 1 ? ' (v${item.presupuesto.version})' : ''}',
                       trailing: Text(
-                        '${item.presupuesto.total.toStringAsFixed(2)} €',
+                        formatoEuros(item.presupuesto.total),
                         style: ReparaText.amount(context),
                       ),
                       onTap: () => Navigator.push(

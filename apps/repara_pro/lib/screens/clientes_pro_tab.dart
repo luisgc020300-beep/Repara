@@ -26,6 +26,7 @@ import 'package:flutter/material.dart';
 import '../models/cliente_profesional.dart';
 import '../services/cliente_profesional_service.dart';
 import 'package:repara_core/design_tokens.dart';
+import 'package:repara_core/importe_formato.dart';
 import 'package:repara_ui/app_error.dart';
 import 'package:repara_ui/ayuda_primer_uso.dart';
 import '../widgets/boton_ajustes_pro.dart';
@@ -197,7 +198,7 @@ class _ClientesProTabState extends State<ClientesProTab> {
                                           mainAxisSize: MainAxisSize.min,
                                           children: [
                                             Text(
-                                              '${c.pendienteCobro.toStringAsFixed(0)} €',
+                                              formatoEuros(c.pendienteCobro),
                                               style: ReparaText.amount(context),
                                             ),
                                             const SizedBox(width: 4),
