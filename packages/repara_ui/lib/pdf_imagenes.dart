@@ -1,4 +1,4 @@
-// lib/widgets/pdf_imagenes.dart
+// packages/repara_ui/lib/pdf_imagenes.dart
 //
 // Descarga de fotos para un PDF (CEO, octubre 2026) -- extraído de
 // expediente_vivienda_pdf.dart para que la ficha de elemento lo reutilice

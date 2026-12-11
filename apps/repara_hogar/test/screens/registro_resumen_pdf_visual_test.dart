@@ -21,7 +21,7 @@ import 'package:repara_core/pago.dart';
 import 'package:repara_core/registro.dart';
 
 import 'package:repara_hogar/models/casa.dart';
-import 'package:repara_hogar/screens/registro_simple/registro_resumen_pdf.dart';
+import 'package:repara_ui/registro_resumen_pdf.dart';
 
 // Mismo generador de PNG sólido que elemento_resumen_pdf_visual_test.dart
 // (un PNG "mínimo conocido" copiado a mano no lo decodifica el paquete
@@ -245,7 +245,7 @@ Future<Uint8List> _generarParaTest({
   final totalPagado = totalPagadoOverride ?? pagos.fold<double>(0, (acc, p) => acc + p.importe);
   return RegistroResumenPdf.construirBytes(
     registro: registro,
-    casa: _casa,
+    casaNombre: _casa.nombre,
     pagos: pagos,
     totalPagado: totalPagado,
   );

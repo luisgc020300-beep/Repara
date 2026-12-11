@@ -1,4 +1,4 @@
-// lib/screens/registro_simple/registro_resumen_pdf.dart
+// packages/repara_ui/lib/registro_resumen_pdf.dart
 //
 // PDF de un evento individual (CEO, octubre 2026 -- rediseño documental,
 // noviembre 2026: "Informe de intervención") -- el más acotado de los tres
@@ -11,6 +11,13 @@
 // widgets/pdf_trabajo.dart para el color de estado/nombre de método de
 // pago + widgets/pdf_imagenes.dart para la descarga de fotos) -- ninguno de
 // los otros dos documentos se toca en este rediseño.
+//
+// Compartido Hogar/Pro (2026-12-11): movido desde
+// apps/repara_hogar/lib/screens/registro_simple/ para que Pro descargue el
+// mismo informe desde el detalle del trabajo. Recibe el nombre de la casa
+// (no el modelo Casa, que vive en Hogar): Pro no tiene lectura de la casa,
+// así que pasa null y esa parte de la línea se omite, igual que en
+// presupuesto_pdf.dart. No es una factura (Pro no emite facturas).
 //
 // Paquetes `pdf` (construye el documento) + `printing` (vista previa +
 // guardar/compartir con los mecanismos propios de cada plataforma, el mismo
@@ -28,12 +35,11 @@ import 'package:printing/printing.dart';
 import 'package:repara_core/pago.dart';
 import 'package:repara_core/registro.dart';
 
-import '../../models/casa.dart';
-import '../../widgets/pdf_imagenes.dart';
-import '../../widgets/pdf_trabajo.dart' show colorEstadoRegistroPdf, nombreMetodoPagoPdf;
-import 'package:repara_ui/estado_registro_chip.dart' show nombreEstadoRegistro;
-import 'package:repara_ui/pdf_estilo.dart';
-import 'package:repara_ui/pdf_fuente_unicode.dart';
+import 'estado_registro_chip.dart' show nombreEstadoRegistro;
+import 'pdf_estilo.dart';
+import 'pdf_fuente_unicode.dart';
+import 'pdf_imagenes.dart';
+import 'pdf_registro.dart';
 
 class RegistroResumenPdf {
   RegistroResumenPdf._();
@@ -44,6 +50,15 @@ class RegistroResumenPdf {
   static const _maxFotos = 16;
   static const _margen = 36.0;
 
+  /// Cierre documental de Hogar (el texto de siempre).
+  static const notaCierrePropietario =
+      'Informe generado con REPARA a partir de los datos registrados por el propietario.';
+
+  /// Cierre documental de Pro: no todos los datos los registra el
+  /// propietario (el profesional también añade pagos y fotos).
+  static const notaCierreTrabajo =
+      'Informe generado con REPARA a partir de los datos registrados en este trabajo.';
+
   /// Construye los bytes del PDF -- público (igual que
   /// ElementoResumenPdf.construirBytes) para que [descargar] y la
   /// verificación visual de prueba (registro_resumen_pdf_visual_test.dart)
@@ -51,9 +66,10 @@ class RegistroResumenPdf {
   /// paralelo solo para pruebas.
   static Future<Uint8List> construirBytes({
     required Registro registro,
-    required Casa casa,
+    required String? casaNombre,
     required List<Pago> pagos,
     required double totalPagado,
+    String notaCierre = notaCierrePropietario,
   }) async {
     // Fuente Unicode empaquetada como asset (CEO, octubre 2026) -- sin
     // esto, el "€" de cada importe se veía como un hueco en blanco: la
@@ -182,7 +198,15 @@ class RegistroResumenPdf {
           ),
           pw.SizedBox(height: 6),
           pw.Text(
-            '${casa.nombre} · ${registro.elementoNombre} · ${nombreTipoRegistro(registro.tipo)}',
+            [
+              // Sin casa (Pro), se omite también un elementoNombre vacío
+              // para no dejar un "·" colgando; con casa (Hogar), la línea
+              // queda exactamente como antes.
+              if (casaNombre != null) casaNombre,
+              if (casaNombre != null || registro.elementoNombre.isNotEmpty)
+                registro.elementoNombre,
+              nombreTipoRegistro(registro.tipo),
+            ].join(' · '),
             style: const pw.TextStyle(fontSize: 11, color: pdfInkMuted),
           ),
           pw.SizedBox(height: 10),
@@ -361,7 +385,7 @@ class RegistroResumenPdf {
           pw.Divider(color: pdfBorder),
           pw.SizedBox(height: 6),
           pw.Text(
-            'Informe generado con REPARA a partir de los datos registrados por el propietario.',
+            notaCierre,
             style: const pw.TextStyle(fontSize: 9, color: pdfInkMuted),
           ),
         ],
@@ -441,17 +465,19 @@ class RegistroResumenPdf {
   static Future<void> descargar(
     BuildContext context, {
     required Registro registro,
-    required Casa casa,
+    required String? casaNombre,
     required List<Pago> pagos,
     required double totalPagado,
+    String notaCierre = notaCierrePropietario,
   }) async {
     await Printing.layoutPdf(
       name: 'Informe - ${registro.titulo}',
       onLayout: (_) => construirBytes(
         registro: registro,
-        casa: casa,
+        casaNombre: casaNombre,
         pagos: pagos,
         totalPagado: totalPagado,
+        notaCierre: notaCierre,
       ),
     );
   }

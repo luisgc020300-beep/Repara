@@ -41,7 +41,7 @@ import '../models/elemento.dart';
 import '../models/habitacion.dart';
 import 'package:repara_ui/pdf_estilo.dart';
 import 'package:repara_ui/pdf_fuente_unicode.dart';
-import '../widgets/pdf_imagenes.dart';
+import 'package:repara_ui/pdf_imagenes.dart';
 import '../widgets/pdf_trabajo.dart';
 
 const double _margen = 36.0;
