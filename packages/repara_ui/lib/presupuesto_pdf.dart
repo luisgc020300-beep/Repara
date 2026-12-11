@@ -26,7 +26,7 @@ String nombreEstadoPresupuestoPdf(EstadoPresupuesto e) => switch (e) {
   EstadoPresupuesto.cancelado => 'Cancelado',
 };
 
-PdfColor _colorEstadoPresupuestoPdf(EstadoPresupuesto e) => switch (e) {
+PdfColor colorEstadoPresupuestoPdf(EstadoPresupuesto e) => switch (e) {
   EstadoPresupuesto.borrador => pdfInkMuted,
   EstadoPresupuesto.enviado => pdfWarningText,
   EstadoPresupuesto.aceptado => pdfSuccess,
@@ -89,7 +89,7 @@ class PresupuestoPdf {
                 ),
                 etiquetaPdf(
                   nombreEstadoPresupuestoPdf(presupuesto.estado),
-                  _colorEstadoPresupuestoPdf(presupuesto.estado),
+                  colorEstadoPresupuestoPdf(presupuesto.estado),
                 ),
               ],
             ),
