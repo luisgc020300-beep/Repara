@@ -16,6 +16,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:repara_core/analytics_service.dart';
 import 'package:repara_core/idempotency.dart';
+import 'package:repara_core/importe_formato.dart';
 import 'package:repara_core/pago.dart';
 import 'package:repara_core/pago_service.dart';
 
@@ -167,8 +168,8 @@ class _PagoDetailScreenState extends State<PagoDetailScreen> {
         if (mounted) {
           AppError.show(
             context,
-            'Ese importe supera el presupuesto (${presupuesto.toStringAsFixed(2)} €). '
-            'Como mucho puedes registrar ${disponible.toStringAsFixed(2)} € en este pago.',
+            'Ese importe supera el presupuesto (${formatoEuros(presupuesto)}). '
+            'Como mucho puedes registrar ${formatoEuros(disponible)} en este pago.',
           );
         }
         return;
@@ -462,7 +463,7 @@ class _PagoDetailScreenState extends State<PagoDetailScreen> {
                     ),
                   )
                 : Text(
-                    '${_formato(widget.pago!.importe)} €',
+                    formatoEuros(widget.pago!.importe),
                     style: TextStyle(
                       fontFamily: ReparaText.fontFamily,
                       color: context.colors.brand,

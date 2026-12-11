@@ -9,6 +9,7 @@
 // presupuesto formal aceptado en la app o de lo que el propietario
 // escribió a mano al crear el registro.
 import 'package:flutter/material.dart';
+import 'package:repara_core/importe_formato.dart';
 import 'package:repara_core/pago.dart';
 
 import 'package:repara_core/pago_service.dart';
@@ -21,8 +22,6 @@ class ProgresoPago extends StatelessWidget {
   final String elementoId;
   final String registroId;
   final double presupuesto;
-
-  static String _formato(double v) => v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(2);
 
   @override
   Widget build(BuildContext context) {
@@ -57,9 +56,9 @@ class ProgresoPago extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.baseline,
               textBaseline: TextBaseline.alphabetic,
               children: [
-                Text('${_formato(totalPagado)} €', style: ReparaText.amount(context)),
+                Text(formatoEuros(totalPagado), style: ReparaText.amount(context)),
                 const SizedBox(width: 6),
-                Text('de ${_formato(presupuesto)} €', style: Theme.of(context).textTheme.bodySmall),
+                Text('de ${formatoEuros(presupuesto)}', style: Theme.of(context).textTheme.bodySmall),
               ],
             ),
             const SizedBox(height: 8),
