@@ -87,6 +87,7 @@ void _desconectarServicios() {
   DocumentoService.debugUidOverride = null;
   CitaService.debugFirestoreOverride = null;
   RegistroProDetailScreen.debugDescargarPdfOverride = null;
+  RegistroProDetailScreen.debugCompartirOverride = null;
 }
 
 void main() {
@@ -436,5 +437,99 @@ void main() {
       await tester.pumpAndSettle();
       expect(llamadas, 1);
     });
+  });
+
+  // CEO, 2026-12-11: «Compartir resumen» en Pro, igual que en Hogar pero
+  // sin la casa (el profesional no la puede leer): con el elemento.
+  group('Compartir resumen', () {
+    Future<void> abrir(WidgetTester tester, {bool conPago = true}) async {
+      final db = await _sembrar();
+      if (conPago) {
+        await db
+            .collection('casas')
+            .doc(_casaId)
+            .collection('elementos')
+            .doc(_elementoId)
+            .collection('registros')
+            .doc(_registroId)
+            .collection('pagos')
+            .doc('pg1')
+            .set({
+              'fecha': Timestamp.fromDate(DateTime(2026, 12, 9)),
+              'importe': 400,
+              'metodo': 'transferencia',
+              'concepto': 'Señal',
+              'createdBy': 'cliente-1',
+            });
+      }
+      _conectarServicios(db);
+      tester.view.physicalSize = const Size(800, 3200);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildReparaLightTheme(),
+          home: const RegistroProDetailScreen(
+            casaId: _casaId,
+            elementoId: _elementoId,
+            registroId: _registroId,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    Future<String?> tocarCompartir(WidgetTester tester) async {
+      String? compartido;
+      RegistroProDetailScreen.debugCompartirOverride = (texto) async {
+        compartido = texto;
+      };
+      final boton = find.byKey(const ValueKey('pro-compartir-resumen'));
+      expect(
+        find.descendant(of: boton, matching: find.byIcon(Icons.ios_share_outlined)),
+        findsOneWidget,
+      );
+      await tester.ensureVisible(boton);
+      await tester.tap(find.text('Compartir resumen'));
+      await tester.pumpAndSettle();
+      return compartido;
+    }
+
+    testWidgets('comparte título · elemento, presupuesto, pagado y estado', (tester) async {
+      await abrir(tester);
+      final texto = await tocarCompartir(tester);
+      expect(
+        texto,
+        'Expediente de "Revisión de la caldera" · Caldera\n'
+        'Presupuesto: ${500.0.euros} €\n'
+        'Pagado: ${400.0.euros} €\n'
+        'Estado: En curso\n'
+        'Gestionado con Repara.',
+      );
+    });
+
+    testWidgets('sin pagos no incluye la línea «Pagado»', (tester) async {
+      await abrir(tester, conPago: false);
+      final texto = await tocarCompartir(tester);
+      expect(texto, isNotNull);
+      expect(texto, isNot(contains('Pagado:')));
+      expect(texto, endsWith('Gestionado con Repara.'));
+    });
+  });
+
+  test('textoResumenTrabajoPro: sin elemento no deja « · » colgando', () {
+    final registro = Registro(
+      id: 'r',
+      elementoNombre: '',
+      tipo: TipoRegistro.reparacion,
+      esConProfesional: true,
+      titulo: 'Grifo',
+      estado: EstadoRegistro.nuevo,
+      fecha: DateTime(2026, 12, 1),
+    );
+    expect(
+      textoResumenTrabajoPro(registro, null).split('\n').first,
+      'Expediente de "Grifo"',
+    );
   });
 }

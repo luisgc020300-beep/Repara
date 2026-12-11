@@ -40,6 +40,7 @@ import 'package:repara_ui/presupuestos_section.dart';
 import 'package:repara_ui/presupuesto_desde_documento.dart';
 import 'package:repara_ui/registro_resumen_pdf.dart';
 import 'package:repara_ui/terminar_trabajo_sheet.dart';
+import 'package:share_plus/share_plus.dart';
 
 class RegistroProDetailScreen extends StatelessWidget {
   const RegistroProDetailScreen({
@@ -58,6 +59,12 @@ class RegistroProDetailScreen extends StatelessWidget {
   /// plataforma). Nunca se asigna en código de producción.
   @visibleForTesting
   static DescargarInformeTrabajo? debugDescargarPdfOverride;
+
+  /// Seam de solo test para «Compartir resumen»: recibe el texto en vez de
+  /// abrir el selector de compartir del sistema (Share.share necesita la
+  /// plataforma). Nunca se asigna en código de producción.
+  @visibleForTesting
+  static Future<void> Function(String texto)? debugCompartirOverride;
 
   /// «Terminar trabajo» (CEO, 2026-12-10): primero el aviso no bloqueante
   /// de cobro pendiente (igual que antes), después la hoja donde el
@@ -452,6 +459,17 @@ class RegistroProDetailScreen extends StatelessWidget {
                 verificarAcceso: verificarAccesoDocumento,
               ),
               const SizedBox(height: 20),
+              // Compartir resumen + Descargar PDF, mismo patrón visual que
+              // las acciones del Resumen de Hogar (Finalizar aquí ya es el
+              // botón flotante).
+              _CompartirResumenBoton(
+                key: const ValueKey('pro-compartir-resumen'),
+                casaId: casaId,
+                elementoId: elementoId,
+                registroId: registroId,
+                registro: registro,
+              ),
+              const SizedBox(height: 10),
               _DescargarPdfBoton(
                 key: const ValueKey('pro-descargar-pdf'),
                 casaId: casaId,
@@ -575,6 +593,82 @@ class RegistroProDetailScreen extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+/// Texto de «Compartir resumen» en Pro (CEO, 2026-12-11): el mismo que
+/// Hogar (_compartirResumen en registro_detail_screen.dart), pero sin el
+/// nombre de la casa -- el profesional no tiene lectura de la casa --, con
+/// el del elemento (denormalizado en el registro) si lo hay. [pagado] es
+/// null si el trabajo no tiene pagos, igual que en Hogar.
+String textoResumenTrabajoPro(Registro registro, double? pagado) {
+  final contexto = registro.elementoNombre.trim().isEmpty
+      ? ''
+      : ' · ${registro.elementoNombre.trim()}';
+  final partes = <String>['Expediente de "${registro.titulo}"$contexto'];
+  if (registro.presupuesto != null) {
+    partes.add('Presupuesto: ${registro.presupuesto!.euros} €');
+  } else if (registro.coste != null) {
+    partes.add('Coste: ${registro.coste!.euros} €');
+  }
+  if (pagado != null) partes.add('Pagado: ${pagado.euros} €');
+  partes.add('Estado: ${nombreEstadoRegistro(registro.estado)}');
+  partes.add('Gestionado con Repara.');
+  return partes.join('\n');
+}
+
+class _CompartirResumenBoton extends StatelessWidget {
+  const _CompartirResumenBoton({
+    required this.casaId,
+    required this.elementoId,
+    required this.registroId,
+    required this.registro,
+    super.key,
+  });
+
+  final String casaId;
+  final String elementoId;
+  final String registroId;
+  final Registro registro;
+
+  Future<void> _compartir(BuildContext context) async {
+    try {
+      // Pagos: lectura permitida al profesional (firestore.rules).
+      final pagos = await PagoService.streamPagos(
+        casaId,
+        elementoId,
+        registroId,
+      ).first;
+      final pagado = pagos.isEmpty
+          ? null
+          : pagos.fold<double>(0, (acc, p) => acc + p.importe);
+      final texto = textoResumenTrabajoPro(registro, pagado);
+      final sustituto = RegistroProDetailScreen.debugCompartirOverride;
+      if (sustituto != null) {
+        await sustituto(texto);
+        return;
+      }
+      if (!context.mounted) return;
+      await Share.share(
+        texto,
+        sharePositionOrigin: Offset.zero & MediaQuery.of(context).size,
+      );
+    } catch (e) {
+      // Decorativo, igual que en Hogar -- un fallo del selector de
+      // compartir no debe parecer un error de guardado.
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: double.infinity,
+      child: FilledButton.icon(
+        onPressed: () => _compartir(context),
+        icon: const Icon(Icons.ios_share_outlined, size: 18),
+        label: const Text('Compartir resumen'),
+      ),
     );
   }
 }
