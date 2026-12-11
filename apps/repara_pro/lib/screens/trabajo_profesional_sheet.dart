@@ -6,6 +6,7 @@
 // selector que permite elegir uno existente o crear uno nuevo sin salir
 // del formulario.
 import 'package:flutter/material.dart';
+import 'package:repara_core/profesional.dart';
 import 'package:repara_core/registro.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -14,6 +15,7 @@ import '../models/trabajo_profesional.dart';
 import '../services/cliente_profesional_service.dart';
 import '../services/trabajo_profesional_service.dart';
 import 'package:repara_core/design_tokens.dart';
+import 'package:repara_ui/app_dialog.dart';
 import 'package:repara_ui/app_error.dart';
 import 'package:repara_ui/aviso_en_linea.dart';
 import 'package:repara_ui/confirmar_salida_formulario.dart';
@@ -285,54 +287,10 @@ class _EditorTrabajoProfesionalSheetState
     // Vinculado a REPARA Hogar (Fase 2): el Registro real es la fuente de
     // verdad a partir de aquí -- estado/presupuesto/pagos se gestionan
     // desde ahí, no desde este editor privado. Solo lectura + acceso
-    // directo al trabajo real.
-    final vinculo = widget.existente?.vinculo;
-    if (vinculo != null) {
-      return SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(ReparaSpace.s5),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                widget.existente!.titulo,
-                style: Theme.of(context).textTheme.displaySmall,
-              ),
-              const SizedBox(height: ReparaSpace.s2),
-              IosSection(
-                rows: [
-                  IosRow(
-                    icon: Icons.link,
-                    iconColor: context.colors.success,
-                    title: 'Vinculado a REPARA Hogar',
-                    subtitle: 'en ${vinculo.casaNombre}',
-                    showChevron: false,
-                  ),
-                ],
-              ),
-              const SizedBox(height: ReparaSpace.s3),
-              FilledButton.icon(
-                onPressed: () {
-                  Navigator.pop(context);
-                  Navigator.push<void>(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => RegistroProDetailScreen(
-                        casaId: vinculo.casaId,
-                        elementoId: vinculo.elementoId,
-                        registroId: vinculo.registroId,
-                      ),
-                    ),
-                  );
-                },
-                icon: const Icon(Icons.open_in_new, size: 18),
-                label: const Text('Abrir el trabajo vinculado'),
-              ),
-            ],
-          ),
-        ),
-      );
+    // directo al trabajo real (o, si ya no existe, quitar el vínculo).
+    final existente = widget.existente;
+    if (existente != null && existente.estaVinculado) {
+      return VinculoHogarVista(trabajo: existente);
     }
     final clienteFijo = widget.clienteId != null || _esEdicion;
     return ConfirmarSalidaFormulario(
@@ -495,6 +453,148 @@ class _EditorTrabajoProfesionalSheetState
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Hoja de un trabajo privado ya vinculado a REPARA Hogar.
+///
+/// Vínculo huérfano (prueba del CEO, 2026-12-11): si el propietario borró
+/// el trabajo o su casa en Hogar, «Abrir el trabajo vinculado» llevaba a
+/// «Este trabajo ya no existe». Ahora se comprueba el Registro
+/// (TrabajoProfesionalService.vinculoHuerfano) y, si ya no existe, se
+/// explica y se ofrece «Quitar vínculo»: el privado vuelve a ser un trabajo
+/// normal con todos sus datos. Mientras se comprueba, o si la comprobación
+/// falla por red, se ve como vinculado (como antes).
+@visibleForTesting
+class VinculoHogarVista extends StatefulWidget {
+  const VinculoHogarVista({required this.trabajo, super.key});
+
+  final TrabajoProfesional trabajo;
+
+  @override
+  State<VinculoHogarVista> createState() => _VinculoHogarVistaState();
+}
+
+class _VinculoHogarVistaState extends State<VinculoHogarVista> {
+  late final Future<bool> _huerfano = TrabajoProfesionalService.vinculoHuerfano(
+    widget.trabajo,
+  );
+  bool _quitando = false;
+  // Dentro de la hoja: un SnackBar saldría detrás y no se vería.
+  String? _errorAccion;
+
+  Future<void> _quitarVinculo() async {
+    final confirmado = await AppDialog.confirm(
+      context,
+      title: '¿Quitar el vínculo?',
+      message:
+          'El trabajo volverá a ser privado, solo para ti. Sus datos se '
+          'mantienen.',
+      confirmLabel: 'Quitar vínculo',
+    );
+    if (!confirmado || !mounted) return;
+    setState(() {
+      _quitando = true;
+      _errorAccion = null;
+    });
+    try {
+      await TrabajoProfesionalService.quitarVinculo(widget.trabajo.id);
+      if (mounted) Navigator.pop(context);
+    } catch (e, st) {
+      AppError.registrar(e, st);
+      if (mounted) {
+        setState(() => _errorAccion = 'No se pudo quitar el vínculo.');
+      }
+    } finally {
+      if (mounted) setState(() => _quitando = false);
+    }
+  }
+
+  void _abrirVinculado(RegistroProRef vinculo) {
+    Navigator.pop(context);
+    Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => RegistroProDetailScreen(
+          casaId: vinculo.casaId,
+          elementoId: vinculo.elementoId,
+          registroId: vinculo.registroId,
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final vinculo = widget.trabajo.vinculo!;
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.all(ReparaSpace.s5),
+        child: FutureBuilder<bool>(
+          future: _huerfano,
+          builder: (context, snapshot) {
+            final huerfano = snapshot.data ?? false;
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  widget.trabajo.titulo,
+                  style: Theme.of(context).textTheme.displaySmall,
+                ),
+                const SizedBox(height: ReparaSpace.s2),
+                if (huerfano) ...[
+                  const AvisoEnLinea(
+                    mensaje:
+                        'Este trabajo ya no existe en REPARA Hogar: el '
+                        'cliente lo ha eliminado o ha borrado su casa. Tus '
+                        'datos de este trabajo siguen aquí.',
+                    esError: false,
+                  ),
+                  const SizedBox(height: ReparaSpace.s3),
+                  if (_errorAccion != null) ...[
+                    AvisoEnLinea(mensaje: _errorAccion!),
+                    const SizedBox(height: ReparaSpace.s3),
+                  ],
+                  FilledButton.icon(
+                    onPressed: _quitando ? null : _quitarVinculo,
+                    icon: _quitando
+                        ? SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: context.colors.brandOn,
+                            ),
+                          )
+                        : const Icon(Icons.link_off, size: 18),
+                    label: const Text('Quitar vínculo'),
+                  ),
+                ] else ...[
+                  IosSection(
+                    rows: [
+                      IosRow(
+                        icon: Icons.link,
+                        iconColor: context.colors.success,
+                        title: 'Vinculado a REPARA Hogar',
+                        subtitle: 'en ${vinculo.casaNombre}',
+                        showChevron: false,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: ReparaSpace.s3),
+                  FilledButton.icon(
+                    onPressed: () => _abrirVinculado(vinculo),
+                    icon: const Icon(Icons.open_in_new, size: 18),
+                    label: const Text('Abrir el trabajo vinculado'),
+                  ),
+                ],
+              ],
+            );
+          },
         ),
       ),
     );
