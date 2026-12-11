@@ -4,10 +4,12 @@
 // directa a Firestore bajo profesionales/{uid}/trabajosPro -- crear,
 // listar (todos y por cliente), actualizar estado, eliminar y aislamiento
 // por uid (mismo criterio que cliente_profesional_service_test.dart).
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:repara_pro/models/trabajo_profesional.dart';
 import 'package:repara_pro/services/trabajo_profesional_service.dart';
+import 'package:repara_core/profesional.dart';
 import 'package:repara_core/registro.dart';
 
 const _uid = 'pro-1';
@@ -31,6 +33,8 @@ void main() {
   tearDown(() {
     TrabajoProfesionalService.debugFirestoreOverride = null;
     TrabajoProfesionalService.debugUidOverride = null;
+    TrabajoProfesionalService.debugExisteRegistroVinculadoOverride = null;
+    TrabajoProfesionalService.debugLimpiarComprobacionesVinculo();
   });
 
   test(
@@ -161,4 +165,148 @@ void main() {
       expect(snap.docs, isEmpty);
     },
   );
+
+  group('vínculo huérfano (prueba del CEO, 2026-12-11)', () {
+    const vinculo = RegistroProRef(
+      casaId: 'casa-1',
+      elementoId: 'elem-1',
+      elementoNombre: 'Tele',
+      registroId: 'reg-1',
+      registroTitulo: 'Reparación tele',
+      casaNombre: 'Casa de Ana',
+    );
+    const vinculado = TrabajoProfesional(
+      id: 'tp-1',
+      clienteId: 'cliente-1',
+      clienteNombre: 'Ana',
+      titulo: 'Reparación tele',
+      tipo: TipoRegistro.reparacion,
+      estado: EstadoTrabajoProfesional.abierto,
+      vinculo: vinculo,
+    );
+
+    FakeFirebaseFirestore usar() {
+      final db = FakeFirebaseFirestore();
+      TrabajoProfesionalService.debugFirestoreOverride = db;
+      TrabajoProfesionalService.debugUidOverride = _uid;
+      return db;
+    }
+
+    test('un trabajo sin vínculo nunca es huérfano', () async {
+      usar();
+      expect(
+        await TrabajoProfesionalService.vinculoHuerfano(_trabajo()),
+        isFalse,
+      );
+    });
+
+    test('si el Registro existe, no es huérfano (lectura real)', () async {
+      final db = usar();
+      await db
+          .collection('casas')
+          .doc('casa-1')
+          .collection('elementos')
+          .doc('elem-1')
+          .collection('registros')
+          .doc('reg-1')
+          .set({'titulo': 'Reparación tele'});
+      expect(
+        await TrabajoProfesionalService.vinculoHuerfano(vinculado),
+        isFalse,
+      );
+    });
+
+    test('si el Registro no existe, es huérfano', () async {
+      usar();
+      TrabajoProfesionalService.debugExisteRegistroVinculadoOverride = (_) async =>
+          false;
+      expect(
+        await TrabajoProfesionalService.vinculoHuerfano(vinculado),
+        isTrue,
+      );
+    });
+
+    test('permission-denied (casa borrada) cuenta como huérfano', () async {
+      usar();
+      TrabajoProfesionalService.debugExisteRegistroVinculadoOverride = (_) =>
+          Future.error(
+            FirebaseException(
+              plugin: 'cloud_firestore',
+              code: 'permission-denied',
+            ),
+          );
+      expect(
+        await TrabajoProfesionalService.vinculoHuerfano(vinculado),
+        isTrue,
+      );
+    });
+
+    test('un error de red no lo marca como huérfano', () async {
+      usar();
+      TrabajoProfesionalService.debugExisteRegistroVinculadoOverride = (_) =>
+          Future.error(
+            FirebaseException(plugin: 'cloud_firestore', code: 'unavailable'),
+          );
+      expect(
+        await TrabajoProfesionalService.vinculoHuerfano(vinculado),
+        isFalse,
+      );
+    });
+
+    test('«no se puede saber» (solo caché local) no lo marca', () async {
+      usar();
+      TrabajoProfesionalService.debugExisteRegistroVinculadoOverride = (_) async =>
+          null;
+      expect(
+        await TrabajoProfesionalService.vinculoHuerfano(vinculado),
+        isFalse,
+      );
+    });
+
+    test('reutiliza el mismo Future: una sola lectura por Registro', () async {
+      usar();
+      var lecturas = 0;
+      TrabajoProfesionalService.debugExisteRegistroVinculadoOverride = (_) async {
+        lecturas++;
+        return false;
+      };
+      final a = TrabajoProfesionalService.vinculoHuerfano(vinculado);
+      final b = TrabajoProfesionalService.vinculoHuerfano(vinculado);
+      expect(identical(a, b), isTrue);
+      expect(await a, isTrue);
+      expect(await TrabajoProfesionalService.vinculoHuerfano(vinculado), isTrue);
+      expect(lecturas, 1);
+    });
+
+    test('quitarVinculo() borra solo el campo vinculo', () async {
+      final db = usar();
+      final ref = await db
+          .collection('profesionales')
+          .doc(_uid)
+          .collection('trabajosPro')
+          .add({
+            'clienteId': 'cliente-1',
+            'clienteNombre': 'Ana',
+            'titulo': 'Reparación tele',
+            'tipo': 'reparacion',
+            'estado': 'enCurso',
+            'presupuestoEstimado': 80,
+            'vinculo': {
+              'casaId': 'casa-1',
+              'elementoId': 'elem-1',
+              'registroId': 'reg-1',
+              'casaNombre': 'Casa de Ana',
+            },
+          });
+
+      await TrabajoProfesionalService.quitarVinculo(ref.id);
+
+      final data = (await ref.get()).data()!;
+      expect(data.containsKey('vinculo'), isFalse);
+      expect(data['titulo'], 'Reparación tele');
+      expect(data['estado'], 'enCurso');
+      expect(data['presupuestoEstimado'], 80);
+      expect(data['clienteNombre'], 'Ana');
+    });
+  });
 }
