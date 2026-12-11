@@ -55,6 +55,7 @@ import 'package:repara_ui/nuevo_documento_flow.dart';
 import 'perfil_profesional_screen.dart';
 import 'package:repara_ui/presupuestos_section.dart';
 import 'registro_simple/registro_cabecera.dart';
+import 'package:repara_ui/informe_trabajo_datos.dart';
 import 'package:repara_ui/registro_resumen_pdf.dart';
 import 'registro_simple/registro_simple_acciones.dart';
 import 'registro_simple/registro_simple_progreso.dart';
@@ -636,17 +637,29 @@ class _CuerpoConProfesionalState extends State<_CuerpoConProfesional> {
   // "Descargar PDF" junto a "Compartir resumen" (CEO, octubre 2026) --
   // mismo RegistroResumenPdf que ya usaba el registro simple, aquí con los
   // pagos/totalPagado que ya calcula este cuerpo para la tarjeta económica.
+  // Informe completo (CEO, 2026-12-11): además lee presupuestos, cambios y
+  // documentos del trabajo con el mismo helper que Pro.
   bool _generandoPdf = false;
 
   Future<void> _descargarPdf(List<Pago> pagos, double totalPagado) async {
     setState(() => _generandoPdf = true);
     try {
+      final datos = await DatosInformeTrabajo.cargar(
+        casaId: widget.casa.id,
+        elementoId: widget.elementoId,
+        registroId: widget.registro.id,
+        pagos: pagos,
+      );
+      if (!mounted) return;
       await RegistroResumenPdf.descargar(
         context,
         registro: widget.registro,
         casaNombre: widget.casa.nombre,
-        pagos: pagos,
+        pagos: datos.pagos,
         totalPagado: totalPagado,
+        presupuestos: datos.presupuestos,
+        cambios: datos.cambios,
+        documentos: datos.documentos,
       );
     } catch (e, st) {
       if (mounted) {
@@ -1806,6 +1819,7 @@ class _CuerpoSimple extends StatelessWidget {
                       // acción dos veces.
                       RegistroSimpleAcciones(
                         casa: casa,
+                        elementoId: elementoId,
                         registro: registro,
                         pagos: pagos,
                         totalPagado: totalPagado,

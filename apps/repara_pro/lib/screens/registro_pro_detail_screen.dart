@@ -10,7 +10,6 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:repara_core/documento.dart';
 import 'package:repara_core/documento_service.dart';
-import 'package:repara_core/pago.dart';
 import 'package:repara_core/registro.dart';
 
 import 'package:repara_core/documento_gate.dart';
@@ -38,6 +37,7 @@ import 'package:repara_ui/progreso_pago.dart';
 import 'package:repara_ui/nuevo_documento_flow.dart';
 import 'package:repara_ui/presupuestos_section.dart';
 import 'package:repara_ui/presupuesto_desde_documento.dart';
+import 'package:repara_ui/informe_trabajo_datos.dart';
 import 'package:repara_ui/registro_resumen_pdf.dart';
 import 'package:repara_ui/terminar_trabajo_sheet.dart';
 import 'package:share_plus/share_plus.dart';
@@ -254,7 +254,9 @@ class RegistroProDetailScreen extends StatelessWidget {
                   label: const Text('Finalizar'),
                 ),
           body: ListView(
-            padding: const EdgeInsets.all(16),
+            // Abajo, hueco para el botón flotante «Finalizar»: si no, tapa
+            // los últimos botones y la nota (CEO, 2026-12-11).
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
             children: [
               // Título completo aquí, no en el AppBar -- mismo criterio que
               // registro_detail_screen.dart (el AppBar ya muestra el
@@ -459,25 +461,6 @@ class RegistroProDetailScreen extends StatelessWidget {
                 verificarAcceso: verificarAccesoDocumento,
               ),
               const SizedBox(height: 20),
-              // Compartir resumen + Descargar PDF, mismo patrón visual que
-              // las acciones del Resumen de Hogar (Finalizar aquí ya es el
-              // botón flotante).
-              _CompartirResumenBoton(
-                key: const ValueKey('pro-compartir-resumen'),
-                casaId: casaId,
-                elementoId: elementoId,
-                registroId: registroId,
-                registro: registro,
-              ),
-              const SizedBox(height: 10),
-              _DescargarPdfBoton(
-                key: const ValueKey('pro-descargar-pdf'),
-                casaId: casaId,
-                elementoId: elementoId,
-                registroId: registroId,
-                registro: registro,
-              ),
-              const SizedBox(height: 20),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
@@ -584,6 +567,26 @@ class RegistroProDetailScreen extends StatelessWidget {
                   );
                 },
               ),
+              const SizedBox(height: 20),
+              // Compartir resumen + Descargar PDF, al final, debajo de
+              // Documentos (CEO, 2026-12-11), mismo patrón visual que las
+              // acciones del Resumen de Hogar (Finalizar aquí ya es el
+              // botón flotante).
+              _CompartirResumenBoton(
+                key: const ValueKey('pro-compartir-resumen'),
+                casaId: casaId,
+                elementoId: elementoId,
+                registroId: registroId,
+                registro: registro,
+              ),
+              const SizedBox(height: 10),
+              _DescargarPdfBoton(
+                key: const ValueKey('pro-descargar-pdf'),
+                casaId: casaId,
+                elementoId: elementoId,
+                registroId: registroId,
+                registro: registro,
+              ),
               const SizedBox(height: 16),
               Text(
                 'Solo ves este evento. No tienes acceso al resto de la casa ni a su historial completo.',
@@ -677,15 +680,15 @@ typedef DescargarInformeTrabajo =
     Future<void> Function(
       BuildContext context, {
       required Registro registro,
-      required List<Pago> pagos,
-      required double totalPagado,
+      required DatosInformeTrabajo datos,
     });
 
 /// «Descargar PDF» (CEO, 2026-12-11): el mismo Informe de intervención que
 /// Hogar (RegistroResumenPdf, compartido en repara_ui), disponible en
 /// cualquier estado del trabajo. Solo con lo que las reglas ya permiten al
 /// profesional: el registro (llega por el stream de la pantalla) y sus
-/// pagos (firestore.rules: pagos/ legible si profesionalUid es el suyo).
+/// pagos, presupuestos, cambios y documentos (firestore.rules: legibles si
+/// profesionalUid es el suyo; ver DatosInformeTrabajo).
 /// La casa no se lee -- esa parte de la línea de contexto se omite. No es
 /// una factura: Pro no emite facturas.
 class _DescargarPdfBoton extends StatefulWidget {
@@ -712,15 +715,17 @@ class _DescargarPdfBotonState extends State<_DescargarPdfBoton> {
   static Future<void> _descargarInforme(
     BuildContext context, {
     required Registro registro,
-    required List<Pago> pagos,
-    required double totalPagado,
+    required DatosInformeTrabajo datos,
   }) {
     return RegistroResumenPdf.descargar(
       context,
       registro: registro,
       casaNombre: null,
-      pagos: pagos,
-      totalPagado: totalPagado,
+      pagos: datos.pagos,
+      totalPagado: datos.totalPagado,
+      presupuestos: datos.presupuestos,
+      cambios: datos.cambios,
+      documentos: datos.documentos,
       notaCierre: RegistroResumenPdf.notaCierreTrabajo,
     );
   }
@@ -728,22 +733,16 @@ class _DescargarPdfBotonState extends State<_DescargarPdfBoton> {
   Future<void> _descargarPdf() async {
     setState(() => _generandoPdf = true);
     try {
-      final pagos = await PagoService.streamPagos(
-        widget.casaId,
-        widget.elementoId,
-        widget.registroId,
-      ).first;
-      final totalPagado = pagos.fold<double>(0, (acc, p) => acc + p.importe);
+      final datos = await DatosInformeTrabajo.cargar(
+        casaId: widget.casaId,
+        elementoId: widget.elementoId,
+        registroId: widget.registroId,
+      );
       if (!mounted) return;
       final descargar =
           RegistroProDetailScreen.debugDescargarPdfOverride ??
           _descargarInforme;
-      await descargar(
-        context,
-        registro: widget.registro,
-        pagos: pagos,
-        totalPagado: totalPagado,
-      );
+      await descargar(context, registro: widget.registro, datos: datos);
     } catch (e, st) {
       if (mounted) {
         AppError.show(
