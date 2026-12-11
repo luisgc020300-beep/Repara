@@ -75,15 +75,15 @@ dev_dependencies:
   # dependencies arriba).
   shared_preferences: ^2.3.0
 
-# Icono propio de Pro (CEO, noviembre 2026): llave inglesa geométrica de
-# doble boca, mismo lenguaje de trazos rectilíneos que el icono de
-# Hogar/monolito, en el navy actual de marca (ReparaColors.light.brandStrong,
-# ver design_tokens.dart) sobre el mismo crema cálido de fondo.
+# Icono propio de Pro (CEO, 2026-12-11, opción A «Casa y llave»): la misma
+# casa que Hogar, en crema sobre el navy de marca (ReparaColors.light.brandStrong,
+# #183650), con una llave inglesa en ámbar (#E5A23B). Colores invertidos
+# respecto a Hogar para distinguirlas en la pantalla de inicio.
 flutter_launcher_icons:
   android: true
   ios: true
   image_path: "assets/icon/app_icon.png"
-  adaptive_icon_background: "#F7F3EC"
+  adaptive_icon_background: "#183650"
   adaptive_icon_foreground: "assets/icon/app_icon.png"
   remove_alpha_ios: true
 
