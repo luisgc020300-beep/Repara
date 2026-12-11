@@ -13,7 +13,7 @@ import 'package:repara_core/registro.dart';
 
 import '../../models/casa.dart';
 import 'package:repara_ui/app_error.dart';
-import 'registro_resumen_pdf.dart';
+import 'package:repara_ui/registro_resumen_pdf.dart';
 
 class RegistroSimpleAcciones extends StatefulWidget {
   const RegistroSimpleAcciones({
@@ -44,7 +44,7 @@ class _RegistroSimpleAccionesState extends State<RegistroSimpleAcciones> {
       await RegistroResumenPdf.descargar(
         context,
         registro: widget.registro,
-        casa: widget.casa,
+        casaNombre: widget.casa.nombre,
         pagos: widget.pagos,
         totalPagado: widget.totalPagado,
       );

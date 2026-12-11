@@ -55,7 +55,7 @@ import 'package:repara_ui/nuevo_documento_flow.dart';
 import 'perfil_profesional_screen.dart';
 import 'package:repara_ui/presupuestos_section.dart';
 import 'registro_simple/registro_cabecera.dart';
-import 'registro_simple/registro_resumen_pdf.dart';
+import 'package:repara_ui/registro_resumen_pdf.dart';
 import 'registro_simple/registro_simple_acciones.dart';
 import 'registro_simple/registro_simple_progreso.dart';
 
@@ -644,7 +644,7 @@ class _CuerpoConProfesionalState extends State<_CuerpoConProfesional> {
       await RegistroResumenPdf.descargar(
         context,
         registro: widget.registro,
-        casa: widget.casa,
+        casaNombre: widget.casa.nombre,
         pagos: pagos,
         totalPagado: totalPagado,
       );
