@@ -14,6 +14,7 @@ import 'dart:typed_data';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:repara_core/documento.dart' show nombreDocumentoLegible;
+import 'package:repara_core/importe_formato.dart';
 
 const pdfBrandStrong = PdfColor.fromInt(0xFF183650);
 const pdfBrand = PdfColor.fromInt(0xFF42658B);
@@ -32,9 +33,10 @@ const pdfBrandTint = PdfColor.fromInt(0xFFF1F4F8);
 
 // El símbolo "€" se ve de verdad gracias a la fuente Unicode empaquetada
 // como asset del proyecto -- ver cargarTemaPdfUnicode en
-// pdf_fuente_unicode.dart (nunca depende de red).
-String formatoImportePdf(double v) =>
-    '${v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(2)} €';
+// pdf_fuente_unicode.dart (nunca depende de red). Mismo formato que las
+// pantallas («1.250,50 €»): delega en formatoEuros de repara_core -- se
+// mantiene el nombre para no tocar cada llamada de los PDF.
+String formatoImportePdf(double v) => formatoEuros(v);
 
 pw.Widget tituloSeccionPdf(String texto) => pw.Text(
   texto,
