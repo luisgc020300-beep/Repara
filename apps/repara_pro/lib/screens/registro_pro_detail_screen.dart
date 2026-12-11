@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:repara_core/documento.dart';
 import 'package:repara_core/documento_service.dart';
+import 'package:repara_core/pago.dart';
 import 'package:repara_core/registro.dart';
 
 import 'package:repara_core/documento_gate.dart';
@@ -37,6 +38,7 @@ import 'package:repara_ui/progreso_pago.dart';
 import 'package:repara_ui/nuevo_documento_flow.dart';
 import 'package:repara_ui/presupuestos_section.dart';
 import 'package:repara_ui/presupuesto_desde_documento.dart';
+import 'package:repara_ui/registro_resumen_pdf.dart';
 import 'package:repara_ui/terminar_trabajo_sheet.dart';
 
 class RegistroProDetailScreen extends StatelessWidget {
@@ -50,6 +52,12 @@ class RegistroProDetailScreen extends StatelessWidget {
   final String casaId;
   final String elementoId;
   final String registroId;
+
+  /// Seam de solo test para «Descargar PDF»: sustituye a
+  /// RegistroResumenPdf.descargar (Printing.layoutPdf necesita la
+  /// plataforma). Nunca se asigna en código de producción.
+  @visibleForTesting
+  static DescargarInformeTrabajo? debugDescargarPdfOverride;
 
   /// «Terminar trabajo» (CEO, 2026-12-10): primero el aviso no bloqueante
   /// de cobro pendiente (igual que antes), después la hoja donde el
@@ -444,6 +452,14 @@ class RegistroProDetailScreen extends StatelessWidget {
                 verificarAcceso: verificarAccesoDocumento,
               ),
               const SizedBox(height: 20),
+              _DescargarPdfBoton(
+                key: const ValueKey('pro-descargar-pdf'),
+                casaId: casaId,
+                elementoId: elementoId,
+                registroId: registroId,
+                registro: registro,
+              ),
+              const SizedBox(height: 20),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
@@ -559,6 +575,110 @@ class RegistroProDetailScreen extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+typedef DescargarInformeTrabajo =
+    Future<void> Function(
+      BuildContext context, {
+      required Registro registro,
+      required List<Pago> pagos,
+      required double totalPagado,
+    });
+
+/// «Descargar PDF» (CEO, 2026-12-11): el mismo Informe de intervención que
+/// Hogar (RegistroResumenPdf, compartido en repara_ui), disponible en
+/// cualquier estado del trabajo. Solo con lo que las reglas ya permiten al
+/// profesional: el registro (llega por el stream de la pantalla) y sus
+/// pagos (firestore.rules: pagos/ legible si profesionalUid es el suyo).
+/// La casa no se lee -- esa parte de la línea de contexto se omite. No es
+/// una factura: Pro no emite facturas.
+class _DescargarPdfBoton extends StatefulWidget {
+  const _DescargarPdfBoton({
+    required this.casaId,
+    required this.elementoId,
+    required this.registroId,
+    required this.registro,
+    super.key,
+  });
+
+  final String casaId;
+  final String elementoId;
+  final String registroId;
+  final Registro registro;
+
+  @override
+  State<_DescargarPdfBoton> createState() => _DescargarPdfBotonState();
+}
+
+class _DescargarPdfBotonState extends State<_DescargarPdfBoton> {
+  bool _generandoPdf = false;
+
+  static Future<void> _descargarInforme(
+    BuildContext context, {
+    required Registro registro,
+    required List<Pago> pagos,
+    required double totalPagado,
+  }) {
+    return RegistroResumenPdf.descargar(
+      context,
+      registro: registro,
+      casaNombre: null,
+      pagos: pagos,
+      totalPagado: totalPagado,
+      notaCierre: RegistroResumenPdf.notaCierreTrabajo,
+    );
+  }
+
+  Future<void> _descargarPdf() async {
+    setState(() => _generandoPdf = true);
+    try {
+      final pagos = await PagoService.streamPagos(
+        widget.casaId,
+        widget.elementoId,
+        widget.registroId,
+      ).first;
+      final totalPagado = pagos.fold<double>(0, (acc, p) => acc + p.importe);
+      if (!mounted) return;
+      final descargar =
+          RegistroProDetailScreen.debugDescargarPdfOverride ??
+          _descargarInforme;
+      await descargar(
+        context,
+        registro: widget.registro,
+        pagos: pagos,
+        totalPagado: totalPagado,
+      );
+    } catch (e, st) {
+      if (mounted) {
+        AppError.show(
+          context,
+          'No se pudo generar el PDF.',
+          error: e,
+          stackTrace: st,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _generandoPdf = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: double.infinity,
+      child: FilledButton.icon(
+        onPressed: _generandoPdf ? null : _descargarPdf,
+        icon: _generandoPdf
+            ? const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : const Icon(Icons.picture_as_pdf_outlined, size: 18),
+        label: const Text('Descargar PDF'),
+      ),
     );
   }
 }
