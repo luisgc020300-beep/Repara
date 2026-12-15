@@ -187,6 +187,30 @@ class _GestionarViviendaScreenState extends State<GestionarViviendaScreen> {
 /// Selector de varias casas por usuario (octubre 2026, feedback de
 /// producto: gente con más de una propiedad). createCasa/joinCasa ya
 /// guardaban casaIds como array -- esto era solo la UI que faltaba.
+/// «Crear otra casa»: pide el nombre, la crea (createCasa la deja como
+/// casa activa) y vuelve a la raíz. Pública para que el selector de
+/// vivienda de Inicio («Añadir vivienda», rediseño de Inicio, CEO
+/// 2026-12-16) use exactamente el mismo flujo de alta que Tu vivienda.
+/// [onProcesando] avisa de cuándo empieza y termina la llamada.
+Future<void> crearOtraCasaConDialogo(
+  BuildContext context, {
+  ValueChanged<bool>? onProcesando,
+}) async {
+  final nombre = await AppDialog.promptText(context, title: 'Nueva casa', hint: 'p.ej. Casa de la playa', confirmLabel: 'Crear');
+  if (nombre == null || nombre.isEmpty || !context.mounted) return;
+  onProcesando?.call(true);
+  try {
+    await CasaService.createCasa(nombre);
+    if (!context.mounted) return;
+    Navigator.of(context).popUntil((route) => route.isFirst);
+  } catch (e, st) {
+    await FirebaseCrashlytics.instance.recordError(e, st);
+    if (context.mounted) AppError.show(context, 'No se pudo crear la casa.');
+  } finally {
+    onProcesando?.call(false);
+  }
+}
+
 class _SeccionTusCasas extends StatefulWidget {
   const _SeccionTusCasas({required this.casaActivaId});
 
@@ -218,21 +242,12 @@ class _SeccionTusCasasState extends State<_SeccionTusCasas> {
     }
   }
 
-  Future<void> _crearOtraCasa() async {
-    final nombre = await AppDialog.promptText(context, title: 'Nueva casa', hint: 'p.ej. Casa de la playa', confirmLabel: 'Crear');
-    if (nombre == null || nombre.isEmpty || !mounted) return;
-    setState(() => _procesando = true);
-    try {
-      await CasaService.createCasa(nombre);
-      if (!mounted) return;
-      Navigator.of(context).popUntil((route) => route.isFirst);
-    } catch (e, st) {
-      await FirebaseCrashlytics.instance.recordError(e, st);
-      if (mounted) AppError.show(context, 'No se pudo crear la casa.');
-    } finally {
-      if (mounted) setState(() => _procesando = false);
-    }
-  }
+  Future<void> _crearOtraCasa() => crearOtraCasaConDialogo(
+    context,
+    onProcesando: (v) {
+      if (mounted) setState(() => _procesando = v);
+    },
+  );
 
   Future<void> _unirseAOtraCasa() async {
     final bruto = await AppDialog.promptText(
