@@ -522,9 +522,12 @@ class RegistroProDetailScreen extends StatelessWidget {
                       final subidoPor = textoSubidoPor(d, miUid: miUid);
                       final titulo = tituloVisibleDocumento(d);
                       // Si el título ya sale de la descripción («Cambio ·
-                      // …»), no se repite debajo.
+                      // …»), no se repite debajo. El presupuesto solo lleva
+                      // su tipo como título: su detalle va aquí debajo.
                       final descripcion = titulo == tituloDeOrigenDocumento(d)
-                          ? ''
+                          ? (d.origen == OrigenDocumento.presupuesto
+                                ? detalleDeOrigenDocumento(d)
+                                : '')
                           : d.descripcionTrabajo?.trim() ?? '';
                       final subtitulo = [
                         if (descripcion.isNotEmpty) descripcion,
