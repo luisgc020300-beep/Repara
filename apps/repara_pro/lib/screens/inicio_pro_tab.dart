@@ -160,10 +160,13 @@ class _InicioProTabState extends State<InicioProTab> {
   }
 }
 
-/// Dos tarjetas grandes con lo más accionable (CEO: "no muestres todos los
-/// indicadores con el mismo protagonismo"), seguidas de cifras más
-/// pequeñas para el resto -- jerarquía visual explícita en vez de una
-/// rejilla uniforme de estadísticas.
+/// Cabecera económica de Inicio (prueba del padre del CEO, diciembre
+/// 2026): los datos son de los trabajos ACTIVOS (ni terminados ni
+/// archivados) -- total presupuestado (presupuesto aceptado + cambios de
+/// alcance aprobados, que es lo que el servidor guarda en
+/// registro.presupuesto, ver TrabajoProAgregado.montoDebido), total cobrado
+/// y la diferencia, lo que falta por cobrar. Debajo, cifras pequeñas de
+/// actividad (presupuestos esperando respuesta, por empezar, en curso).
 class _KpisHero extends StatelessWidget {
   const _KpisHero({required this.trabajos});
 
@@ -171,19 +174,10 @@ class _KpisHero extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final activos = trabajosActivosPro(trabajos);
+    final resumen = ResumenEconomicoActivos.de(activos);
     final presupuestosEsperando = trabajos
         .where((t) => t.presupuestoEsperandoRespuesta)
-        .length;
-    final pendienteCobro = trabajos.fold<double>(
-      0,
-      (acc, t) => acc + (t.saldoPendiente ?? 0),
-    );
-    final activos = trabajos
-        .where(
-          (t) =>
-              t.columna != ColumnaTableroPro.terminado &&
-              t.columna != ColumnaTableroPro.archivado,
-        )
         .length;
     final porEmpezar = trabajos
         .where((t) => t.columna == ColumnaTableroPro.aprobadoPorEmpezar)
@@ -191,39 +185,47 @@ class _KpisHero extends StatelessWidget {
     final enCurso = trabajos
         .where((t) => t.columna == ColumnaTableroPro.enCurso)
         .length;
-    final ahora = DateTime.now();
-    final cobradoEsteMes = trabajos.fold<double>(
-      0,
-      (acc, t) =>
-          acc +
-          t.pagos
-              .where(
-                (p) =>
-                    p.fecha.year == ahora.year && p.fecha.month == ahora.month,
-              )
-              .fold<double>(0, (a, p) => a + p.importe),
-    );
 
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        Text(
+          activos.length == 1
+              ? '1 trabajo activo'
+              : '${activos.length} trabajos activos',
+          key: const ValueKey('inicio-pro-trabajos-activos'),
+          style: Theme.of(context).textTheme.labelSmall?.copyWith(
+            color: context.colors.inkMuted,
+          ),
+        ),
+        const SizedBox(height: ReparaSpace.s2),
         Row(
           children: [
             Expanded(
-              child: _TarjetaHero(
-                icon: Icons.hourglass_top_outlined,
-                valor: '$presupuestosEsperando',
-                etiqueta: presupuestosEsperando == 1
-                    ? 'presupuesto esperando respuesta'
-                    : 'presupuestos esperando respuesta',
+              child: _TarjetaEconomica(
+                key: const ValueKey('inicio-pro-presupuestado'),
+                icon: Icons.request_quote_outlined,
+                valor: '${resumen.presupuestado.euros} €',
+                etiqueta: 'presupuestado',
               ),
             ),
-            const SizedBox(width: ReparaSpace.s3),
+            const SizedBox(width: ReparaSpace.s2),
             Expanded(
-              child: _TarjetaHero(
+              child: _TarjetaEconomica(
+                key: const ValueKey('inicio-pro-cobrado'),
                 icon: Icons.payments_outlined,
-                valor: '${pendienteCobro.euros} €',
-                etiqueta: 'pendiente de cobro',
-                destacado: pendienteCobro > 0,
+                valor: '${resumen.cobrado.euros} €',
+                etiqueta: 'cobrado',
+              ),
+            ),
+            const SizedBox(width: ReparaSpace.s2),
+            Expanded(
+              child: _TarjetaEconomica(
+                key: const ValueKey('inicio-pro-falta'),
+                icon: Icons.hourglass_bottom_outlined,
+                valor: '${resumen.diferencia.euros} €',
+                etiqueta: 'falta por cobrar',
+                destacado: resumen.diferencia > 0.009,
               ),
             ),
           ],
@@ -232,7 +234,12 @@ class _KpisHero extends StatelessWidget {
         Row(
           children: [
             Expanded(
-              child: _TarjetaMini(valor: '$activos', etiqueta: 'activos'),
+              child: _TarjetaMini(
+                valor: '$presupuestosEsperando',
+                etiqueta: presupuestosEsperando == 1
+                    ? 'presupuesto esperando respuesta'
+                    : 'presupuestos esperando respuesta',
+              ),
             ),
             const SizedBox(width: ReparaSpace.s2),
             Expanded(
@@ -245,13 +252,6 @@ class _KpisHero extends StatelessWidget {
             Expanded(
               child: _TarjetaMini(valor: '$enCurso', etiqueta: 'en curso'),
             ),
-            const SizedBox(width: ReparaSpace.s2),
-            Expanded(
-              child: _TarjetaMini(
-                valor: '${cobradoEsteMes.euros} €',
-                etiqueta: 'cobrado este mes',
-              ),
-            ),
           ],
         ),
       ],
@@ -259,12 +259,49 @@ class _KpisHero extends StatelessWidget {
   }
 }
 
-class _TarjetaHero extends StatelessWidget {
-  const _TarjetaHero({
+/// Trabajos activos del profesional: con registro legible y ni terminados
+/// ni archivados (mismo criterio que el contador «activos» de siempre).
+List<TrabajoProAgregado> trabajosActivosPro(List<TrabajoProAgregado> trabajos) =>
+    trabajos
+        .where(
+          (t) =>
+              t.registro != null &&
+              t.columna != ColumnaTableroPro.terminado &&
+              t.columna != ColumnaTableroPro.archivado,
+        )
+        .toList();
+
+/// Totales económicos de un conjunto de trabajos (Inicio de Pro).
+/// [presupuestado]: presupuesto aceptado + cambios aprobados de cada uno
+/// (TrabajoProAgregado.montoDebido; un trabajo sin presupuesto aceptado
+/// todavía no suma). [diferencia] = presupuestado − cobrado.
+class ResumenEconomicoActivos {
+  const ResumenEconomicoActivos({
+    required this.presupuestado,
+    required this.cobrado,
+  });
+
+  factory ResumenEconomicoActivos.de(List<TrabajoProAgregado> trabajos) =>
+      ResumenEconomicoActivos(
+        presupuestado: trabajos.fold<double>(
+          0,
+          (acc, t) => acc + (t.montoDebido ?? 0),
+        ),
+        cobrado: trabajos.fold<double>(0, (acc, t) => acc + t.totalPagado),
+      );
+
+  final double presupuestado;
+  final double cobrado;
+  double get diferencia => presupuestado - cobrado;
+}
+
+class _TarjetaEconomica extends StatelessWidget {
+  const _TarjetaEconomica({
     required this.icon,
     required this.valor,
     required this.etiqueta,
     this.destacado = false,
+    super.key,
   });
 
   final IconData icon;
@@ -278,17 +315,20 @@ class _TarjetaHero extends StatelessWidget {
     return Card(
       margin: EdgeInsets.zero,
       child: Padding(
-        padding: const EdgeInsets.all(ReparaSpace.s4),
+        padding: const EdgeInsets.symmetric(
+          vertical: ReparaSpace.s3,
+          horizontal: ReparaSpace.s3,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(icon, size: 22, color: color),
+            Icon(icon, size: 20, color: color),
             const SizedBox(height: ReparaSpace.s2),
             ReparaText.amountFit(
               valor,
               style: Theme.of(
                 context,
-              ).textTheme.displayMedium?.copyWith(fontSize: 24, color: color),
+              ).textTheme.displayMedium?.copyWith(fontSize: 18, color: color),
             ),
             const SizedBox(height: 2),
             Text(etiqueta, style: Theme.of(context).textTheme.bodySmall),
