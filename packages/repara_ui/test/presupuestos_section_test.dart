@@ -270,12 +270,12 @@ void main() {
         expect(find.text('Leyendo…'), findsNothing);
         expect(find.text('Grifo monomando'), findsOneWidget);
         expect(find.text('Mano de obra'), findsOneWidget);
-        expect(find.text('89.9'), findsOneWidget);
+        expect(find.text('89,9'), findsOneWidget);
         expect(find.text('2'), findsOneWidget);
         // IVA ausente en la partida -> 21 % por defecto, editable.
         expect(find.text('21'), findsNWidgets(2));
         expect(find.text('Validez 30 días.'), findsOneWidget);
-        expect(find.text('193.48 €'), findsOneWidget);
+        expect(find.text('193,48 €'), findsOneWidget);
         expect(find.textContaining('Revísalas antes de enviar'), findsOneWidget);
 
         // Editable: el profesional corrige una partida antes de enviar.
@@ -303,7 +303,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Reforma del baño'), findsOneWidget);
-        expect(find.text('1038.18 €'), findsOneWidget);
+        expect(find.text('1.038,18 €'), findsOneWidget);
         expect(find.textContaining('no trae partidas'), findsOneWidget);
       },
     );

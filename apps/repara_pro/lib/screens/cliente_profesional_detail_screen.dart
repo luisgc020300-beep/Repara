@@ -149,7 +149,7 @@ class ClienteProfesionalDetailScreen extends StatelessWidget {
                           subtitle: nombreEstadoTrabajoProfesional(t.estado),
                           trailing: t.presupuestoEstimado != null
                               ? Text(
-                                  '${t.presupuestoEstimado!.toStringAsFixed(0)} €',
+                                  '${t.presupuestoEstimado!.euros} €',
                                   style: ReparaText.amount(context),
                                 )
                               : null,

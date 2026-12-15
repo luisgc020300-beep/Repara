@@ -88,7 +88,7 @@ class RegistroProDetailScreen extends StatelessWidget {
           context,
           title: 'El cliente todavía no ha pagado del todo',
           message:
-              'Lleva pagado ${pagado.toStringAsFixed(2)} € de ${registro.presupuesto!.toStringAsFixed(2)} €. '
+              'Lleva pagado ${pagado.euros} € de ${registro.presupuesto!.euros} €. '
               '¿Quieres finalizar igualmente?',
           confirmLabel: 'Finalizar igualmente',
         );
@@ -383,7 +383,7 @@ class RegistroProDetailScreen extends StatelessWidget {
                         ),
                         const SizedBox(height: 2),
                         ReparaText.amountFit(
-                          '${registro.presupuesto!.toStringAsFixed(0)} €',
+                          '${registro.presupuesto!.euros} €',
                           style: ReparaText.amount(context, large: true),
                         ),
                         const SizedBox(height: 14),

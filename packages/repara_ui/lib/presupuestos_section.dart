@@ -375,13 +375,13 @@ class _PresupuestoCardState extends State<_PresupuestoCard> {
                   children: [
                     Expanded(
                       child: Text(
-                        '${l.descripcion} (${l.cantidad.toStringAsFixed(l.cantidad == l.cantidad.roundToDouble() ? 0 : 1)})',
+                        '${l.descripcion} (${numeroEs(l.cantidad)})',
                         style: Theme.of(context).textTheme.bodyLarge,
                       ),
                     ),
                     const SizedBox(width: ReparaSpace.s2),
                     Text(
-                      '${l.importeSinIva.toStringAsFixed(2)} €',
+                      '${l.importeSinIva.euros} €',
                       style: Theme.of(context).textTheme.bodyLarge?.copyWith(
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
@@ -395,7 +395,7 @@ class _PresupuestoCardState extends State<_PresupuestoCard> {
               child: Divider(height: 1, color: context.colors.border),
             ),
             Text(
-              'Subtotal ${presupuesto.subtotal.toStringAsFixed(2)} € · IVA ${presupuesto.iva.toStringAsFixed(2)} €',
+              'Subtotal ${presupuesto.subtotal.euros} € · IVA ${presupuesto.iva.euros} €',
               style: Theme.of(context).textTheme.bodySmall,
             ),
             const SizedBox(height: ReparaSpace.s1),
@@ -409,7 +409,7 @@ class _PresupuestoCardState extends State<_PresupuestoCard> {
                   ),
                 ),
                 Text(
-                  '${presupuesto.total.toStringAsFixed(2)} €',
+                  '${presupuesto.total.euros} €',
                   style: ReparaText.amount(context, large: true),
                 ),
               ],
@@ -697,7 +697,7 @@ class _EditorPresupuestoSheetState extends State<_EditorPresupuestoSheet> {
       () => _lineas.add(
         _LineaEnEdicion()
           ..descripcionCtrl.text = c.nombre
-          ..precioCtrl.text = c.precioUnitario.toStringAsFixed(2)
+          ..precioCtrl.text = numeroParaCampo(c.precioUnitario)
           ..ivaCtrl.text = c.ivaPorcentaje.toStringAsFixed(0),
       ),
     );
@@ -1226,7 +1226,7 @@ class _EditorPresupuestoSheetState extends State<_EditorPresupuestoSheet> {
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                   Text(
-                    '${_totalEstimado.toStringAsFixed(2)} €',
+                    '${_totalEstimado.euros} €',
                     style: ReparaText.amount(context),
                   ),
                 ],

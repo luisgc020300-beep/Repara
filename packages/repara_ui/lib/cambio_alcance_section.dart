@@ -314,7 +314,7 @@ class _CambioCardState extends State<_CambioCard> {
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                   Text(
-                    '+${cambio.importeAdicional!.toStringAsFixed(2)} €',
+                    '+${cambio.importeAdicional!.euros} €',
                     style: ReparaText.amount(context),
                   ),
                 ],

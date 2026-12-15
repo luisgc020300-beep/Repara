@@ -177,13 +177,17 @@ DatosCambioIA datosCambioDesdeSugerencia(SugerenciaIA s) {
   );
 }
 
-/// Número como lo vería el profesional en un campo: sin ".0" sobrante.
+/// Número como lo vería el profesional en un campo: sin ".0" sobrante y
+/// con coma decimal (formato español, prueba del padre del CEO, diciembre
+/// 2026). Sin separador de miles: es un campo editable y todos sus
+/// parseadores ya aceptan la coma.
 String numeroParaCampo(double n, {int decimales = 2}) {
   if (n == n.roundToDouble()) return n.toStringAsFixed(0);
   final texto = n.toStringAsFixed(decimales);
-  return texto.contains('.')
-      ? texto.replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '')
-      : texto;
+  return (texto.contains('.')
+          ? texto.replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '')
+          : texto)
+      .replaceAll('.', ',');
 }
 
 /// Sube las páginas a la carpeta del registro -- la única donde las reglas

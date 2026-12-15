@@ -37,6 +37,7 @@ import 'package:printing/printing.dart';
 import 'package:repara_core/cambio_alcance.dart';
 import 'package:repara_core/documento.dart';
 import 'package:repara_core/finalizacion_pro.dart' show textoMeses;
+import 'package:repara_core/importe_formato.dart';
 import 'package:repara_core/pago.dart';
 import 'package:repara_core/presupuesto.dart';
 import 'package:repara_core/registro.dart';
@@ -642,8 +643,7 @@ class RegistroResumenPdf {
     );
   }
 
-  static String _numeroCorto(double v) =>
-      v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(2).replaceAll('.', ',');
+  static String _numeroCorto(double v) => numeroEs(v);
 
   static String _importeConSigno(double? v) {
     if (v == null) return '--';

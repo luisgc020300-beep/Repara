@@ -121,15 +121,15 @@ class ClienteProDetailScreen extends StatelessWidget {
                   ),
                   IosValueRow(
                     label: 'Total acordado',
-                    value: '${totalAcordado.toStringAsFixed(2)} €',
+                    value: '${totalAcordado.euros} €',
                   ),
                   IosValueRow(
                     label: 'Total cobrado',
-                    value: '${totalCobrado.toStringAsFixed(2)} €',
+                    value: '${totalCobrado.euros} €',
                   ),
                   IosValueRow(
                     label: 'Pendiente de cobro',
-                    value: '${pendienteCobro.toStringAsFixed(2)} €',
+                    value: '${pendienteCobro.euros} €',
                     destacado: pendienteCobro > 0,
                   ),
                 ],
@@ -157,7 +157,7 @@ class ClienteProDetailScreen extends StatelessWidget {
                           subtitle: nombreColumnaTableroPro(t.columna),
                           trailing: (t.saldoPendiente ?? 0) > 0
                               ? Text(
-                                  '${t.saldoPendiente!.toStringAsFixed(2)} €',
+                                  '${t.saldoPendiente!.euros} €',
                                   style: ReparaText.amount(context),
                                 )
                               : null,

@@ -107,37 +107,39 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // "200.00 €" también aparece en la sección Presupuestos (el mismo
-      // presupuesto aceptado listado ahí) y "150.00 €" también en "Trabajos
-      // con saldo pendiente" -- findsWidgets en esos dos, no
-      // findsOneWidget, porque es el mismo número mostrado en dos sitios
-      // legítimos, no una duplicación por error.
+      // Formato español (prueba del padre del CEO, diciembre 2026). Varias
+      // cifras salen en más de un sitio legítimo (KPI, desglose, sección
+      // Presupuestos con presupuesto + cambios, saldo pendiente) --
+      // findsWidgets en esas, no findsOneWidget.
       expect(
-        find.text('200.00 €'),
+        find.text('200,00 €'),
         findsWidgets,
         reason:
             'Presupuestado = total del presupuesto aceptado, no el acordado',
       );
       expect(
-        find.text('50.00 €'),
+        find.text('50,00 €'),
         findsOneWidget,
         reason: 'Cambios de alcance aprobados, por separado',
       );
       expect(
-        find.text('250.00 €'),
-        findsOneWidget,
-        reason: 'Importe acordado = registro.presupuesto (200 + 50)',
+        find.text('250,00 €'),
+        findsWidgets,
+        reason:
+            'Importe acordado = registro.presupuesto (200 + 50), y en '
+            'Presupuestos el aceptado con sus cambios',
       );
       expect(
-        find.text('100.00 €'),
-        findsOneWidget,
+        find.text('100,00 €'),
+        findsWidgets,
         reason: 'Total cobrado = solo los pagos reales',
       );
       expect(
-        find.text('150.00 €'),
+        find.text('150,00 €'),
         findsWidgets,
         reason: 'Pendiente de cobro = 250 - 100',
       );
+      expect(find.textContaining('.00 €'), findsNothing);
     },
   );
 

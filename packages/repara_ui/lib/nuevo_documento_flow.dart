@@ -1023,7 +1023,7 @@ class _RevisionDocumentoScreenState extends State<_RevisionDocumentoScreen> {
   );
 
   static String _formatoImporte(double? v) =>
-      v == null ? '' : v.toStringAsFixed(2);
+      v == null ? '' : v.toStringAsFixed(2).replaceAll('.', ',');
 
   static String? _buscarIdPorNombre(
     List<ElementoResumen> lista,
