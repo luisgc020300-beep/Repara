@@ -620,14 +620,24 @@ class _PresupuestosPorEstado extends StatelessWidget {
                   '${_nombreGrupoPresupuesto(estado)} (${grupos[estado]!.length})',
               rows: grupos[estado]!
                   .map(
-                    (item) => IosRow(
+                    (item) {
+                      // Presupuesto + cambios aprobados (prueba del padre
+                      // del CEO, diciembre 2026), no solo el presupuesto.
+                      final cambios = item.trabajo.cambiosAprobadosDe(
+                        item.presupuesto,
+                      );
+                      return IosRow(
                       icon: _iconoGrupoPresupuesto(item.presupuesto.estado),
                       iconColor: context.colors.brand,
                       title: item.trabajo.ref.registroTitulo,
-                      subtitle:
-                          '${item.trabajo.ref.casaNombre} · Presupuesto nº${item.presupuesto.numero}${item.presupuesto.version > 1 ? ' (v${item.presupuesto.version})' : ''}',
+                      subtitle: [
+                        item.trabajo.ref.casaNombre,
+                        'Presupuesto nº${item.presupuesto.numero}${item.presupuesto.version > 1 ? ' (v${item.presupuesto.version})' : ''}',
+                        if (cambios != 0)
+                          '${item.presupuesto.total.euros} € + ${cambios.euros} € en cambios',
+                      ].join(' · '),
                       trailing: Text(
-                        '${item.presupuesto.total.toStringAsFixed(2)} €',
+                        '${item.trabajo.totalConCambios(item.presupuesto).euros} €',
                         style: ReparaText.amount(context),
                       ),
                       onTap: () => Navigator.push(
@@ -640,7 +650,8 @@ class _PresupuestosPorEstado extends StatelessWidget {
                           ),
                         ),
                       ),
-                    ),
+                    );
+                    },
                   )
                   .toList(),
             ),
