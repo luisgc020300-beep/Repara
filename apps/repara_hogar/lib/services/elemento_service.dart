@@ -10,6 +10,8 @@ import 'package:repara_core/stream_error_logging.dart';
 import 'package:repara_core/stream_sharing.dart';
 
 import '../models/elemento.dart';
+import 'package:repara_core/cita.dart';
+import 'package:repara_core/cita_service.dart';
 import 'package:repara_core/registro_service.dart';
 
 class ElementoService {
@@ -362,6 +364,64 @@ class ElementoService {
       }
     }
     resultado.sort((a, b) => a.fecha.compareTo(b.fecha));
+    return resultado;
+  }
+
+  /// Citas pendientes de toda la casa (prueba del padre del CEO, diciembre
+  /// 2026: apartado «Citas» en Inicio, junto a Garantías, Revisiones y En
+  /// curso). Las citas viven en la agenda de cada profesional
+  /// (profesionales/{uid}/citas) y el propietario solo puede leer las que
+  /// el profesional compartió de un trabajo de esta casa -- la misma
+  /// consulta acotada que la pestaña Cita del trabajo
+  /// ([CitaService.streamCitasCompartidas]). Por eso se recorren los
+  /// trabajos activos con un profesional vinculado.
+  ///
+  /// Pendiente = no completada, no rechazada y de hoy en adelante. Ordenadas
+  /// de la más próxima a la más lejana. Si la agenda de un trabajo no se
+  /// puede leer (acceso revocado, red...), se salta ese trabajo: nunca
+  /// tumba el resto de Inicio.
+  static Future<
+    List<({Elemento elemento, String registroId, String registroTitulo, Cita cita})>
+  >
+  citasPendientes(String casaId, {DateTime? ahora}) async {
+    final hoy = ahora ?? DateTime.now();
+    final inicioHoy = DateTime(hoy.year, hoy.month, hoy.day);
+    final resultado =
+        <({Elemento elemento, String registroId, String registroTitulo, Cita cita})>[];
+    final elementos = await streamElementos(casaId).first;
+    for (final elemento in elementos) {
+      final registros = await RegistroService.streamRegistros(
+        casaId,
+        elemento.id,
+      ).first;
+      for (final r in registros) {
+        final profesionalUid = r.profesionalUid;
+        if (profesionalUid == null || !RegistroService.esTrabajoActivo(r)) {
+          continue;
+        }
+        final List<Cita> citas;
+        try {
+          citas = await CitaService.streamCitasCompartidas(
+            profesionalUid: profesionalUid,
+            casaId: casaId,
+            registroId: r.id,
+          ).first;
+        } catch (_) {
+          continue;
+        }
+        for (final c in citas) {
+          if (c.completada || c.estado == EstadoCita.rechazada) continue;
+          if (c.fecha.isBefore(inicioHoy)) continue;
+          resultado.add((
+            elemento: elemento,
+            registroId: r.id,
+            registroTitulo: r.titulo,
+            cita: c,
+          ));
+        }
+      }
+    }
+    resultado.sort((a, b) => a.cita.fecha.compareTo(b.cita.fecha));
     return resultado;
   }
 }

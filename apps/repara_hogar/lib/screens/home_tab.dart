@@ -27,6 +27,7 @@ import '../widgets/boton_notificaciones.dart';
 import 'package:repara_ui/ios_list.dart';
 import 'elemento_detail_screen.dart';
 import 'elemento_para_solicitud.dart';
+import 'citas_pendientes_screen.dart';
 import 'garantias_proximas_screen.dart';
 import 'menu_anadir.dart';
 import 'registro_detail_screen.dart' show RegistroDetailScreen;
@@ -658,6 +659,9 @@ class _ResumenCasa extends StatelessWidget {
         ElementoService.registrosConTrabajoPendiente(casa.id),
         ElementoService.conGarantia(casa.id),
         ElementoService.conMantenimientoConfigurado(casa.id),
+        // Cuarta tarjeta «Citas» (prueba del padre del CEO, diciembre
+        // 2026): todas las citas pendientes de la casa.
+        ElementoService.citasPendientes(casa.id),
       ]),
       builder: (context, snapshot) {
         // "garantias"/"revisiones" (próximas a vencer/pendientes) deciden el
@@ -687,6 +691,8 @@ class _ResumenCasa extends StatelessWidget {
             (snapshot.data?[3] as List<Elemento>?) ?? const [];
         final revisionesTotal =
             (snapshot.data?[4] as List<Elemento>?) ?? const [];
+        final citas =
+            (snapshot.data?[5] as List<CitaPendienteHogar>?) ?? const [];
         final avisoMasUrgente = _avisoMasUrgente(garantias, revisiones);
 
         return Column(
@@ -751,6 +757,26 @@ class _ResumenCasa extends StatelessWidget {
                         builder: (_) => TrabajosPendientesScreen(
                           casa: casa,
                           items: pendientes,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: ReparaSpace.s2),
+                Expanded(
+                  child: _StatCard(
+                    key: const ValueKey('inicio-tarjeta-citas'),
+                    icon: Icons.event_outlined,
+                    iconColor: context.colors.brand,
+                    numero: citas.length,
+                    etiqueta: 'Citas',
+                    destacado: citas.isNotEmpty,
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => CitasPendientesScreen(
+                          casa: casa,
+                          items: citas,
                         ),
                       ),
                     ),
@@ -1227,6 +1253,7 @@ class _BannerAviso extends StatelessWidget {
 /// fondo o no.
 class _StatCard extends StatelessWidget {
   const _StatCard({
+    super.key,
     required this.icon,
     required this.iconColor,
     required this.numero,
