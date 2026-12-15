@@ -259,18 +259,6 @@ class _KpisHero extends StatelessWidget {
   }
 }
 
-/// Trabajos activos del profesional: con registro legible y ni terminados
-/// ni archivados (mismo criterio que el contador «activos» de siempre).
-List<TrabajoProAgregado> trabajosActivosPro(List<TrabajoProAgregado> trabajos) =>
-    trabajos
-        .where(
-          (t) =>
-              t.registro != null &&
-              t.columna != ColumnaTableroPro.terminado &&
-              t.columna != ColumnaTableroPro.archivado,
-        )
-        .toList();
-
 /// Totales económicos de un conjunto de trabajos (Inicio de Pro).
 /// [presupuestado]: presupuesto aceptado + cambios aprobados de cada uno
 /// (TrabajoProAgregado.montoDebido; un trabajo sin presupuesto aceptado

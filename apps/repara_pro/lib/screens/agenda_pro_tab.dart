@@ -50,6 +50,9 @@ import '../widgets/boton_ajustes_pro.dart';
 import 'package:repara_ui/ios_list.dart';
 import 'package:repara_ui/scroll_to_top_button.dart';
 
+import 'registro_pro_detail_screen.dart';
+import 'trabajo_pro_agregado.dart';
+
 DateTime _soloFecha(DateTime d) => DateTime(d.year, d.month, d.day);
 
 bool _mismoDia(DateTime a, DateTime b) =>
@@ -75,7 +78,9 @@ const _nombresDiaLargo = [
   'Domingo',
 ];
 
-enum _VistaAgenda { semana, dia }
+// trabajosActivos (prueba del padre del CEO, diciembre 2026): filtro con
+// las citas de los trabajos activos, en lista (evento + fecha de la cita).
+enum _VistaAgenda { semana, dia, trabajosActivos }
 
 class AgendaProTab extends StatefulWidget {
   const AgendaProTab({super.key});
@@ -221,12 +226,18 @@ class _AgendaProTabState extends State<AgendaProTab> {
                       ReparaSpace.s2,
                     ),
                     child: _PillToggle(
-                      opciones: const ['Día', 'Semana'],
-                      seleccionado: _vista == _VistaAgenda.dia ? 0 : 1,
+                      opciones: const ['Día', 'Semana', 'Trabajos activos'],
+                      seleccionado: switch (_vista) {
+                        _VistaAgenda.dia => 0,
+                        _VistaAgenda.semana => 1,
+                        _VistaAgenda.trabajosActivos => 2,
+                      },
                       onSeleccionado: (i) => setState(
-                        () => _vista = i == 0
-                            ? _VistaAgenda.dia
-                            : _VistaAgenda.semana,
+                        () => _vista = switch (i) {
+                          0 => _VistaAgenda.dia,
+                          1 => _VistaAgenda.semana,
+                          _ => _VistaAgenda.trabajosActivos,
+                        },
                       ),
                     ),
                   ),
@@ -248,6 +259,10 @@ class _AgendaProTabState extends State<AgendaProTab> {
                             setState(() => _diaSeleccionado = d),
                         onAbrirCita: _abrirCita,
                         onNuevaCita: _nuevaCita,
+                        scrollController: _scrollCtrl,
+                      ),
+                      _VistaAgenda.trabajosActivos => _VistaTrabajosActivos(
+                        citas: citas,
                         scrollController: _scrollCtrl,
                       ),
                     },
@@ -335,12 +350,20 @@ class _Segmento extends StatelessWidget {
                 Icon(Icons.check, size: 15, color: color),
                 const SizedBox(width: 4),
               ],
-              Text(
-                label,
-                style: TextStyle(
-                  color: color,
-                  fontWeight: FontWeight.w700,
-                  fontSize: 14,
+              // Con tres opciones («Trabajos activos» es larga), el texto
+              // se encoge en pantallas estrechas en vez de desbordar.
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    style: TextStyle(
+                      color: color,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 14,
+                    ),
+                  ),
                 ),
               ),
             ],
@@ -532,6 +555,121 @@ class _VistaSemana extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Citas de los trabajos activos que se pueden enlazar con un trabajo
+/// todavía activo (ni terminado ni archivado), sin completar y de hoy en
+/// adelante, de la más próxima a la más lejana.
+@visibleForTesting
+List<Cita> citasDeTrabajosActivos(
+  List<Cita> citas,
+  Set<String> registrosActivos, {
+  DateTime? ahora,
+}) {
+  final hoy = _soloFecha(ahora ?? DateTime.now());
+  return citas
+      .where(
+        (c) =>
+            c.enlazaTrabajo &&
+            registrosActivos.contains(c.registroId) &&
+            !c.completada &&
+            !c.fecha.isBefore(hoy),
+      )
+      .toList()
+    ..sort((a, b) => a.fecha.compareTo(b.fecha));
+}
+
+/// «Martes 16 dic · 10:30» (o solo el día si es todo el día).
+String _textoFechaCita(Cita c) {
+  final dia = DateFormat('EEEE d MMM', 'es_ES').format(c.fecha);
+  final diaCap = dia.isEmpty ? dia : '${dia[0].toUpperCase()}${dia.substring(1)}';
+  if (c.todoElDia) return diaCap;
+  final fin = c.horaFin == null
+      ? ''
+      : '–${DateFormat('HH:mm', 'es_ES').format(c.horaFin!)}';
+  return '$diaCap · ${DateFormat('HH:mm', 'es_ES').format(c.fecha)}$fin';
+}
+
+/// Filtro «Trabajos activos» (prueba del padre del CEO, diciembre 2026):
+/// una fila por cita con el evento y la fecha, con el mismo estilo que el
+/// apartado de garantías de Inicio en Hogar (IosSection de filas con
+/// icono, título y la fecha como subtítulo en color). Tocar una fila abre
+/// el trabajo.
+class _VistaTrabajosActivos extends StatelessWidget {
+  const _VistaTrabajosActivos({
+    required this.citas,
+    required this.scrollController,
+  });
+
+  final List<Cita> citas;
+  final ScrollController scrollController;
+
+  @override
+  Widget build(BuildContext context) {
+    return TrabajosProAgregadosBuilder(
+      builder: (context, trabajos, cargando) {
+        final activos = trabajosActivosPro(trabajos);
+        final porRegistro = {for (final t in activos) t.ref.registroId: t};
+        final lista = citasDeTrabajosActivos(citas, porRegistro.keys.toSet());
+        if (lista.isEmpty) {
+          if (cargando) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          return ListView(
+            controller: scrollController,
+            padding: const EdgeInsets.all(ReparaSpace.s4),
+            children: const [
+              EmptyHint(
+                message: 'Ninguna cita pendiente en tus trabajos activos.',
+                icon: Icons.event_available_outlined,
+              ),
+            ],
+          );
+        }
+        return ListView(
+          controller: scrollController,
+          padding: const EdgeInsets.fromLTRB(
+            ReparaSpace.s4,
+            ReparaSpace.s1,
+            ReparaSpace.s4,
+            96,
+          ),
+          children: [
+            IosSection(
+              rows: [
+                for (final c in lista)
+                  IosRow(
+                    key: ValueKey('agenda-activos-${c.id}'),
+                    icon: Icons.event_outlined,
+                    iconColor: context.colors.brand,
+                    title: porRegistro[c.registroId]?.ref.registroTitulo ??
+                        c.registroTitulo ??
+                        c.titulo,
+                    subtitle: [
+                      _textoFechaCita(c),
+                      if ((c.casaNombre ?? '').isNotEmpty) c.casaNombre!,
+                    ].join(' · '),
+                    subtitleColor: _mismoDia(c.fecha, DateTime.now())
+                        ? context.colors.warningText
+                        : context.colors.brand,
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute<void>(
+                        builder: (_) => RegistroProDetailScreen(
+                          casaId: c.casaId!,
+                          elementoId: c.elementoId!,
+                          registroId: c.registroId!,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        );
+      },
     );
   }
 }

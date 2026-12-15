@@ -186,6 +186,20 @@ class TrabajoProAgregado {
   }
 }
 
+/// Trabajos activos del profesional: con registro legible y ni terminados
+/// ni archivados (mismo criterio que el contador
+/// «activos» de siempre). Lo usan Inicio y el filtro «Trabajos
+/// activos» de la Agenda.
+List<TrabajoProAgregado> trabajosActivosPro(List<TrabajoProAgregado> trabajos) =>
+    trabajos
+        .where(
+          (t) =>
+              t.registro != null &&
+              t.columna != ColumnaTableroPro.terminado &&
+              t.columna != ColumnaTableroPro.archivado,
+        )
+        .toList();
+
 /// Gestiona el abanico de suscripciones descrito arriba y expone la lista
 /// combinada. `iniciar()`/`dispose()` siguen el mismo ciclo de vida manual
 /// que el resto de controladores de este repo (ver _PresupuestosProTabState).
