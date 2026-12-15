@@ -601,11 +601,14 @@ class _TarjetaEconomica extends StatelessWidget {
 /// Fila de pestañas tipo "pill" (indicador relleno, no subrayado) -- mismo
 /// TabBar/TabBarView de Material, solo con un indicador personalizado; evita
 /// construir un control a medida para algo que el framework ya resuelve.
-const _tabs = ['Resumen', 'Cita', 'Cambios', 'Pagos', 'Documentos'];
+///
+/// Sin pestaña «Cambios» (prueba del padre del CEO, diciembre 2026): los
+/// cambios de alcance viven en Resumen, justo debajo del presupuesto, para
+/// ver presupuesto y cambios en la misma pantalla (como ya hace Pro).
+const _tabs = ['Resumen', 'Cita', 'Pagos', 'Documentos'];
 const _tabIcons = [
   Icons.summarize_outlined,
   Icons.event_outlined,
-  Icons.swap_horiz,
   Icons.payments_outlined,
   Icons.description_outlined,
 ];
@@ -860,20 +863,6 @@ class _CuerpoConProfesionalState extends State<_CuerpoConProfesional> {
                                 ),
                         ),
                         SingleChildScrollView(
-                          key: const ValueKey('tab-cambios'),
-                          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-                          child: CambiosAlcanceSection(
-                            casaId: casa.id,
-                            elementoId: elementoId,
-                            registroId: registro.id,
-                            rol: RolEnTrabajo.propietario,
-                            registroCerrado:
-                                registro.estado == EstadoRegistro.terminado ||
-                                registro.estado == EstadoRegistro.archivado ||
-                                registro.estado == EstadoRegistro.pendientePago,
-                          ),
-                        ),
-                        SingleChildScrollView(
                           key: const ValueKey('tab-pagos'),
                           padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
                           child: PagosSection(
@@ -1057,6 +1046,20 @@ class _ResumenTab extends StatelessWidget {
           profesionalNombre: registro.listaProfesionales.isNotEmpty
               ? registro.listaProfesionales.map((p) => p.nombre).join(', ')
               : null,
+        ),
+        // Cambios de alcance justo debajo del presupuesto (prueba del padre
+        // del CEO, diciembre 2026): antes tenían su propia pestaña.
+        const SizedBox(height: 20),
+        CambiosAlcanceSection(
+          key: const ValueKey('resumen-cambios'),
+          casaId: casa.id,
+          elementoId: elementoId,
+          registroId: registro.id,
+          rol: RolEnTrabajo.propietario,
+          registroCerrado:
+              registro.estado == EstadoRegistro.terminado ||
+              registro.estado == EstadoRegistro.archivado ||
+              registro.estado == EstadoRegistro.pendientePago,
         ),
         // Garantía, próxima revisión y fotos que declaró el profesional al
         // terminar en Pro (CEO, 2026-12-10).
