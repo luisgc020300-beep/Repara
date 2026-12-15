@@ -14,7 +14,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:repara_core/conceptos_frecuentes_service.dart';
 import 'package:repara_core/design_tokens.dart';
-import 'package:repara_core/documento.dart' show TipoDocumento;
+import 'package:repara_core/documento.dart'
+    show Documento, OrigenDocumento, TipoDocumento;
+import 'package:repara_core/presupuesto.dart';
 import 'package:repara_core/documento_service.dart';
 import 'package:repara_core/presupuesto_service.dart';
 import 'package:repara_core/registro.dart' show RolEnTrabajo;
@@ -25,7 +27,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   setUpAll(() => initializeDateFormatting('es_ES'));
   setUp(() => SharedPreferences.setMockInitialValues({}));
-  tearDown(() => PresupuestoService.debugFirestoreOverride = null);
+  tearDown(() {
+    PresupuestoService.debugFirestoreOverride = null;
+    DocumentoService.debugFirestoreOverride = null;
+  });
 
   testWidgets('muestra la fecha y las observaciones del presupuesto', (
     tester,
@@ -59,6 +64,7 @@ void main() {
           'fechaCreacion': Timestamp.fromDate(DateTime(2026, 11, 3)),
         });
     PresupuestoService.debugFirestoreOverride = db;
+    DocumentoService.debugFirestoreOverride = db;
 
     await tester.pumpWidget(
       MaterialApp(
@@ -87,6 +93,7 @@ void main() {
     (tester) async {
       final db = FakeFirebaseFirestore();
       PresupuestoService.debugFirestoreOverride = db;
+      DocumentoService.debugFirestoreOverride = db;
       await ConceptosFrecuentesService.guardar(
         const ConceptoFrecuente(
           nombre: 'Desplazamiento',
@@ -387,4 +394,30 @@ void main() {
       expect(find.text('Nuevo presupuesto'), findsOneWidget);
     },
   );
+
+  // Vista previa del adjunto en la tarjeta del presupuesto (prueba del
+  // padre del CEO, diciembre 2026).
+  test('documentosDelPresupuesto: el del editor por id y el subido desde Documentos por las notas', () {
+    const p = Presupuesto(
+      id: 'p1',
+      numero: 1,
+      version: 1,
+      estado: EstadoPresupuesto.enviado,
+      lineas: [],
+      subtotal: 100,
+      iva: 21,
+      total: 121,
+      notas: 'Detalle completo en el documento adjunto «obra.pdf» (pestaña Documentos).',
+    );
+    Documento doc(String id, OrigenDocumento origen, {String? origenId, String nombre = 'x.jpg', TipoDocumento tipo = TipoDocumento.presupuesto}) =>
+        Documento(id: id, url: 'https://x/$id', nombreArchivo: nombre, tipo: tipo, origen: origen, origenId: origenId);
+    final docs = [
+      doc('a', OrigenDocumento.presupuesto, origenId: 'p1'),
+      doc('b', OrigenDocumento.presupuesto, origenId: 'otro'),
+      doc('c', OrigenDocumento.manual, nombre: 'obra.pdf'),
+      doc('d', OrigenDocumento.manual, nombre: 'obra.pdf', tipo: TipoDocumento.factura),
+      doc('e', OrigenDocumento.cambio, origenId: 'p1'),
+    ];
+    expect(documentosDelPresupuesto(p, docs).map((d) => d.id), ['a', 'c']);
+  });
 }

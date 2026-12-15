@@ -18,24 +18,30 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:repara_core/analytics_service.dart';
 import 'package:repara_core/conceptos_frecuentes_service.dart';
-import 'package:repara_core/documento.dart' show OrigenDocumento, TipoDocumento;
+import 'package:repara_core/documento.dart'
+    show Documento, OrigenDocumento, TipoDocumento;
 import 'package:repara_core/documento_service.dart'
-    show PaginaDocumento, SugerenciaIA;
+    show DocumentoService, PaginaDocumento, SugerenciaIA;
 import 'package:repara_core/presupuesto.dart';
 import 'package:repara_core/presupuesto_service.dart';
 import 'package:repara_core/registro.dart' show RolEnTrabajo;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'abrir_protegido.dart';
 import 'adjunto_ia.dart';
 import 'app_dialog.dart';
 import 'app_error.dart';
 import 'aviso_en_linea.dart';
 import 'package:repara_core/design_tokens.dart';
+import 'documento_ficha.dart' show archivosDelDocumento, esUrlPdf;
+import 'foto_ampliada_screen.dart';
 import 'presupuesto_pdf.dart';
 
 // Plantilla de presupuesto (auditoría de producto, octubre 2026): recuerda
@@ -55,6 +61,7 @@ class PresupuestosSection extends StatelessWidget {
     this.elementoNombre,
     this.casaNombre,
     this.profesionalNombre,
+    this.verificarAcceso,
     super.key,
   });
 
@@ -62,6 +69,10 @@ class PresupuestosSection extends StatelessWidget {
   final String elementoId;
   final String registroId;
   final RolEnTrabajo rol;
+
+  /// Gate antes de abrir un PDF adjunto al presupuesto (biometría en la app
+  /// real, mismo que PagosSection). null: se abre sin gate.
+  final VerificarAccesoDocumento? verificarAcceso;
 
   /// Contexto para "Descargar PDF" (ampliación Fase 3, noviembre 2026) --
   /// opcionales porque el lado profesional no tiene acceso de lectura a la
@@ -131,6 +142,7 @@ class PresupuestosSection extends StatelessWidget {
                   elementoNombre: elementoNombre,
                   casaNombre: casaNombre,
                   profesionalNombre: profesionalNombre,
+                  verificarAcceso: verificarAcceso,
                 ),
               ),
           ],
@@ -176,6 +188,7 @@ class _PresupuestoCard extends StatefulWidget {
     this.elementoNombre,
     this.casaNombre,
     this.profesionalNombre,
+    this.verificarAcceso,
   });
 
   final String casaId;
@@ -187,6 +200,7 @@ class _PresupuestoCard extends StatefulWidget {
   final String? elementoNombre;
   final String? casaNombre;
   final String? profesionalNombre;
+  final VerificarAccesoDocumento? verificarAcceso;
 
   @override
   State<_PresupuestoCard> createState() => _PresupuestoCardState();
@@ -429,6 +443,16 @@ class _PresupuestoCardState extends State<_PresupuestoCard> {
                 style: Theme.of(context).textTheme.bodyMedium,
               ),
             ],
+            // Vista previa del documento o las fotos del presupuesto, como
+            // ya tenían los cambios (prueba del padre del CEO, diciembre
+            // 2026).
+            _AdjuntosPresupuesto(
+              casaId: widget.casaId,
+              elementoId: widget.elementoId,
+              registroId: widget.registroId,
+              presupuesto: presupuesto,
+              verificarAcceso: widget.verificarAcceso,
+            ),
             if (presupuesto.estado == EstadoPresupuesto.borrador &&
                 widget.rol == RolEnTrabajo.profesional) ...[
               const SizedBox(height: ReparaSpace.s3),
@@ -477,6 +501,140 @@ class _PresupuestoCardState extends State<_PresupuestoCard> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Documentos del evento que son el adjunto de [p] (foto o PDF del
+/// presupuesto): los guardados desde el editor (origen presupuesto con su
+/// id) y el PDF subido desde Documentos y enviado luego como presupuesto
+/// con «¿Enviarlo como presupuesto?» -- ese documento es manual (Pro no
+/// puede editarlo después), pero las notas del presupuesto lo nombran
+/// («Detalle completo en el documento adjunto «x.pdf»…», ver
+/// presupuesto_desde_documento.dart).
+@visibleForTesting
+List<Documento> documentosDelPresupuesto(Presupuesto p, List<Documento> documentos) {
+  final notas = p.notas ?? '';
+  return documentos.where((d) {
+    if (d.origen == OrigenDocumento.presupuesto) return d.origenId == p.id;
+    return d.origen == OrigenDocumento.manual &&
+        d.tipo == TipoDocumento.presupuesto &&
+        d.nombreArchivo.isNotEmpty &&
+        notas.contains('«${d.nombreArchivo}»');
+  }).toList();
+}
+
+/// Tira de miniaturas (70×70, igual que las fotos de un cambio) con todas
+/// las páginas de los documentos adjuntos al presupuesto. Una foto se
+/// amplía; un PDF se abre con el visor protegido. Nada si no hay adjunto.
+class _AdjuntosPresupuesto extends StatelessWidget {
+  const _AdjuntosPresupuesto({
+    required this.casaId,
+    required this.elementoId,
+    required this.registroId,
+    required this.presupuesto,
+    this.verificarAcceso,
+  });
+
+  final String casaId;
+  final String elementoId;
+  final String registroId;
+  final Presupuesto presupuesto;
+  final VerificarAccesoDocumento? verificarAcceso;
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<List<Documento>>(
+      // Mismo stream compartido que la lista de Documentos del evento
+      // (elementoId + registroId: las reglas solo dejan listar al
+      // profesional si la consulta fija los dos).
+      stream: DocumentoService.streamDocumentos(
+        casaId,
+        elementoId: elementoId,
+        registroId: registroId,
+      ),
+      builder: (context, snapshot) {
+        final archivos = <({String url, bool pdf})>[
+          for (final d in documentosDelPresupuesto(
+            presupuesto,
+            snapshot.data ?? const [],
+          ))
+            for (final url in archivosDelDocumento(d))
+              (
+                url: url,
+                pdf: esUrlPdf(url) ||
+                    (url == d.url &&
+                        d.nombreArchivo.toLowerCase().endsWith('.pdf')),
+              ),
+        ];
+        if (archivos.isEmpty) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.only(top: ReparaSpace.s3),
+          child: SizedBox(
+            height: 70,
+            child: ListView.separated(
+              key: ValueKey('presupuesto-adjuntos-${presupuesto.id}'),
+              scrollDirection: Axis.horizontal,
+              itemCount: archivos.length,
+              separatorBuilder: (_, _) => const SizedBox(width: ReparaSpace.s2),
+              itemBuilder: (context, i) {
+                final a = archivos[i];
+                return GestureDetector(
+                  onTap: () => a.pdf
+                      ? abrirArchivoProtegido(
+                          context,
+                          a.url,
+                          verificarAcceso: verificarAcceso,
+                        )
+                      : Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => FotoAmpliadaScreen(url: a.url),
+                          ),
+                        ),
+                  child: Container(
+                    width: 70,
+                    height: 70,
+                    clipBehavior: Clip.antiAlias,
+                    decoration: BoxDecoration(
+                      color: context.colors.surfaceMuted,
+                      borderRadius: BorderRadius.circular(ReparaRadius.xs),
+                      border: Border.all(color: context.colors.border),
+                    ),
+                    child: a.pdf
+                        ? Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                Icons.picture_as_pdf_outlined,
+                                color: context.colors.inkMuted,
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'PDF',
+                                style: Theme.of(context).textTheme.labelSmall
+                                    ?.copyWith(color: context.colors.inkMuted),
+                              ),
+                            ],
+                          )
+                        : CachedNetworkImage(
+                            imageUrl: a.url,
+                            fit: BoxFit.cover,
+                            // ~3x el tamaño real, igual que en los cambios.
+                            memCacheWidth: 210,
+                            placeholder: (context, url) =>
+                                Container(color: context.colors.surfaceMuted),
+                            errorWidget: (context, url, error) => Icon(
+                              Icons.broken_image_outlined,
+                              color: context.colors.inkFaint,
+                            ),
+                          ),
+                  ),
+                );
+              },
+            ),
+          ),
+        );
+      },
     );
   }
 }

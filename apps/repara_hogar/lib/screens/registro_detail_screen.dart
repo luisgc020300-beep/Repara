@@ -1050,6 +1050,7 @@ class _ResumenTab extends StatelessWidget {
           elementoId: elementoId,
           registroId: registro.id,
           rol: RolEnTrabajo.propietario,
+          verificarAcceso: verificarAccesoDocumento,
           registroTitulo: registro.titulo,
           elementoNombre: registro.elementoNombre,
           casaNombre: casa.nombre,

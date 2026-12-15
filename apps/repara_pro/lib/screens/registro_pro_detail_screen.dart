@@ -415,6 +415,7 @@ class RegistroProDetailScreen extends StatelessWidget {
                 elementoId: elementoId,
                 registroId: registroId,
                 rol: RolEnTrabajo.profesional,
+                verificarAcceso: verificarAccesoDocumento,
                 registroTitulo: registro.titulo,
                 elementoNombre: registro.elementoNombre,
                 // El profesional no tiene acceso de lectura a la casa (ver
