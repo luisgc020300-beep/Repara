@@ -70,7 +70,14 @@ BoxDecoration decoracionTarjetaInicio(BuildContext context) {
   return BoxDecoration(
     color: context.colors.surface,
     borderRadius: BorderRadius.circular(16),
-    border: oscuro ? Border.all(color: context.colors.border) : null,
+    // En claro antes no había borde, solo la sombra tenue de abajo -- el
+    // CEO pidió que se note "un pelín más" sin pasarse, así que se añade
+    // un borde muy sutil (alpha bajo) en vez de quitar la sombra.
+    border: Border.all(
+      color: oscuro
+          ? context.colors.border
+          : const Color(0xFF142846).withValues(alpha: 0.14),
+    ),
     boxShadow: oscuro
         ? null
         : [
@@ -1071,7 +1078,8 @@ double _alturaBloqueSaludoCabecera(TextScaler textScaler) =>
     textScaler.scale(15) * 1.35 + // «Tu hogar, siempre en orden»
     14 +
     44 + // selector de vivienda
-    16 + // aire bajo el selector
+    8 + // aire bajo el selector (CEO 2026-12-16: menos que antes, se veía
+    // demasiado espacio en blanco hasta la fila de iconos)
     radioHojaInicio; // la hoja se monta sobre la foto
 
 double alturaCabeceraExpandida({
@@ -1374,7 +1382,7 @@ class _CabeceraNavy extends StatelessWidget {
                                         20,
                                         4,
                                         20,
-                                        16 + radioHojaInicio,
+                                        8 + radioHojaInicio,
                                       ),
                                       child: Column(
                                         crossAxisAlignment:

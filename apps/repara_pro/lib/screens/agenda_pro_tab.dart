@@ -951,16 +951,34 @@ class _TarjetaCita extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      cita.titulo,
-                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                        color: cita.completada
-                            ? context.colors.inkMuted
-                            : context.colors.ink,
-                        decoration: cita.completada
-                            ? TextDecoration.lineThrough
-                            : null,
-                      ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            cita.titulo,
+                            style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                              color: cita.completada
+                                  ? context.colors.inkMuted
+                                  : context.colors.ink,
+                              decoration: cita.completada
+                                  ? TextDecoration.lineThrough
+                                  : null,
+                            ),
+                          ),
+                        ),
+                        // Solo tiene sentido mostrar el estado de respuesta
+                        // del propietario cuando la cita es compartida y
+                        // enlaza un trabajo -- en cualquier otro caso
+                        // [Cita.estado] se ignora (ver cita.dart). Antes
+                        // esta tarjeta no mostraba nada, así que el
+                        // profesional no podía saber de un vistazo si el
+                        // propietario ya había confirmado o seguía
+                        // pendiente.
+                        if (cita.compartida && cita.enlazaTrabajo) ...[
+                          const SizedBox(width: ReparaSpace.s1),
+                          _EstadoCitaPill(estado: cita.estado),
+                        ],
+                      ],
                     ),
                     if (cita.casaNombre != null) ...[
                       const SizedBox(height: 2),
@@ -1011,6 +1029,52 @@ class _TarjetaCita extends StatelessWidget {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Insignia compacta con el estado de respuesta del propietario -- mismo
+/// criterio de color que _CitaCard en packages/repara_ui/cita_section.dart
+/// (pendienteConfirmacion -> warning, confirmada -> success, rechazada ->
+/// error, contrapropuestaPropietario -> warning), duplicado aquí porque
+/// ese widget es privado del paquete compartido.
+class _EstadoCitaPill extends StatelessWidget {
+  const _EstadoCitaPill({required this.estado});
+
+  final EstadoCita estado;
+
+  Color _color(BuildContext context) => switch (estado) {
+    EstadoCita.pendienteConfirmacion => context.colors.warningText,
+    EstadoCita.confirmada => context.colors.successText,
+    EstadoCita.rechazada => context.colors.errorText,
+    EstadoCita.contrapropuestaPropietario => context.colors.warningText,
+  };
+
+  String _texto() => switch (estado) {
+    EstadoCita.pendienteConfirmacion => 'PENDIENTE',
+    EstadoCita.confirmada => 'CONFIRMADA',
+    EstadoCita.rechazada => 'RECHAZADA',
+    EstadoCita.contrapropuestaPropietario => 'CONTRAPROPUESTA',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final color = _color(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.15),
+        borderRadius: BorderRadius.circular(ReparaRadius.pill),
+      ),
+      child: Text(
+        _texto(),
+        style: TextStyle(
+          color: color,
+          fontSize: 9.5,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.3,
         ),
       ),
     );
