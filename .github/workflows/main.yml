@@ -131,7 +131,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch'
     needs: test
     runs-on: macos-latest
-    timeout-minutes: 90
+    timeout-minutes: 45
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -201,9 +201,15 @@ jobs:
   # cada app independiente (apps/repara_hogar, apps/repara_pro). build-ios
   # (el del monolito en la raíz) se deja tal cual, como respaldo.
   build-ios-hogar:
+    # IPA solo en PR y a mano (CEO, 2026-12-16: los builds se pisaban). El
+    # push a main tras fusionar es el mismo código que ya compiló el PR:
+    # allí solo se pasan los tests. Para un IPA de main: Run workflow.
+    if: github.event_name != 'push'
     needs: test
     runs-on: macos-latest
-    timeout-minutes: 90
+    # 45 min: un build normal tarda 10-15; si se cuelga, que falle pronto
+    # en vez de bloquear la máquina Mac hora y media.
+    timeout-minutes: 45
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -270,9 +276,15 @@ jobs:
           retention-days: 7
 
   build-ios-pro:
+    # IPA solo en PR y a mano (CEO, 2026-12-16: los builds se pisaban). El
+    # push a main tras fusionar es el mismo código que ya compiló el PR:
+    # allí solo se pasan los tests. Para un IPA de main: Run workflow.
+    if: github.event_name != 'push'
     needs: test
     runs-on: macos-latest
-    timeout-minutes: 90
+    # 45 min: un build normal tarda 10-15; si se cuelga, que falle pronto
+    # en vez de bloquear la máquina Mac hora y media.
+    timeout-minutes: 45
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
