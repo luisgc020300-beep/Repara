@@ -199,7 +199,9 @@ String? tituloDeOrigenDocumento(Documento d) {
     OrigenDocumento.manual => null,
     OrigenDocumento.pago => conDetalle('Justificante', 'Pago:'),
     OrigenDocumento.cambio => conDetalle('Cambio', 'Cambio:'),
-    OrigenDocumento.presupuesto => nombreTipoDocumento(d.tipo),
+    // Sin tipo elegido («Otro») sigue siendo un presupuesto: nunca «Otro».
+    OrigenDocumento.presupuesto =>
+      d.tipo == TipoDocumento.otro ? 'Presupuesto' : nombreTipoDocumento(d.tipo),
     OrigenDocumento.finTrabajo => 'Fin de trabajo',
   };
 }
