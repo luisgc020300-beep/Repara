@@ -1017,7 +1017,7 @@ double _alturaBloqueSaludoCabecera(TextScaler textScaler) =>
     4 +
     textScaler.scale(15) * 1.35 + // «Tu hogar, siempre en orden»
     14 +
-    44 + // selector de vivienda
+    _altoSelectorVivienda + // selector de vivienda
     16 + // aire bajo el selector
     radioHojaInicio; // la hoja se monta sobre la foto
 
@@ -1392,6 +1392,10 @@ class _BotonCircularCabecera extends StatelessWidget {
 
 const _valorAnadirVivienda = '__anadir_vivienda__';
 
+/// Alto de la píldora de la vivienda (también cuenta en el alto de la
+/// cabecera, ver [_alturaBloqueSaludoCabecera]).
+const double _altoSelectorVivienda = 36;
+
 /// Píldora translúcida con la vivienda actual (rediseño de Inicio, CEO
 /// 2026-12-16). Al tocarla se despliega un menú con todas las viviendas
 /// del usuario (nombre + una línea secundaria, marca en la actual) y, al
@@ -1551,14 +1555,15 @@ class _SelectorViviendaState extends State<_SelectorVivienda> {
         child: InkWell(
           onTap: _abrir,
           child: SizedBox(
-            height: 44,
+            // Más baja (CEO, 2026-12-16): 36 en vez de 44.
+            height: _altoSelectorVivienda,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 0, 16, 0),
+              padding: const EdgeInsets.fromLTRB(12, 0, 14, 0),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(Icons.location_on, color: Colors.white, size: 20),
-                  const SizedBox(width: 10),
+                  const Icon(Icons.location_on, color: Colors.white, size: 18),
+                  const SizedBox(width: 8),
                   Flexible(
                     child: Text(
                       widget.casa.nombre,
