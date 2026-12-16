@@ -1144,7 +1144,10 @@ class _CabeceraNavy extends StatelessWidget {
                 Image.asset(
                   fondoCabeceraSegunTema(context),
                   fit: BoxFit.cover,
-                  alignment: Alignment.topCenter,
+                  // Centrada, como antes del rediseño (CEO, 2026-12-16): con
+                  // topCenter solo se veían el cielo y el árbol, y la casa
+                  // quedaba cortada.
+                  alignment: Alignment.center,
                   gaplessPlayback: true,
                   filterQuality: FilterQuality.medium,
                   // Degradado de marca si el recurso no está disponible
