@@ -131,7 +131,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch'
     needs: test
     runs-on: macos-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -207,9 +207,9 @@ jobs:
     if: github.event_name != 'push'
     needs: test
     runs-on: macos-latest
-    # 45 min: un build normal tarda 10-15; si se cuelga, que falle pronto
-    # en vez de bloquear la máquina Mac hora y media.
-    timeout-minutes: 45
+    # 90 min: con las Mac de GitHub saturadas un build sano llega a tardar
+    # 40-50 (los 45 de antes cortaban builds buenos, 2026-12-16).
+    timeout-minutes: 90
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -282,9 +282,9 @@ jobs:
     if: github.event_name != 'push'
     needs: test
     runs-on: macos-latest
-    # 45 min: un build normal tarda 10-15; si se cuelga, que falle pronto
-    # en vez de bloquear la máquina Mac hora y media.
-    timeout-minutes: 45
+    # 90 min: con las Mac de GitHub saturadas un build sano llega a tardar
+    # 40-50 (los 45 de antes cortaban builds buenos, 2026-12-16).
+    timeout-minutes: 90
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
