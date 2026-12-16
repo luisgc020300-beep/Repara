@@ -46,6 +46,7 @@ import 'package:repara_ui/app_dialog.dart';
 import 'package:repara_ui/app_error.dart';
 import 'package:repara_ui/aviso_en_linea.dart';
 import 'package:repara_ui/ayuda_primer_uso.dart';
+import 'package:repara_ui/cita_section.dart' show EtiquetaEstadoCita;
 import '../widgets/boton_ajustes_pro.dart';
 import 'package:repara_ui/ios_list.dart';
 import 'package:repara_ui/scroll_to_top_button.dart';
@@ -991,6 +992,12 @@ class _TarjetaCita extends StatelessWidget {
                           ),
                         ],
                       ),
+                    ],
+                    // Estado de la cita compartida con el propietario
+                    // (CEO, 2026-12-16): verlo aquí sin entrar en el trabajo.
+                    if (cita.compartida && cita.enlazaTrabajo) ...[
+                      const SizedBox(height: 4),
+                      EtiquetaEstadoCita(estado: cita.estado, compacta: true),
                     ],
                   ],
                 ),
