@@ -131,7 +131,9 @@ jobs:
     if: github.event_name == 'workflow_dispatch'
     needs: test
     runs-on: macos-latest
-    timeout-minutes: 45
+    # 90 min (CEO, 2026-12-17): el build real va por los 44-45, se quedaba
+    # sin margen y acababa fallando por timeout, no por el código.
+    timeout-minutes: 90
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -210,10 +212,9 @@ jobs:
     # distintas de GitHub, así no compiten por la misma máquina cuando las
     # ARM están saturadas («job was not acquired by Runner»).
     runs-on: macos-15-intel
-    # 60 min (CEO, 2026-12-16 noche): en Intel el build normal ya va por los
-    # 45-50, se cancelaba sin haber colgado de verdad. Si se cuelga de
-    # verdad, que falle en 60 y no en hora y media.
-    timeout-minutes: 60
+    # 90 min (CEO, 2026-12-17): ni con 60 llegaba, el build real en Intel
+    # pasa de la hora. Si se cuelga de verdad, que falle en 90.
+    timeout-minutes: 90
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -286,9 +287,9 @@ jobs:
     if: github.event_name != 'push'
     needs: test
     runs-on: macos-latest
-    # 45 min: un build normal tarda 10-15; si se cuelga, que falle pronto
-    # en vez de bloquear la máquina Mac hora y media.
-    timeout-minutes: 45
+    # 90 min (CEO, 2026-12-17): este job (Pro) también ha reventado por
+    # timeout a los 45 esta noche, sin ser un fallo real del build.
+    timeout-minutes: 90
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
