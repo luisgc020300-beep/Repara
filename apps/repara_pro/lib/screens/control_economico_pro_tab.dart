@@ -432,6 +432,31 @@ class _GraficoEvolucionCobros extends StatelessWidget {
           child: BarChart(
             BarChartData(
               maxY: maxY * 1.2,
+              // Globo al tocar una barra (CEO, 2026-12-16: no se leía): fondo
+              // del color del texto principal y cifra del color de las
+              // tarjetas -- contraste alto en claro (marino/blanco) y en
+              // oscuro (claro/oscuro). Importe con el formato de toda la app.
+              barTouchData: BarTouchData(
+                touchTooltipData: BarTouchTooltipData(
+                  getTooltipColor: (_) => context.colors.ink,
+                  tooltipRoundedRadius: 8,
+                  tooltipPadding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  fitInsideHorizontally: true,
+                  fitInsideVertically: true,
+                  getTooltipItem: (group, groupIndex, rod, rodIndex) =>
+                      BarTooltipItem(
+                        '${rod.toY.euros} €',
+                        TextStyle(
+                          color: context.colors.surface,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13,
+                        ),
+                      ),
+                ),
+              ),
               gridData: const FlGridData(show: false),
               borderData: FlBorderData(show: false),
               titlesData: FlTitlesData(
