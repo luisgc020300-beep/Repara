@@ -53,10 +53,8 @@ Color _colorEnCurso(BuildContext context) =>
 // superiores redondeadas que se monta sobre la foto. Solo cambia lo
 // visual: mismos datos, mismas consultas y mismas pantallas de destino.
 
-/// Foto de la cabecera de Inicio (1170 px de ancho, JPG < 400 KB para que
-/// se vea nítida a 3x). Provisional: degradado azul de atardecer hasta que
-/// llegue la foto definitiva.
-const String fotoCabeceraInicio = 'assets/images/inicio_cabecera.jpg';
+// Foto de la cabecera de Inicio: la del login, de día o de noche según el
+// tema ([fondoCabeceraSegunTema]), como antes del rediseño (CEO, 2026-12-16).
 
 /// Color de la «hoja» de Inicio: blanca en claro; en oscuro, el fondo de
 /// la app (una superficie blanca encendida no tendría sentido).
@@ -927,7 +925,7 @@ class _AccesosRapidos extends StatelessWidget {
           miniatura: ClipRRect(
             borderRadius: BorderRadius.circular(12),
             child: Image.asset(
-              fotoCabeceraInicio,
+              fondoCabeceraSegunTema(context),
               width: 96,
               height: 58,
               fit: BoxFit.cover,
@@ -1199,7 +1197,7 @@ class _CabeceraNavy extends StatelessWidget {
               fit: StackFit.expand,
               children: [
                 Image.asset(
-                  fotoCabeceraInicio,
+                  fondoCabeceraSegunTema(context),
                   fit: BoxFit.cover,
                   alignment: Alignment.topCenter,
                   gaplessPlayback: true,
