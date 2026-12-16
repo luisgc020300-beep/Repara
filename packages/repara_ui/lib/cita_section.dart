@@ -87,6 +87,47 @@ String _nombreEstado(EstadoCita e) => switch (e) {
   EstadoCita.contrapropuestaPropietario => 'Propones otra fecha',
 };
 
+Color _colorEstado(BuildContext context, EstadoCita e) => switch (e) {
+  EstadoCita.pendienteConfirmacion => context.colors.warningText,
+  EstadoCita.confirmada => context.colors.successText,
+  EstadoCita.rechazada => context.colors.errorText,
+  EstadoCita.contrapropuestaPropietario => context.colors.warningText,
+};
+
+/// Pastilla con el estado de una cita («PENDIENTE DE CONFIRMAR»,
+/// «CONFIRMADA»...). La usan la tarjeta de cita del trabajo y, en versión
+/// [compacta], la Agenda de Pro (CEO, 2026-12-16: saber de un vistazo si el
+/// propietario ha aceptado sin entrar en cada trabajo).
+class EtiquetaEstadoCita extends StatelessWidget {
+  const EtiquetaEstadoCita({required this.estado, this.compacta = false, super.key});
+
+  final EstadoCita estado;
+  final bool compacta;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = _colorEstado(context, estado);
+    return Container(
+      padding: compacta
+          ? const EdgeInsets.symmetric(horizontal: 6, vertical: 2)
+          : const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.15),
+        borderRadius: BorderRadius.circular(ReparaRadius.pill),
+      ),
+      child: Text(
+        _nombreEstado(estado).toUpperCase(),
+        style: TextStyle(
+          color: color,
+          fontSize: compacta ? 9.5 : 10.5,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.4,
+        ),
+      ),
+    );
+  }
+}
+
 String _formatoFecha(DateTime fecha, bool todoElDia) => todoElDia
     ? DateFormat('d MMM yyyy', 'es_ES').format(fecha)
     : DateFormat('d MMM yyyy · HH:mm', 'es_ES').format(fecha);
@@ -113,13 +154,6 @@ class _CitaCardState extends State<_CitaCard> {
   // respuesta, pero sin este guard un doble toque en una conexión lenta
   // enseñaba un error confuso por una acción ya completada.
   bool _procesando = false;
-
-  Color _color(BuildContext context) => switch (widget.cita.estado) {
-    EstadoCita.pendienteConfirmacion => context.colors.warningText,
-    EstadoCita.confirmada => context.colors.successText,
-    EstadoCita.rechazada => context.colors.errorText,
-    EstadoCita.contrapropuestaPropietario => context.colors.warningText,
-  };
 
   // BuildContext explícito como parámetro, no el getter heredado de
   // State -- mismo motivo que _responder(BuildContext, bool)/_cancelar
@@ -222,17 +256,7 @@ class _CitaCardState extends State<_CitaCard> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Expanded(child: Text(cita.titulo, style: Theme.of(context).textTheme.titleMedium)),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: _color(context).withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(ReparaRadius.pill),
-                  ),
-                  child: Text(
-                    _nombreEstado(cita.estado).toUpperCase(),
-                    style: TextStyle(color: _color(context), fontSize: 10.5, fontWeight: FontWeight.w700, letterSpacing: 0.4),
-                  ),
-                ),
+                EtiquetaEstadoCita(estado: cita.estado),
               ],
             ),
             const SizedBox(height: ReparaSpace.s1),
