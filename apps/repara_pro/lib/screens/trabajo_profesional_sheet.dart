@@ -74,7 +74,7 @@ class _EditorTrabajoProfesionalSheetState
     text: widget.existente?.descripcion ?? '',
   );
   late final _presupuestoCtrl = TextEditingController(
-    text: widget.existente?.presupuestoEstimado?.toStringAsFixed(2) ?? '',
+    text: widget.existente?.presupuestoEstimado?.toStringAsFixed(2).replaceAll('.', ',') ?? '',
   );
   late final _direccionCtrl = TextEditingController(
     text: widget.existente?.direccionIntervencion ?? '',
@@ -93,7 +93,7 @@ class _EditorTrabajoProfesionalSheetState
   late final String _tituloInicial = widget.existente?.titulo ?? '';
   late final String _descripcionInicial = widget.existente?.descripcion ?? '';
   late final String _presupuestoInicial =
-      widget.existente?.presupuestoEstimado?.toStringAsFixed(2) ?? '';
+      widget.existente?.presupuestoEstimado?.toStringAsFixed(2).replaceAll('.', ',') ?? '';
   late final String _direccionInicial =
       widget.existente?.direccionIntervencion ?? '';
   late final TipoRegistro _tipoInicial =

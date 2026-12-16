@@ -22,7 +22,7 @@ class ProgresoPago extends StatelessWidget {
   final String registroId;
   final double presupuesto;
 
-  static String _formato(double v) => v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(2);
+  static String _formato(double v) => v.euros;
 
   @override
   Widget build(BuildContext context) {

@@ -200,7 +200,7 @@ class _ControlEconomicoProTabState extends State<ControlEconomicoProTab> {
                       Expanded(
                         child: _TarjetaKpi(
                           icon: Icons.handshake_outlined,
-                          valor: '${importeAcordado.toStringAsFixed(0)} €',
+                          valor: '${importeAcordado.euros} €',
                           etiqueta: 'importe acordado',
                         ),
                       ),
@@ -208,7 +208,7 @@ class _ControlEconomicoProTabState extends State<ControlEconomicoProTab> {
                       Expanded(
                         child: _TarjetaKpi(
                           icon: Icons.payments_outlined,
-                          valor: '${totalCobradoPeriodo.toStringAsFixed(0)} €',
+                          valor: '${totalCobradoPeriodo.euros} €',
                           etiqueta:
                               'cobrado (${_nombrePeriodo(_periodo).toLowerCase()})',
                         ),
@@ -221,7 +221,7 @@ class _ControlEconomicoProTabState extends State<ControlEconomicoProTab> {
                       Expanded(
                         child: _TarjetaKpi(
                           icon: Icons.hourglass_bottom_outlined,
-                          valor: '${pendienteCobro.toStringAsFixed(0)} €',
+                          valor: '${pendienteCobro.euros} €',
                           etiqueta: 'pendiente de cobro',
                           destacado: pendienteCobro > 0,
                         ),
@@ -247,25 +247,25 @@ class _ControlEconomicoProTabState extends State<ControlEconomicoProTab> {
                     rows: [
                       IosValueRow(
                         label: 'Presupuestado',
-                        value: '${importePresupuestado.toStringAsFixed(2)} €',
+                        value: '${importePresupuestado.euros} €',
                       ),
                       IosValueRow(
                         label: 'Cambios de alcance aprobados',
-                        value: '${cambiosAprobados.toStringAsFixed(2)} €',
+                        value: '${cambiosAprobados.euros} €',
                       ),
                       IosValueRow(
                         label: 'Importe acordado',
-                        value: '${importeAcordado.toStringAsFixed(2)} €',
+                        value: '${importeAcordado.euros} €',
                         destacado: true,
                       ),
                       IosValueRow(
                         label: 'Total cobrado',
                         value:
-                            '${activos.fold<double>(0, (acc, t) => acc + t.totalPagado).toStringAsFixed(2)} €',
+                            '${activos.fold<double>(0, (acc, t) => acc + t.totalPagado).euros} €',
                       ),
                       IosValueRow(
                         label: 'Pendiente de cobro',
-                        value: '${pendienteCobro.toStringAsFixed(2)} €',
+                        value: '${pendienteCobro.euros} €',
                       ),
                     ],
                   ),
@@ -305,7 +305,7 @@ class _ControlEconomicoProTabState extends State<ControlEconomicoProTab> {
                               title: t.ref.registroTitulo,
                               subtitle: t.ref.casaNombre,
                               trailing: Text(
-                                '${t.saldoPendiente!.toStringAsFixed(2)} €',
+                                '${t.saldoPendiente!.euros} €',
                                 style: ReparaText.amount(context),
                               ),
                               onTap: () => Navigator.push(
@@ -620,14 +620,24 @@ class _PresupuestosPorEstado extends StatelessWidget {
                   '${_nombreGrupoPresupuesto(estado)} (${grupos[estado]!.length})',
               rows: grupos[estado]!
                   .map(
-                    (item) => IosRow(
+                    (item) {
+                      // Presupuesto + cambios aprobados (prueba del padre
+                      // del CEO, diciembre 2026), no solo el presupuesto.
+                      final cambios = item.trabajo.cambiosAprobadosDe(
+                        item.presupuesto,
+                      );
+                      return IosRow(
                       icon: _iconoGrupoPresupuesto(item.presupuesto.estado),
                       iconColor: context.colors.brand,
                       title: item.trabajo.ref.registroTitulo,
-                      subtitle:
-                          '${item.trabajo.ref.casaNombre} · Presupuesto nº${item.presupuesto.numero}${item.presupuesto.version > 1 ? ' (v${item.presupuesto.version})' : ''}',
+                      subtitle: [
+                        item.trabajo.ref.casaNombre,
+                        'Presupuesto nº${item.presupuesto.numero}${item.presupuesto.version > 1 ? ' (v${item.presupuesto.version})' : ''}',
+                        if (cambios != 0)
+                          '${item.presupuesto.total.euros} € + ${cambios.euros} € en cambios',
+                      ].join(' · '),
                       trailing: Text(
-                        '${item.presupuesto.total.toStringAsFixed(2)} €',
+                        '${item.trabajo.totalConCambios(item.presupuesto).euros} €',
                         style: ReparaText.amount(context),
                       ),
                       onTap: () => Navigator.push(
@@ -640,7 +650,8 @@ class _PresupuestosPorEstado extends StatelessWidget {
                           ),
                         ),
                       ),
-                    ),
+                    );
+                    },
                   )
                   .toList(),
             ),

@@ -85,7 +85,7 @@ class _ExpedienteViviendaScreenState extends State<ExpedienteViviendaScreen> {
             'instalado ${DateFormat('MM/yyyy').format(e.fechaInstalacion!)}',
           if (e.garantiaHasta != null)
             'garantía hasta ${DateFormat('MM/yyyy').format(e.garantiaHasta!)}',
-          if (e.coste != null) '${e.coste!.toStringAsFixed(0)} €',
+          if (e.coste != null) '${e.coste!.euros} €',
         ].join(' · ');
         buffer.writeln(
           '- ${e.nombre}${detalle.isNotEmpty ? ' ($detalle)' : ''}',
@@ -101,7 +101,7 @@ class _ExpedienteViviendaScreenState extends State<ExpedienteViviendaScreen> {
         final coste = _costeRegistro(r);
         final detalle = [
           if (r.profesionalNombre != null) r.profesionalNombre!,
-          if (coste != null) '${coste.toStringAsFixed(0)} €',
+          if (coste != null) '${coste.euros} €',
         ].join(' · ');
         buffer.writeln(
           '- ${r.titulo}${detalle.isNotEmpty ? ' ($detalle)' : ''}',
@@ -389,7 +389,7 @@ class _ExpedienteViviendaScreenState extends State<ExpedienteViviendaScreen> {
                   etiqueta: 'Documentos',
                 ),
                 _Estadistica(
-                  valor: '${costeTotal.toStringAsFixed(0)} €',
+                  valor: '${costeTotal.euros} €',
                   etiqueta: 'Invertido en eventos',
                 ),
                 const SizedBox(),
@@ -413,7 +413,7 @@ class _ExpedienteViviendaScreenState extends State<ExpedienteViviendaScreen> {
                         'garantía hasta ${DateFormat('MM/yyyy').format(e.garantiaHasta!)}',
                     ].where((s) => s.isNotEmpty).join(' · '),
                     valor: e.coste != null
-                        ? '${e.coste!.toStringAsFixed(0)} €'
+                        ? '${e.coste!.euros} €'
                         : null,
                   ),
                 )
@@ -429,7 +429,7 @@ class _ExpedienteViviendaScreenState extends State<ExpedienteViviendaScreen> {
                     titulo: r.titulo,
                     subtitulo: r.profesionalNombre ?? '',
                     valor: _costeRegistro(r) != null
-                        ? '${_costeRegistro(r)!.toStringAsFixed(0)} €'
+                        ? '${_costeRegistro(r)!.euros} €'
                         : null,
                   ),
                 )

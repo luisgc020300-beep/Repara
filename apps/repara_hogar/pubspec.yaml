@@ -87,3 +87,6 @@ flutter:
     - assets/icon/app_icon.png
     - assets/images/login_background.jpg
     - assets/images/login_background_dark.png
+    # Foto de la cabecera de Inicio (rediseño, CEO 2026-12-16). Provisional:
+    # degradado azul de atardecer hasta que llegue la foto definitiva.
+    - assets/images/inicio_cabecera.jpg

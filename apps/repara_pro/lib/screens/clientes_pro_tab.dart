@@ -197,7 +197,7 @@ class _ClientesProTabState extends State<ClientesProTab> {
                                           mainAxisSize: MainAxisSize.min,
                                           children: [
                                             Text(
-                                              '${c.pendienteCobro.toStringAsFixed(0)} €',
+                                              '${c.pendienteCobro.euros} €',
                                               style: ReparaText.amount(context),
                                             ),
                                             const SizedBox(width: 4),

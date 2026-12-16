@@ -42,6 +42,8 @@ import 'package:repara_ui/registro_resumen_pdf.dart';
 import 'package:repara_ui/terminar_trabajo_sheet.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../widgets/garantia_trabajo_pro.dart';
+
 class RegistroProDetailScreen extends StatelessWidget {
   const RegistroProDetailScreen({
     required this.casaId,
@@ -86,7 +88,7 @@ class RegistroProDetailScreen extends StatelessWidget {
           context,
           title: 'El cliente todavía no ha pagado del todo',
           message:
-              'Lleva pagado ${pagado.toStringAsFixed(2)} € de ${registro.presupuesto!.toStringAsFixed(2)} €. '
+              'Lleva pagado ${pagado.euros} € de ${registro.presupuesto!.euros} €. '
               '¿Quieres finalizar igualmente?',
           confirmLabel: 'Finalizar igualmente',
         );
@@ -381,7 +383,7 @@ class RegistroProDetailScreen extends StatelessWidget {
                         ),
                         const SizedBox(height: 2),
                         ReparaText.amountFit(
-                          '${registro.presupuesto!.toStringAsFixed(0)} €',
+                          '${registro.presupuesto!.euros} €',
                           style: ReparaText.amount(context, large: true),
                         ),
                         const SizedBox(height: 14),
@@ -396,6 +398,16 @@ class RegistroProDetailScreen extends StatelessWidget {
                   ),
                 ),
               ],
+              // Garantía que declaró el profesional al terminar (prueba del
+              // padre del CEO, diciembre 2026): leída del propio evento,
+              // nunca del elemento (esa puede cambiar después).
+              if (GarantiaTrabajoPro.tieneContenido(registro)) ...[
+                const SizedBox(height: 20),
+                GarantiaTrabajoPro(
+                  key: const ValueKey('pro-garantia'),
+                  registro: registro,
+                ),
+              ],
               const SizedBox(height: 20),
               PresupuestosSection(
                 key: const ValueKey('pro-presupuestos'),
@@ -403,6 +415,7 @@ class RegistroProDetailScreen extends StatelessWidget {
                 elementoId: elementoId,
                 registroId: registroId,
                 rol: RolEnTrabajo.profesional,
+                verificarAcceso: verificarAccesoDocumento,
                 registroTitulo: registro.titulo,
                 elementoNombre: registro.elementoNombre,
                 // El profesional no tiene acceso de lectura a la casa (ver
@@ -522,9 +535,12 @@ class RegistroProDetailScreen extends StatelessWidget {
                       final subidoPor = textoSubidoPor(d, miUid: miUid);
                       final titulo = tituloVisibleDocumento(d);
                       // Si el título ya sale de la descripción («Cambio ·
-                      // …»), no se repite debajo.
+                      // …»), no se repite debajo. El presupuesto solo lleva
+                      // su tipo como título: su detalle va aquí debajo.
                       final descripcion = titulo == tituloDeOrigenDocumento(d)
-                          ? ''
+                          ? (d.origen == OrigenDocumento.presupuesto
+                                ? detalleDeOrigenDocumento(d)
+                                : '')
                           : d.descripcionTrabajo?.trim() ?? '';
                       final subtitulo = [
                         if (descripcion.isNotEmpty) descripcion,

@@ -42,7 +42,15 @@ void main() {
       tituloVisibleDocumento(
         _doc(origen: OrigenDocumento.presupuesto, descripcion: 'Presupuesto: Reforma baño'),
       ),
-      'Presupuesto · Reforma baño',
+      // El presupuesto lleva su tipo de documento, nunca la descripción
+      // (prueba del padre del CEO, diciembre 2026).
+      'Presupuesto',
+    );
+    expect(
+      detalleDeOrigenDocumento(
+        _doc(origen: OrigenDocumento.presupuesto, descripcion: 'Presupuesto: Reforma baño'),
+      ),
+      'Reforma baño',
     );
     expect(
       tituloVisibleDocumento(_doc(origen: OrigenDocumento.finTrabajo, descripcion: 'Fin de trabajo')),

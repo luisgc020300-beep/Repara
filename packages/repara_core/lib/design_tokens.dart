@@ -10,6 +10,10 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 
+import 'importe_formato.dart';
+
+export 'importe_formato.dart';
+
 class ReparaColors extends ThemeExtension<ReparaColors> {
   const ReparaColors({
     required this.background,
@@ -234,20 +238,12 @@ extension ReparaThemeContextX on BuildContext {
 /// `'${importe.euros} €'`. Sin el símbolo, para que cada sitio decida si lo
 /// pone con espacio, entre paréntesis, etc. Sin depender de intl: coma
 /// decimal y punto de miles, a mano.
+///
+/// La lógica vive en importe_formato.dart (Dart puro, compartido por Hogar,
+/// Pro y los PDF), que también da `formatoEuros` -- ya con el símbolo -- y
+/// `numeroEs` para números que no son importes.
 extension ReparaImporteX on num {
-  String get euros {
-    final centimos = (this * 100).round();
-    final negativo = centimos < 0;
-    final absoluto = centimos.abs();
-    final entero = (absoluto ~/ 100).toString();
-    final decimales = (absoluto % 100).toString().padLeft(2, '0');
-    final conMiles = StringBuffer();
-    for (var i = 0; i < entero.length; i++) {
-      if (i > 0 && (entero.length - i) % 3 == 0) conMiles.write('.');
-      conMiles.write(entero[i]);
-    }
-    return '${negativo ? '-' : ''}$conMiles,$decimales';
-  }
+  String get euros => cifraEuros(this);
 }
 
 /// Fuente nativa del sistema -- SF Pro en iPhone, Roboto en Android, nunca una

@@ -42,7 +42,7 @@ class ValoracionResumen extends StatelessWidget {
         ),
         const SizedBox(width: 2),
         Text(
-          '${valoracionMedia!.toStringAsFixed(1)} ($numValoraciones)',
+          '${valoracionMedia!.toStringAsFixed(1).replaceAll('.', ',')} ($numValoraciones)',
           style: estiloTexto.copyWith(
             color: context.colors.ink,
             fontWeight: FontWeight.w600,

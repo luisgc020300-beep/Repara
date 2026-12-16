@@ -131,9 +131,9 @@ void main() {
 
   test('numeroParaCampo quita los ceros sobrantes', () {
     expect(numeroParaCampo(21), '21');
-    expect(numeroParaCampo(89.9), '89.9');
-    expect(numeroParaCampo(85.9504, decimales: 4), '85.9504');
-    expect(numeroParaCampo(1.5, decimales: 3), '1.5');
+    expect(numeroParaCampo(89.9), '89,9');
+    expect(numeroParaCampo(85.9504, decimales: 4), '85,9504');
+    expect(numeroParaCampo(1.5, decimales: 3), '1,5');
   });
 
   // «Solicitar cambio del evento»: título, descripción y coste adicional.

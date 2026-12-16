@@ -121,6 +121,26 @@ class TrabajoProAgregado {
   /// mandado ninguno. Para Control económico ("importe presupuestado"), que
   /// es distinto de [montoDebido]/[cambiosAprobados] (ver separación
   /// económica del encargo: no mezclar presupuesto con importe acordado).
+  /// Cambios de alcance aprobados que suman a [p] (prueba del padre del
+  /// CEO, diciembre 2026: en Económico > Presupuestos cada evento debe
+  /// mostrar presupuesto + cambios). Cuentan los que cuelgan de ese
+  /// presupuesto; los que no cuelgan de ninguno (trabajos anteriores a
+  /// presupuestoId) se suman al aceptado, que es al que ampliaron.
+  double cambiosAprobadosDe(Presupuesto p) {
+    final esElAceptado = presupuestoAceptado?.id == p.id;
+    return cambiosAlcance
+        .where(
+          (c) =>
+              c.estado == EstadoCambioAlcance.aprobado &&
+              (c.presupuestoId == p.id ||
+                  (c.presupuestoId == null && esElAceptado)),
+        )
+        .fold<double>(0, (acc, c) => acc + (c.importeAdicional ?? 0));
+  }
+
+  /// Total de [p] con sus cambios aprobados (ver [cambiosAprobadosDe]).
+  double totalConCambios(Presupuesto p) => p.total + cambiosAprobadosDe(p);
+
   double get importePresupuestado {
     final aceptado = presupuestoAceptado;
     if (aceptado != null) return aceptado.total;
@@ -165,6 +185,20 @@ class TrabajoProAgregado {
     };
   }
 }
+
+/// Trabajos activos del profesional: con registro legible y ni terminados
+/// ni archivados (mismo criterio que el contador
+/// «activos» de siempre). Lo usan Inicio y el filtro «Trabajos
+/// activos» de la Agenda.
+List<TrabajoProAgregado> trabajosActivosPro(List<TrabajoProAgregado> trabajos) =>
+    trabajos
+        .where(
+          (t) =>
+              t.registro != null &&
+              t.columna != ColumnaTableroPro.terminado &&
+              t.columna != ColumnaTableroPro.archivado,
+        )
+        .toList();
 
 /// Gestiona el abanico de suscripciones descrito arriba y expone la lista
 /// combinada. `iniciar()`/`dispose()` siguen el mismo ciclo de vida manual

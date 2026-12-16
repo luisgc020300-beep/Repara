@@ -13,6 +13,7 @@ import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
+import 'package:repara_core/importe_formato.dart';
 import 'package:repara_core/presupuesto.dart';
 
 import 'pdf_estilo.dart';
@@ -180,9 +181,7 @@ class PresupuestoPdf {
                     children: [
                       _celda(l.descripcion),
                       _celda(
-                        l.cantidad.toStringAsFixed(
-                          l.cantidad == l.cantidad.roundToDouble() ? 0 : 1,
-                        ),
+                        numeroEs(l.cantidad),
                       ),
                       _celda(
                         formatoImportePdf(l.precioUnitario),

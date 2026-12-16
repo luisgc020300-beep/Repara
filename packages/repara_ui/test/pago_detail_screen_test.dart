@@ -106,7 +106,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
-        find.textContaining('Como mucho puedes registrar 300.00 €'),
+        find.textContaining('Como mucho puedes registrar 300,00 €'),
         findsOneWidget,
       );
     },
@@ -133,7 +133,7 @@ void main() {
     expect(find.byType(TextField), findsNothing);
     expect(find.text('Guardar'), findsNothing);
     expect(find.byIcon(Icons.delete_outline), findsNothing);
-    expect(find.text('120 €'), findsOneWidget);
+    expect(find.text('120,00 €'), findsOneWidget);
   });
 
   testWidgets(

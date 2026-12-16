@@ -20,7 +20,7 @@ import 'package:repara_core/pago.dart';
 import 'package:repara_core/pago_service.dart';
 
 import 'abrir_protegido.dart';
-import 'adjunto_ia.dart' show guardarJustificanteDePago;
+import 'adjunto_ia.dart' show guardarJustificanteDePago, numeroParaCampo;
 import 'app_dialog.dart';
 import 'app_error.dart';
 import 'package:repara_core/design_tokens.dart';
@@ -118,8 +118,9 @@ class _PagoDetailScreenState extends State<PagoDetailScreen> {
   /// nada).
   late final String _clientRequestId = generarIdempotencyKey();
 
-  static String _formato(double v) =>
-      v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(2);
+  // Valor inicial del campo de importe (se edita y se vuelve a parsear):
+  // coma decimal, sin miles.
+  static String _formato(double v) => numeroParaCampo(v);
 
   String get _numeroRecibo => widget.pago == null
       ? '—'
@@ -167,8 +168,8 @@ class _PagoDetailScreenState extends State<PagoDetailScreen> {
         if (mounted) {
           AppError.show(
             context,
-            'Ese importe supera el presupuesto (${presupuesto.toStringAsFixed(2)} €). '
-            'Como mucho puedes registrar ${disponible.toStringAsFixed(2)} € en este pago.',
+            'Ese importe supera el presupuesto (${presupuesto.euros} €). '
+            'Como mucho puedes registrar ${disponible.euros} € en este pago.',
           );
         }
         return;
@@ -462,7 +463,7 @@ class _PagoDetailScreenState extends State<PagoDetailScreen> {
                     ),
                   )
                 : Text(
-                    '${_formato(widget.pago!.importe)} €',
+                    '${widget.pago!.importe.euros} €',
                     style: TextStyle(
                       fontFamily: ReparaText.fontFamily,
                       color: context.colors.brand,

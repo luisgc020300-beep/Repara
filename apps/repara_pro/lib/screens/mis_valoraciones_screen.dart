@@ -91,7 +91,7 @@ class _CabeceraReputacion extends StatelessWidget {
         child: Column(
           children: [
             Text(
-              media == null ? 'Sin valoraciones' : media.toStringAsFixed(1),
+              media == null ? 'Sin valoraciones' : media.toStringAsFixed(1).replaceAll('.', ','),
               style: Theme.of(context).textTheme.displayMedium?.copyWith(
                 fontSize: 40,
                 color: context.colors.brand,

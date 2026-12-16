@@ -242,7 +242,7 @@ class _ListaResultados extends StatelessWidget {
   String _distanciaLabel(double km) {
     if (km <= 2) return 'A menos de 2 km';
     final esEntero = km == km.roundToDouble();
-    final texto = esEntero ? km.toStringAsFixed(0) : km.toStringAsFixed(1);
+    final texto = esEntero ? km.toStringAsFixed(0) : km.toStringAsFixed(1).replaceAll('.', ',');
     return 'A $texto km';
   }
 

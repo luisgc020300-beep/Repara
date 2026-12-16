@@ -130,7 +130,7 @@ class PerfilProfesionalScreen extends StatelessWidget {
                       icon: Icons.star_rounded,
                       valor: perfil?.valoracionMedia == null
                           ? 'Sin datos'
-                          : perfil!.valoracionMedia!.toStringAsFixed(1),
+                          : perfil!.valoracionMedia!.toStringAsFixed(1).replaceAll('.', ','),
                       etiqueta: (perfil?.numValoraciones ?? 0) == 0
                           ? 'valoraciones'
                           : '${perfil!.numValoraciones} valoración${perfil.numValoraciones == 1 ? '' : 'es'}',

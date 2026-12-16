@@ -178,8 +178,14 @@ class Documento {
 /// 2026-12-11: en iOS el selector nombra las fotos «image_picker_3382…» y
 /// eso salía como título). Se saca de la descripción que ya se guarda
 /// («Pago: Señal», «Cambio: Válvula»…), sin tocar el dato guardado:
-/// «Justificante · Señal», «Cambio · Válvula», «Presupuesto · …»,
+/// «Justificante · Señal», «Cambio · Válvula», «Presupuesto»,
 /// «Fin de trabajo». null para un documento manual.
+///
+/// El presupuesto lleva SOLO su tipo de documento (prueba del padre del
+/// CEO, diciembre 2026): su descripción es lo que leyó la IA del trabajo
+/// («Reparación de la caldera con sustitución de…») y como título se leía
+/// como si fuera otra cosa. La descripción sigue en la ficha (y como
+/// subtítulo en Pro, ver [detalleDeOrigenDocumento]).
 String? tituloDeOrigenDocumento(Documento d) {
   String conDetalle(String etiqueta, String prefijo) {
     final descripcion = d.descripcionTrabajo?.trim() ?? '';
@@ -193,9 +199,27 @@ String? tituloDeOrigenDocumento(Documento d) {
     OrigenDocumento.manual => null,
     OrigenDocumento.pago => conDetalle('Justificante', 'Pago:'),
     OrigenDocumento.cambio => conDetalle('Cambio', 'Cambio:'),
-    OrigenDocumento.presupuesto => conDetalle('Presupuesto', 'Presupuesto:'),
+    // Sin tipo elegido («Otro») sigue siendo un presupuesto: nunca «Otro».
+    OrigenDocumento.presupuesto =>
+      d.tipo == TipoDocumento.otro ? 'Presupuesto' : nombreTipoDocumento(d.tipo),
     OrigenDocumento.finTrabajo => 'Fin de trabajo',
   };
+}
+
+/// Lo que va detrás del prefijo de origen en la descripción guardada
+/// («Presupuesto: Reforma baño» -> «Reforma baño»). Vacío si no hay
+/// detalle o el documento es manual.
+String detalleDeOrigenDocumento(Documento d) {
+  final prefijo = switch (d.origen) {
+    OrigenDocumento.manual => null,
+    OrigenDocumento.pago => 'Pago:',
+    OrigenDocumento.cambio => 'Cambio:',
+    OrigenDocumento.presupuesto => 'Presupuesto:',
+    OrigenDocumento.finTrabajo => null,
+  };
+  final descripcion = d.descripcionTrabajo?.trim() ?? '';
+  if (prefijo == null || !descripcion.startsWith(prefijo)) return '';
+  return descripcion.substring(prefijo.length).trim();
 }
 
 /// Título de un documento en listas y en su ficha, el mismo en Hogar y Pro:
