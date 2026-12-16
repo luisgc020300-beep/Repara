@@ -29,6 +29,7 @@ import 'package:repara_ui/ios_list.dart';
 import 'elemento_detail_screen.dart';
 import 'elemento_para_solicitud.dart';
 import 'citas_pendientes_screen.dart';
+import 'expediente_vivienda_screen.dart';
 import 'garantias_proximas_screen.dart';
 import 'gestionar_vivienda_screen.dart';
 import 'menu_anadir.dart';
@@ -758,7 +759,9 @@ class _ResumenCasaState extends State<_ResumenCasa> {
                     child: _StatCard(
                       icon: Icons.verified_user_outlined,
                       iconColor: context.colors.brand,
-                      numero: garantiasTotal.length,
+                      // Garantías EN VIGOR (CEO, 2026-12-16): una sola cifra
+                      // en Inicio; las caducadas siguen en cada elemento.
+                      numero: garantiasEnVigor.length,
                       etiqueta: 'Garantías',
                       destacado: garantias.isNotEmpty,
                       onTap: () => Navigator.push(
@@ -766,8 +769,8 @@ class _ResumenCasaState extends State<_ResumenCasa> {
                         MaterialPageRoute(
                           builder: (_) => GarantiasProximasScreen(
                             casa: casa,
-                            elementos: garantiasTotal,
-                            titulo: 'Todas las garantías',
+                            elementos: garantiasEnVigor,
+                            titulo: 'Garantías en vigor',
                           ),
                         ),
                       ),
@@ -834,14 +837,16 @@ class _ResumenCasaState extends State<_ResumenCasa> {
                   ),
                 ],
               ),
+              // Orden (CEO, 2026-12-16): tarjetas, expediente, aviso y el
+              // buscador justo encima de los elementos que filtra.
+              const SizedBox(height: ReparaSpace.s4),
+              _TarjetaExpediente(casa: casa),
               if (avisoMasUrgente != null) ...[
                 const SizedBox(height: ReparaSpace.s4),
                 _BannerAviso(casa: casa, aviso: avisoMasUrgente),
               ],
               const SizedBox(height: ReparaSpace.s4),
               widget.buscador,
-              const SizedBox(height: ReparaSpace.s5),
-              _AccesosRapidos(casa: casa, garantiasEnVigor: garantiasEnVigor),
             ],
           );
         },
@@ -883,100 +888,40 @@ class _Buscador extends StatelessWidget {
   }
 }
 
-/// «Tus accesos rápidos» (rediseño de Inicio, CEO 2026-12-16): la vivienda
-/// (abre Tu vivienda: documentos, expediente, miembros...) y las garantías
-/// en vigor. «Ver todos» abre también Tu vivienda, que es donde están
-/// todos los accesos de la casa.
-class _AccesosRapidos extends StatelessWidget {
-  const _AccesosRapidos({required this.casa, required this.garantiasEnVigor});
+/// Acceso al expediente completo de la vivienda, con la foto de la
+/// cabecera (CEO, 2026-12-16): sustituye a «Tus accesos rápidos», que
+/// repetían Garantías y la pestaña Casa.
+class _TarjetaExpediente extends StatelessWidget {
+  const _TarjetaExpediente({required this.casa});
 
   final Casa casa;
-  final List<Elemento> garantiasEnVigor;
-
-  void _abrirVivienda(BuildContext context) => Navigator.push(
-    context,
-    MaterialPageRoute(builder: (_) => GestionarViviendaScreen(casa: casa)),
-  );
 
   @override
   Widget build(BuildContext context) {
-    final n = garantiasEnVigor.length;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            Expanded(
-              child: Text(
-                'Tus accesos rápidos',
-                style: Theme.of(context).textTheme.headlineSmall,
-              ),
-            ),
-            TextButton(
-              onPressed: () => _abrirVivienda(context),
-              child: const Text('Ver todos ›'),
-            ),
-          ],
-        ),
-        const SizedBox(height: ReparaSpace.s2),
-        _TarjetaAcceso(
-          key: const ValueKey('inicio-acceso-vivienda'),
-          miniatura: ClipRRect(
-            borderRadius: BorderRadius.circular(12),
-            child: Image.asset(
-              fondoCabeceraSegunTema(context),
-              width: 96,
-              height: 58,
-              fit: BoxFit.cover,
-              cacheWidth: 288,
-              errorBuilder: (context, error, stackTrace) => Container(
-                width: 96,
-                height: 58,
-                color: context.colors.brandTint,
-                child: Icon(Icons.house_outlined, color: context.colors.brand),
-              ),
-            ),
-          ),
-          titulo: 'Vivienda',
-          subtitulo: casa.nombre,
-          onTap: () => _abrirVivienda(context),
-        ),
-        const SizedBox(height: ReparaSpace.s3),
-        _TarjetaAcceso(
-          key: const ValueKey('inicio-acceso-garantias'),
-          miniatura: SizedBox(
+    return _TarjetaAcceso(
+      key: const ValueKey('inicio-acceso-expediente'),
+      miniatura: ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: Image.asset(
+          fondoCabeceraSegunTema(context),
+          width: 96,
+          height: 64,
+          fit: BoxFit.cover,
+          cacheWidth: 288,
+          errorBuilder: (context, error, stackTrace) => Container(
             width: 96,
-            child: Center(
-              child: Container(
-                width: 52,
-                height: 52,
-                decoration: BoxDecoration(
-                  color: context.colors.brandTint,
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  Icons.verified_user,
-                  size: 28,
-                  color: context.colors.brand,
-                ),
-              ),
-            ),
-          ),
-          titulo: 'Garantías activas',
-          subtitulo: '$n en vigor',
-          onTap: () => Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (_) => GarantiasProximasScreen(
-                casa: casa,
-                elementos: garantiasEnVigor,
-                titulo: 'Garantías activas',
-              ),
-            ),
+            height: 64,
+            color: context.colors.brandTint,
+            child: Icon(Icons.house_outlined, color: context.colors.brand),
           ),
         ),
-      ],
+      ),
+      titulo: 'Expediente de tu vivienda',
+      subtitulo: 'Historial, documentos y gastos',
+      onTap: () => Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => ExpedienteViviendaScreen(casa: casa)),
+      ),
     );
   }
 }
