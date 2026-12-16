@@ -273,7 +273,7 @@ void main() {
       expect(find.text('Leyendo…'), findsNothing);
       expect(texto(tester, etiquetaTitulo), 'Válvula de corte adicional');
       expect(texto(tester, 'Descripción'), 'Sustituir también la válvula de la cocina.');
-      expect(texto(tester, 'Coste adicional (€)'), '145.2');
+      expect(texto(tester, 'Coste adicional (€)'), '145,2');
       // El motivo no se inventa.
       expect(texto(tester, 'Motivo'), isEmpty);
       expect(find.textContaining('Revísalo antes de enviar'), findsOneWidget);
