@@ -1,0 +1,29 @@
+name: Reintentar IPA
+# Si un build iOS falla porque GitHub no encontró una Mac libre o se cortó
+# (no por los tests), lo relanza solo, hasta 2 veces (CEO, 2026-12-16).
+# Los fallos de tests NO se reintentan: esos hay que arreglarlos.
+on:
+  workflow_run:
+    workflows: ["Build iOS IPA"]
+    types: [completed]
+permissions:
+  actions: write
+jobs:
+  reintentar:
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 3
+    runs-on: ubuntu-latest
+    steps:
+      - name: Relanzar solo los builds iOS fallidos
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          REPO: ${{ github.repository }}
+        run: |
+          test_ok=$(gh api "repos/$REPO/actions/runs/$RUN_ID/jobs" --jq '[.jobs[] | select(.name=="test") | .conclusion] | first')
+          if [ "$test_ok" != "success" ]; then
+            echo "Los tests no han pasado ($test_ok): no se reintenta."
+            exit 0
+          fi
+          sleep 60
+          gh api -X POST "repos/$REPO/actions/runs/$RUN_ID/rerun-failed-jobs"
+          echo "Builds iOS relanzados."
