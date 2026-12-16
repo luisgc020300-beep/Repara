@@ -210,9 +210,10 @@ jobs:
     # distintas de GitHub, así no compiten por la misma máquina cuando las
     # ARM están saturadas («job was not acquired by Runner»).
     runs-on: macos-15-intel
-    # 45 min: un build normal tarda 10-15; si se cuelga, que falle pronto
-    # en vez de bloquear la máquina Mac hora y media.
-    timeout-minutes: 45
+    # 60 min (CEO, 2026-12-16 noche): en Intel el build normal ya va por los
+    # 45-50, se cancelaba sin haber colgado de verdad. Si se cuelga de
+    # verdad, que falle en 60 y no en hora y media.
+    timeout-minutes: 60
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
