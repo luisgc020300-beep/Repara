@@ -1312,23 +1312,12 @@ class _CabeceraNavy extends StatelessWidget {
                                           child: Row(
                                             mainAxisSize: MainAxisSize.min,
                                             children: [
+                                              // Solo la casa, sin la palabra
+                                              // «REPARA» (CEO, 2026-12-16).
                                               const Icon(
                                                 Icons.home_outlined,
                                                 color: Colors.white,
                                                 size: 32,
-                                              ),
-                                              const SizedBox(width: 8),
-                                              Opacity(
-                                                opacity: 1 - opacidadTitulo,
-                                                child: const Text(
-                                                  'REPARA',
-                                                  style: TextStyle(
-                                                    color: Colors.white,
-                                                    fontSize: 20,
-                                                    fontWeight: FontWeight.w600,
-                                                    letterSpacing: 3,
-                                                  ),
-                                                ),
                                               ),
                                             ],
                                           ),
@@ -1430,8 +1419,9 @@ class _CabeceraNavy extends StatelessWidget {
   }
 }
 
-/// Círculo translúcido de 44 pt para notificaciones y ajustes (los botones
-/// de siempre, BotonNotificaciones y BotonAjustes, con su punto/contador).
+/// Zona de 44 pt para notificaciones y ajustes (los botones de siempre,
+/// BotonNotificaciones y BotonAjustes, con su punto/contador). Iconos
+/// blancos sin círculo de fondo (CEO, 2026-12-16).
 class _BotonCircularCabecera extends StatelessWidget {
   const _BotonCircularCabecera({required this.child});
 
@@ -1439,14 +1429,9 @@ class _BotonCircularCabecera extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return SizedBox(
       width: 44,
       height: 44,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: Colors.white.withValues(alpha: 0.18),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.35)),
-      ),
       child: IconTheme.merge(
         data: const IconThemeData(color: Colors.white, size: 22),
         child: Center(child: child),
