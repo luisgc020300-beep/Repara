@@ -3,14 +3,16 @@
 // Todas las citas pendientes de la casa (prueba del padre del CEO,
 // diciembre 2026) -- se abre al tocar «Citas» en Inicio, mismo patrón que
 // trabajos_pendientes_screen.dart, garantias_proximas_screen.dart y
-// revisiones_pendientes_screen.dart. Una fila por cita (fecha + trabajo),
-// de la más próxima a la más lejana; tocarla abre el trabajo, donde el
-// propietario puede confirmarla o proponer otra fecha en la pestaña Cita.
+// revisiones_pendientes_screen.dart. Cada cita se muestra con la misma
+// tarjeta (CitaCard) que la pestaña Cita del trabajo -- confirmar,
+// rechazar o proponer otra fecha directamente desde aquí, sin entrar al
+// trabajo (CEO, 2026-12-17). Un enlace aparte lleva al trabajo entero.
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:repara_core/cita.dart';
 import 'package:repara_core/design_tokens.dart';
-import 'package:repara_ui/ios_list.dart';
+import 'package:repara_core/registro.dart' show RolEnTrabajo;
+import 'package:repara_ui/cita_section.dart';
 
 import '../models/casa.dart';
 import '../models/elemento.dart';
@@ -20,6 +22,7 @@ typedef CitaPendienteHogar = ({
   Elemento elemento,
   String registroId,
   String registroTitulo,
+  String profesionalUid,
   Cita cita,
 });
 
@@ -84,36 +87,65 @@ class CitasPendientesScreen extends StatelessWidget {
             )
           : ListView(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-              children: [
-                IosSection(
-                  rows: items
-                      .map(
-                        (item) => IosRow(
-                          key: ValueKey('cita-pendiente-${item.cita.id}'),
-                          icon: Icons.event_outlined,
-                          iconColor: context.colors.brand,
-                          title: textoFechaCita(item.cita),
-                          subtitle: [
-                            item.registroTitulo,
-                            item.elemento.nombre,
-                            if (item.cita.estado == EstadoCita.pendienteConfirmacion)
-                              'por confirmar',
-                          ].join(' · '),
-                          onTap: () => Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => RegistroDetailScreen(
-                                casa: casa,
-                                elementoId: item.elemento.id,
-                                registroId: item.registroId,
+              children: items
+                  .map(
+                    (item) => Padding(
+                      key: ValueKey('cita-pendiente-${item.cita.id}'),
+                      padding: const EdgeInsets.only(bottom: ReparaSpace.s1),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          InkWell(
+                            onTap: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => RegistroDetailScreen(
+                                  casa: casa,
+                                  elementoId: item.elemento.id,
+                                  registroId: item.registroId,
+                                ),
+                              ),
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                                vertical: 4,
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.build_outlined,
+                                    size: 15,
+                                    color: context.colors.inkMuted,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Expanded(
+                                    child: Text(
+                                      '${item.registroTitulo} · ${item.elemento.nombre}',
+                                      style: Theme.of(context).textTheme.bodySmall,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  Icon(
+                                    Icons.chevron_right,
+                                    size: 16,
+                                    color: context.colors.inkMuted,
+                                  ),
+                                ],
                               ),
                             ),
                           ),
-                        ),
-                      )
-                      .toList(),
-                ),
-              ],
+                          CitaCard(
+                            profesionalUid: item.profesionalUid,
+                            cita: item.cita,
+                            rol: RolEnTrabajo.propietario,
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                  .toList(),
             ),
     );
   }

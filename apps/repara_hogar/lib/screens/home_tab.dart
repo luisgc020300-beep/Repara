@@ -100,7 +100,7 @@ String? nombreUsuarioActualEnCasa(Casa casa) {
 }
 
 class HomeTab extends StatefulWidget {
-  const HomeTab({required this.casa, this.refreshTick, super.key});
+  const HomeTab({required this.casa, this.refreshTick, this.onVerCasa, super.key});
 
   final Casa casa;
   // Se incrementa cada vez que se vuelve a esta pestaña (ver
@@ -110,6 +110,12 @@ class HomeTab extends StatefulWidget {
   // necesitan, p.ej. tests) -- sin él, _ResumenCasa simplemente no se
   // refresca más que al construirse la primera vez.
   final ValueListenable<int>? refreshTick;
+
+  // Lleva a la pestaña «Casa» (todas las habitaciones y elementos), tocando
+  // directamente la barra de abajo en vez de navegar con una ruta nueva
+  // (CEO, 2026-12-17: «accesos rápidos» encima de Expediente, para ver
+  // todo lo que hay en la vivienda). Opcional (null en tests).
+  final VoidCallback? onVerCasa;
 
   @override
   State<HomeTab> createState() => _HomeTabState();
@@ -204,6 +210,7 @@ class _HomeTabState extends State<HomeTab> {
                           _ResumenCasa(
                             casa: widget.casa,
                             refreshTick: widget.refreshTick,
+                            onVerCasa: widget.onVerCasa,
                             // La misma búsqueda de siempre (por nombre de
                             // elemento), ahora entre el aviso y los accesos
                             // rápidos, como en la demo aprobada.
@@ -654,11 +661,13 @@ class _ResumenCasa extends StatefulWidget {
     required this.casa,
     required this.buscador,
     this.refreshTick,
+    this.onVerCasa,
   });
 
   final Casa casa;
   final Widget buscador;
   final ValueListenable<int>? refreshTick;
+  final VoidCallback? onVerCasa;
 
   @override
   State<_ResumenCasa> createState() => _ResumenCasaState();
@@ -836,7 +845,29 @@ class _ResumenCasaState extends State<_ResumenCasa> {
               ),
               // Orden (CEO, 2026-12-16): tarjetas, expediente, aviso y el
               // buscador justo encima de los elementos que filtra.
+              // Cabecera «Accesos rápidos» (CEO, 2026-12-17): se había
+              // quitado por redundante con Garantías y la pestaña Casa, pero
+              // sin ella Expediente quedaba huérfano -- "Ver más" lleva a
+              // todo lo que hay en la vivienda (pestaña Casa), no solo al
+              // expediente.
               const SizedBox(height: ReparaSpace.s4),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'Tus accesos rápidos',
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  if (widget.onVerCasa != null)
+                    TextButton(
+                      onPressed: widget.onVerCasa,
+                      child: const Text('Ver más ›'),
+                    ),
+                ],
+              ),
+              const SizedBox(height: ReparaSpace.s1),
               _TarjetaExpediente(casa: casa),
               if (avisoMasUrgente != null) ...[
                 const SizedBox(height: ReparaSpace.s4),
@@ -1011,7 +1042,8 @@ double alturaCabeceraCompacta(double topPadding) =>
 
 /// Alto del arranque redondeado de la hoja blanca que se monta sobre la
 /// foto (rediseño de Inicio, CEO 2026-12-16).
-const double radioHojaInicio = 28;
+const double radioHojaInicio = 16; // antes 28 (CEO, 2026-12-17): seguía
+// viéndose mucho espacio en blanco entre la foto y la fila de iconos.
 
 /// Altura del bloque «Hola, <nombre>» + «Tu hogar, siempre en orden» + el
 /// selector de vivienda, estimada a partir de los tamaños de letra (y la

@@ -381,13 +381,13 @@ class ElementoService {
   /// puede leer (acceso revocado, red...), se salta ese trabajo: nunca
   /// tumba el resto de Inicio.
   static Future<
-    List<({Elemento elemento, String registroId, String registroTitulo, Cita cita})>
+    List<({Elemento elemento, String registroId, String registroTitulo, String profesionalUid, Cita cita})>
   >
   citasPendientes(String casaId, {DateTime? ahora}) async {
     final hoy = ahora ?? DateTime.now();
     final inicioHoy = DateTime(hoy.year, hoy.month, hoy.day);
     final resultado =
-        <({Elemento elemento, String registroId, String registroTitulo, Cita cita})>[];
+        <({Elemento elemento, String registroId, String registroTitulo, String profesionalUid, Cita cita})>[];
     final elementos = await streamElementos(casaId).first;
     for (final elemento in elementos) {
       final registros = await RegistroService.streamRegistros(
@@ -416,6 +416,7 @@ class ElementoService {
             elemento: elemento,
             registroId: r.id,
             registroTitulo: r.titulo,
+            profesionalUid: profesionalUid,
             cita: c,
           ));
         }

@@ -66,7 +66,7 @@ class CitaSeccion extends StatelessWidget {
               )
             else
               ...citas.map(
-                (c) => _CitaCard(
+                (c) => CitaCard(
                   profesionalUid: profesionalUid,
                   cita: c,
                   rol: rol,
@@ -132,8 +132,8 @@ String _formatoFecha(DateTime fecha, bool todoElDia) => todoElDia
     ? DateFormat('d MMM yyyy', 'es_ES').format(fecha)
     : DateFormat('d MMM yyyy · HH:mm', 'es_ES').format(fecha);
 
-class _CitaCard extends StatefulWidget {
-  const _CitaCard({
+class CitaCard extends StatefulWidget {
+  const CitaCard({
     required this.profesionalUid,
     required this.cita,
     required this.rol,
@@ -146,10 +146,10 @@ class _CitaCard extends StatefulWidget {
   final bool registroCerrado;
 
   @override
-  State<_CitaCard> createState() => _CitaCardState();
+  State<CitaCard> createState() => CitaCardState();
 }
 
-class _CitaCardState extends State<_CitaCard> {
+class CitaCardState extends State<CitaCard> {
   // Mismo motivo que _CambioCardState: el servidor ya bloquea una segunda
   // respuesta, pero sin este guard un doble toque en una conexión lenta
   // enseñaba un error confuso por una acción ya completada.

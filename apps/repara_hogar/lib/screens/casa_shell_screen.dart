@@ -92,7 +92,11 @@ class _CasaShellScreenState extends State<CasaShellScreen> {
         final casa = snapshot.data!;
         final tabs = [
           _KeepAlivePage(
-            child: HomeTab(casa: casa, refreshTick: _homeRefreshTick),
+            child: HomeTab(
+              casa: casa,
+              refreshTick: _homeRefreshTick,
+              onVerCasa: () => _cambiarPestana(1),
+            ),
           ),
           _KeepAlivePage(child: CasaTab(casa: casa)),
           _KeepAlivePage(child: ContactosTab(casa: casa)),

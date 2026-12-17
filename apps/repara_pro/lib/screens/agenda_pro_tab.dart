@@ -40,6 +40,7 @@ import 'package:repara_core/cita.dart';
 import 'package:repara_core/cita_service.dart';
 import 'package:repara_core/profesional.dart';
 import 'package:repara_core/profesional_service.dart';
+import 'package:repara_core/registro_service.dart';
 
 import 'package:repara_core/design_tokens.dart';
 import 'package:repara_ui/app_dialog.dart';
@@ -1268,16 +1269,53 @@ class _EditorCitaSheetState extends State<_EditorCitaSheet> {
     if (elegida != null) setState(() => _horaFin = elegida);
   }
 
+  // Solo trabajos activos (CEO, 2026-12-17): enlazar una cita nueva a un
+  // trabajo ya cerrado la dejaba pendiente para siempre, porque Hogar
+  // bloquea responder sobre un registro cerrado -- un profesional que
+  // necesite una visita de seguimiento tras cerrar un trabajo debe pedirla
+  // sobre un trabajo nuevo, no reabrir el viejo enlazándola ahí. Un
+  // RegistroProRef no guarda el estado (es una copia ligera para no
+  // depender de permiso sobre la casa entera), así que se comprueba cada
+  // uno con una lectura puntual del registro real; si uno falla (acceso
+  // revocado, red...), se excluye en vez de tumbar el selector entero.
+  Future<List<RegistroProRef>> _trabajosActivosParaElegir(
+    List<RegistroProRef> trabajos,
+  ) async {
+    final activos = <RegistroProRef>[];
+    for (final t in trabajos) {
+      try {
+        final registro = await RegistroService.streamRegistro(
+          t.casaId,
+          t.elementoId,
+          t.registroId,
+        ).first;
+        if (registro != null && RegistroService.esTrabajoActivo(registro)) {
+          activos.add(t);
+        }
+      } catch (_) {
+        continue;
+      }
+    }
+    return activos;
+  }
+
   Future<void> _elegirTrabajo() async {
-    final trabajos = await ProfesionalService.streamRegistrosProRefs().first;
+    final todos = await ProfesionalService.streamRegistrosProRefs().first;
+    final trabajos = await _trabajosActivosParaElegir(todos);
     if (!mounted) return;
     final elegido = await showModalBottomSheet<RegistroProRef?>(
       context: context,
       builder: (ctx) => SafeArea(
         child: trabajos.isEmpty
-            ? const Padding(
-                padding: EdgeInsets.all(ReparaSpace.s5),
-                child: Text('Todavía no tienes ningún trabajo aceptado.'),
+            ? Padding(
+                padding: const EdgeInsets.all(ReparaSpace.s5),
+                child: Text(
+                  todos.isEmpty
+                      ? 'Todavía no tienes ningún trabajo aceptado.'
+                      : 'No tienes ningún trabajo activo ahora mismo. Para una '
+                            'visita de seguimiento sobre un trabajo ya '
+                            'cerrado, pide uno nuevo.',
+                ),
               )
             : ListView(
                 shrinkWrap: true,
