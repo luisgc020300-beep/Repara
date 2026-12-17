@@ -36,6 +36,7 @@ import 'package:repara_ui/login_screen.dart';
 
 import 'firebase_options.dart';
 import 'screens/casa_gate_screen.dart';
+import 'screens/casa_shell_screen.dart' show homeRouteObserver;
 import 'services/casa_service.dart';
 import 'services/notificacion_router_hogar.dart';
 
@@ -139,7 +140,7 @@ class ReparaHogarApp extends StatelessWidget {
         themeMode: themeController.mode,
         theme: buildReparaLightTheme(),
         darkTheme: buildReparaDarkTheme(),
-        navigatorObservers: [AnalyticsService.observer],
+        navigatorObservers: [AnalyticsService.observer, homeRouteObserver],
         builder: (context, child) => KeyboardDismissBar(child: child!),
         home: StreamBuilder<User?>(
           stream: FirebaseAuth.instance.authStateChanges(),

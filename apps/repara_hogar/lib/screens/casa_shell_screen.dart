@@ -8,7 +8,21 @@ import '../services/casa_service.dart';
 import '../services/fcm_service.dart';
 import 'contactos_tab.dart';
 import 'casa_tab.dart';
+import 'gestionar_vivienda_screen.dart';
 import 'home_tab.dart';
+
+/// Registrado en main.dart junto a AnalyticsService.observer (CEO,
+/// 2026-12-17): toda la navegación de Hogar -- incluida la que abre una
+/// notificación push directamente sobre una pantalla, vía `navigatorKey`,
+/// sin pasar por las pestañas -- usa el Navigator raíz. `_homeRefreshTick`
+/// solo se incrementaba al CAMBIAR de página en el PageView hacia Inicio,
+/// así que volver a Inicio tras confirmar una cita desde el detalle del
+/// trabajo (p. ej. abierto desde una notificación, con Inicio ya como
+/// página activa de fondo) no disparaba ningún refresco: el usuario tenía
+/// que cerrar y reabrir la app para ver la cita ya confirmada. Este
+/// observer avisa a CasaShellScreen en cuanto se vuelve de CUALQUIER
+/// pantalla empujada por encima, haya cambiado o no la pestaña activa.
+final homeRouteObserver = RouteObserver<ModalRoute<void>>();
 
 class CasaShellScreen extends StatefulWidget {
   const CasaShellScreen({
@@ -30,7 +44,7 @@ class CasaShellScreen extends StatefulWidget {
   State<CasaShellScreen> createState() => _CasaShellScreenState();
 }
 
-class _CasaShellScreenState extends State<CasaShellScreen> {
+class _CasaShellScreenState extends State<CasaShellScreen> with RouteAware {
   int _index = 0;
   // Controla el PageView del cuerpo -- permite deslizar entre pestañas con
   // el dedo, no solo tocando la barra de abajo (mismo patrón que Convive).
@@ -50,6 +64,7 @@ class _CasaShellScreenState extends State<CasaShellScreen> {
 
   @override
   void dispose() {
+    homeRouteObserver.unsubscribe(this);
     _pageController.dispose();
     _homeRefreshTick.dispose();
     super.dispose();
@@ -65,6 +80,21 @@ class _CasaShellScreenState extends State<CasaShellScreen> {
     if (widget.pedirNotificacionesAlMontar) {
       unawaited(FcmService.inicializar());
     }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    homeRouteObserver.subscribe(this, ModalRoute.of(context)!);
+  }
+
+  @override
+  void didPopNext() {
+    // Se vuelve a este shell desde una pantalla empujada encima (detalle de
+    // trabajo, cita, etc.), con o sin cambio de pestaña. Refresca siempre:
+    // si Inicio no es la pestaña visible ahora mismo, _ResumenCasa igual
+    // sigue montado (_KeepAlivePage) y se actualiza en segundo plano.
+    _homeRefreshTick.value++;
   }
 
   void _onPageChanged(int i) {
@@ -95,7 +125,14 @@ class _CasaShellScreenState extends State<CasaShellScreen> {
             child: HomeTab(
               casa: casa,
               refreshTick: _homeRefreshTick,
-              onVerCasa: () => _cambiarPestana(1),
+              // "Ver más" de «Tus accesos rápidos» (CEO, 2026-12-17): va a
+              // «Tu vivienda» (documentos, expediente, miembros, código de
+              // invitación...), no a la pestaña Casa de abajo (habitaciones
+              // y sus elementos) -- son pantallas distintas aunque las dos
+              // empiecen por "Casa".
+              onVerCasa: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => GestionarViviendaScreen(casa: casa)),
+              ),
             ),
           ),
           _KeepAlivePage(child: CasaTab(casa: casa)),
