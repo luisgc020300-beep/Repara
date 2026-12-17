@@ -389,39 +389,56 @@ class ElementoService {
     final resultado =
         <({Elemento elemento, String registroId, String registroTitulo, String profesionalUid, Cita cita})>[];
     final elementos = await streamElementos(casaId).first;
-    for (final elemento in elementos) {
-      final registros = await RegistroService.streamRegistros(
-        casaId,
-        elemento.id,
-      ).first;
-      for (final r in registros) {
+
+    // Los registros de cada elemento se piden todos a la vez (antes se
+    // esperaba uno a uno dentro del bucle), para no sumar la latencia de
+    // Firestore elemento por elemento -- con pocos elementos de prueba no
+    // se nota, pero en una casa real con muchos la pantalla "Citas
+    // pendientes" tardaba en cargar proporcionalmente al número de
+    // elementos y trabajos.
+    final registrosPorElemento = await Future.wait(
+      elementos.map(
+        (elemento) => RegistroService.streamRegistros(casaId, elemento.id).first,
+      ),
+    );
+
+    // Mismo motivo: las citas de cada trabajo activo con profesional se
+    // piden todas a la vez en vez de una a una.
+    final tareas = <Future<void>>[];
+    for (var i = 0; i < elementos.length; i++) {
+      final elemento = elementos[i];
+      for (final r in registrosPorElemento[i]) {
         final profesionalUid = r.profesionalUid;
         if (profesionalUid == null || !RegistroService.esTrabajoActivo(r)) {
           continue;
         }
-        final List<Cita> citas;
-        try {
-          citas = await CitaService.streamCitasCompartidas(
-            profesionalUid: profesionalUid,
-            casaId: casaId,
-            registroId: r.id,
-          ).first;
-        } catch (_) {
-          continue;
-        }
-        for (final c in citas) {
-          if (c.completada || c.estado == EstadoCita.rechazada) continue;
-          if (c.fecha.isBefore(inicioHoy)) continue;
-          resultado.add((
-            elemento: elemento,
-            registroId: r.id,
-            registroTitulo: r.titulo,
-            profesionalUid: profesionalUid,
-            cita: c,
-          ));
-        }
+        tareas.add(() async {
+          final List<Cita> citas;
+          try {
+            citas = await CitaService.streamCitasCompartidas(
+              profesionalUid: profesionalUid,
+              casaId: casaId,
+              registroId: r.id,
+            ).first;
+          } catch (_) {
+            return;
+          }
+          for (final c in citas) {
+            if (c.completada || c.estado == EstadoCita.rechazada) continue;
+            if (c.fecha.isBefore(inicioHoy)) continue;
+            resultado.add((
+              elemento: elemento,
+              registroId: r.id,
+              registroTitulo: r.titulo,
+              profesionalUid: profesionalUid,
+              cita: c,
+            ));
+          }
+        }());
       }
     }
+    await Future.wait(tareas);
+
     resultado.sort((a, b) => a.cita.fecha.compareTo(b.cita.fecha));
     return resultado;
   }
