@@ -830,6 +830,13 @@ class _ResumenCasaState extends State<_ResumenCasa> {
                       numero: citas.length,
                       etiqueta: 'Citas',
                       destacado: citas.isNotEmpty,
+                      // .then(_recargar) (CEO, 2026-12-17): la pantalla de
+                      // Citas pendientes ya se recarga sola al confirmar,
+                      // rechazar o proponer otra fecha, pero esta tarjeta
+                      // de Inicio sigue viniendo del Future cacheado de
+                      // _cargar() -- sin esto, el número de "Citas" se
+                      // quedaba con la cuenta vieja hasta cerrar y reabrir
+                      // la app.
                       onTap: () => Navigator.push(
                         context,
                         MaterialPageRoute(
@@ -838,7 +845,7 @@ class _ResumenCasaState extends State<_ResumenCasa> {
                             items: citas,
                           ),
                         ),
-                      ),
+                      ).then((_) => _recargar()),
                     ),
                   ),
                 ],

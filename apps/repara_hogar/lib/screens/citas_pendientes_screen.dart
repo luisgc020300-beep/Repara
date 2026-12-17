@@ -16,6 +16,7 @@ import 'package:repara_ui/cita_section.dart';
 
 import '../models/casa.dart';
 import '../models/elemento.dart';
+import '../services/elemento_service.dart';
 import 'registro_detail_screen.dart';
 
 typedef CitaPendienteHogar = ({
@@ -36,7 +37,7 @@ String textoFechaCita(Cita c) {
   return '$diaCapitalizado · $hora$fin';
 }
 
-class CitasPendientesScreen extends StatelessWidget {
+class CitasPendientesScreen extends StatefulWidget {
   const CitasPendientesScreen({
     required this.casa,
     required this.items,
@@ -47,7 +48,28 @@ class CitasPendientesScreen extends StatelessWidget {
   final List<CitaPendienteHogar> items;
 
   @override
+  State<CitasPendientesScreen> createState() => _CitasPendientesScreenState();
+}
+
+class _CitasPendientesScreenState extends State<CitasPendientesScreen> {
+  // Arranca con lo que ya trajo Inicio (para que la pantalla se vea al
+  // instante, sin spinner) y a partir de ahí vive de sí misma (CEO,
+  // 2026-12-17: "confirmo pero no se quita la propuesta hasta reabrir la
+  // app"). Esta pantalla no es un StreamBuilder como la pestaña Cita del
+  // trabajo -- items llega de un Future ya resuelto -- así que sin esta
+  // recarga explícita, tras confirmar/rechazar/proponer otra fecha la
+  // tarjeta seguía enseñando el estado viejo hasta cerrar y reabrir la app.
+  late List<CitaPendienteHogar> _items = widget.items;
+
+  Future<void> _recargar() async {
+    final frescos = await ElementoService.citasPendientes(widget.casa.id);
+    if (mounted) setState(() => _items = frescos);
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final casa = widget.casa;
+    final items = _items;
     return Scaffold(
       appBar: AppBar(
         title: Text(
@@ -140,6 +162,7 @@ class CitasPendientesScreen extends StatelessWidget {
                             profesionalUid: item.profesionalUid,
                             cita: item.cita,
                             rol: RolEnTrabajo.propietario,
+                            onRespondido: _recargar,
                           ),
                         ],
                       ),

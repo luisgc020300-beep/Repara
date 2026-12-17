@@ -138,12 +138,23 @@ class CitaCard extends StatefulWidget {
     required this.cita,
     required this.rol,
     this.registroCerrado = false,
+    this.onRespondido,
   });
 
   final String profesionalUid;
   final Cita cita;
   final RolEnTrabajo rol;
   final bool registroCerrado;
+
+  /// Avisa a quien use esta tarjeta FUERA de un StreamBuilder (CEO,
+  /// 2026-12-17: "confirmo pero no desaparece el botón hasta reabrir la
+  /// app") -- en CitaSeccion (pestaña Cita del trabajo) no hace falta,
+  /// porque ese StreamBuilder ya repinta solo con el `cita` fresco; pero
+  /// CitasPendientesScreen construye esta tarjeta a partir de una lista
+  /// estática (un Future, no un stream), así que sin este callback sigue
+  /// enseñando el `cita.estado` viejo aunque el servidor ya haya guardado
+  /// la respuesta.
+  final VoidCallback? onRespondido;
 
   @override
   State<CitaCard> createState() => CitaCardState();
@@ -168,6 +179,7 @@ class CitaCardState extends State<CitaCard> {
         citaId: widget.cita.id,
         confirmar: confirmar,
       );
+      widget.onRespondido?.call();
     } on FirebaseFunctionsException catch (e, st) {
       if (context.mounted) {
         AppError.show(context, e.message ?? 'No se pudo completar la acción.', error: e, stackTrace: st);
@@ -204,6 +216,7 @@ class CitaCardState extends State<CitaCard> {
         citaId: widget.cita.id,
         fecha: fechaHora,
       );
+      widget.onRespondido?.call();
       if (context.mounted) AppError.showSuccess(context, 'Propuesta enviada al profesional.');
     } on FirebaseFunctionsException catch (e, st) {
       if (context.mounted) {
@@ -226,6 +239,7 @@ class CitaCardState extends State<CitaCard> {
     setState(() => _procesando = true);
     try {
       await CitaService.responderContrapropuesta(citaId: widget.cita.id, aceptar: aceptar);
+      widget.onRespondido?.call();
       if (context.mounted) {
         AppError.showSuccess(
           context,
