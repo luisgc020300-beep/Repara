@@ -275,9 +275,44 @@ class _HabitacionCard extends StatelessWidget {
                   : context.colors.brand,
             ),
           ),
-          title: Text(
-            habitacion.nombre,
-            style: Theme.of(context).textTheme.titleMedium,
+          title: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  habitacion.nombre,
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ),
+              PopupMenuButton<_AccionHabitacion>(
+                icon: Icon(Icons.more_vert, color: context.colors.inkMuted),
+                onSelected: (accion) {
+                  switch (accion) {
+                    case _AccionHabitacion.renombrar:
+                      _renombrar(context);
+                    case _AccionHabitacion.eliminar:
+                      _eliminar(context);
+                  }
+                },
+                itemBuilder: (ctx) => [
+                  const PopupMenuItem(
+                    value: _AccionHabitacion.renombrar,
+                    child: ListTile(
+                      leading: Icon(Icons.edit_outlined),
+                      title: Text('Renombrar'),
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                  ),
+                  PopupMenuItem(
+                    value: _AccionHabitacion.eliminar,
+                    child: ListTile(
+                      leading: Icon(Icons.delete_outline, color: ctx.colors.errorText),
+                      title: Text('Eliminar', style: TextStyle(color: ctx.colors.errorText)),
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ),
           subtitle: Text(
             subtitulo,
@@ -346,7 +381,67 @@ class _HabitacionCard extends StatelessWidget {
       ),
     );
   }
+
+  Future<void> _renombrar(BuildContext context) async {
+    final nuevoNombre = await AppDialog.promptText(
+      context,
+      title: 'Renombrar habitación',
+      initialValue: habitacion.nombre,
+      confirmLabel: 'Guardar',
+    );
+    if (nuevoNombre == null || nuevoNombre.isEmpty || !context.mounted) return;
+    try {
+      await HabitacionService.renombrar(casa.id, habitacion.id, nuevoNombre);
+    } catch (e, st) {
+      if (context.mounted) {
+        AppError.show(
+          context,
+          'No se pudo renombrar la habitación.',
+          error: e,
+          stackTrace: st,
+        );
+      }
+    }
+  }
+
+  Future<void> _eliminar(BuildContext context) async {
+    // Una habitación con elementos dentro no se deja eliminar -- los
+    // dejaría huérfanos, apuntando a un habitacionId que ya no existe
+    // (mismo criterio que ElementoService.eliminar con registros con
+    // profesional: bloquear en vez de intentar un borrado en cascada desde
+    // el cliente).
+    if (elementos.isNotEmpty) {
+      AppError.show(
+        context,
+        'Esta habitación tiene ${elementos.length} elemento${elementos.length == 1 ? '' : 's'} dentro. '
+        'Muévelos a otra habitación o elimínalos antes de poder eliminar esta.',
+      );
+      return;
+    }
+    final confirmado = await AppDialog.confirm(
+      context,
+      title: 'Eliminar habitación',
+      message: '¿Seguro que quieres eliminar "${habitacion.nombre}"? Esta acción no se puede deshacer.',
+      confirmLabel: 'Eliminar',
+      destructive: true,
+    );
+    if (!confirmado || !context.mounted) return;
+    try {
+      await HabitacionService.eliminar(casa.id, habitacion.id);
+    } catch (e, st) {
+      if (context.mounted) {
+        AppError.show(
+          context,
+          'No se pudo eliminar la habitación.',
+          error: e,
+          stackTrace: st,
+        );
+      }
+    }
+  }
 }
+
+enum _AccionHabitacion { renombrar, eliminar }
 
 /// Fila de un elemento dentro de su habitación -- mismo criterio de aviso
 /// (ámbar cuando la garantía está próxima o la revisión pendiente) que la

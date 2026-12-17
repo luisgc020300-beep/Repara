@@ -32,6 +32,19 @@ class HabitacionService {
     return ref.id;
   }
 
+  static Future<void> renombrar(
+    String casaId,
+    String habitacionId,
+    String nuevoNombre,
+  ) async {
+    await _col(casaId).doc(habitacionId).update({'nombre': nuevoNombre});
+  }
+
+  /// Solo se llama con la habitación ya vacía (comprobado en la UI, misma
+  /// vía que el resto de borrados de este servicio: sin Cloud Function,
+  /// sin subcolecciones propias) -- una habitación con elementos dentro no
+  /// se deja eliminar para no dejarlos huérfanos con un `habitacionId` que
+  /// ya no existe.
   static Future<void> eliminar(String casaId, String habitacionId) async {
     await _col(casaId).doc(habitacionId).delete();
   }
