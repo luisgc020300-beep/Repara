@@ -644,6 +644,38 @@ class _CuerpoConProfesionalState extends State<_CuerpoConProfesional> {
   // documentos del trabajo con el mismo helper que Pro.
   bool _generandoPdf = false;
 
+  // Streams creados una vez (no en build): si se creaban en cada build,
+  // cualquier redibujado los resuscribía, «pagos» volvía a [] un instante y
+  // el Resumen cambiaba de alto mientras se hacía scroll (rebote, CEO
+  // 2026-12-16).
+  late Stream<Elemento?> _elementoStream;
+  late Stream<List<Pago>> _pagosStream;
+
+  void _crearStreams() {
+    _elementoStream = ElementoService.streamElemento(widget.casa.id, widget.elementoId);
+    _pagosStream = PagoService.streamPagos(
+      widget.casa.id,
+      widget.elementoId,
+      widget.registro.id,
+    );
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _crearStreams();
+  }
+
+  @override
+  void didUpdateWidget(covariant _CuerpoConProfesional oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.casa.id != widget.casa.id ||
+        oldWidget.elementoId != widget.elementoId ||
+        oldWidget.registro.id != widget.registro.id) {
+      _crearStreams();
+    }
+  }
+
   Future<void> _descargarPdf(List<Pago> pagos, double totalPagado) async {
     setState(() => _generandoPdf = true);
     try {
@@ -688,11 +720,11 @@ class _CuerpoConProfesionalState extends State<_CuerpoConProfesional> {
     final onRechazarFinalizacion = widget.onRechazarFinalizacion;
     final onCompartirResumen = widget.onCompartirResumen;
     return StreamBuilder<Elemento?>(
-      stream: ElementoService.streamElemento(casa.id, elementoId),
+      stream: _elementoStream,
       builder: (context, elementoSnap) {
         final elemento = elementoSnap.data;
         return StreamBuilder<List<Pago>>(
-          stream: PagoService.streamPagos(casa.id, elementoId, registro.id),
+          stream: _pagosStream,
           builder: (context, pagosSnap) {
             final pagos = pagosSnap.data ?? [];
             final totalPagado = pagos.fold<double>(
@@ -938,7 +970,7 @@ class _ResumenTab extends StatelessWidget {
     final contactosPro = registro.profesionalUid == null
         ? registro.listaProfesionales
         : registro.profesionales;
-    return ListView(
+    return SingleChildScrollView(
       // Física de scroll firme, sin rebote elástico (CEO, noviembre 2026:
       // "al llegar al final se queda bloqueada y empieza a botar, no puedo
       // hacer scroll" -- específicamente en trabajos con profesional, que
@@ -950,7 +982,15 @@ class _ResumenTab extends StatelessWidget {
       // bucle por completo, sin rebote que pueda quedarse atascado.
       physics: const ClampingScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-      children: [
+      // Column en vez de ListView (CEO, 2026-12-16: seguía rebotando al
+      // final): ListView construye y destruye las secciones según entran y
+      // salen de pantalla, y cada sección con StreamBuilder vuelve a nacer
+      // «cargando» con otro alto -- el final de la lista cambia de sitio
+      // mientras estás en él y la pantalla oscila. Con Column todas las
+      // secciones se construyen una vez y mantienen su alto.
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
         // "terminado"/"archivado"/"pendienteConfirmacion" nunca son opción
         // de este desplegable (auditoría de seguridad, octubre 2026):
         // "Finalizar"/"Confirmar"/"Todavía no" son las únicas puertas -- el
@@ -1160,6 +1200,7 @@ class _ResumenTab extends StatelessWidget {
           ),
         ),
       ],
+      ),
     );
   }
 }

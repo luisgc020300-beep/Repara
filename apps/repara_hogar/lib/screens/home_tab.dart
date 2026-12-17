@@ -29,23 +29,13 @@ import 'package:repara_ui/ios_list.dart';
 import 'elemento_detail_screen.dart';
 import 'elemento_para_solicitud.dart';
 import 'citas_pendientes_screen.dart';
+import 'expediente_vivienda_screen.dart';
 import 'garantias_proximas_screen.dart';
 import 'gestionar_vivienda_screen.dart';
 import 'menu_anadir.dart';
 import 'registro_detail_screen.dart' show RegistroDetailScreen;
 import 'revisiones_pendientes_screen.dart';
 import 'trabajos_pendientes_screen.dart';
-
-// Acento verde salvia solo para la tarjeta "En curso" (CEO, 2026-12-11:
-// sustituye al morado #8B7FD1, que no pegaba con la paleta y en modo claro
-// no llegaba a 4.5:1 de contraste) -- no es un token de ReparaColors porque
-// no tiene ningún significado semántico propio (ni éxito, ni aviso, ni
-// error), es puramente decorativo. Un tono por modo: el oscuro se lee mal
-// sobre fondo negro y el claro, sobre fondo claro.
-Color _colorEnCurso(BuildContext context) =>
-    Theme.of(context).brightness == Brightness.dark
-        ? const Color(0xFF9DBB86)
-        : const Color(0xFF536C42);
 
 // Rediseño de Inicio (CEO, 2026-12-16, demo aprobada «Repara Hogar ·
 // Inicio»): cabecera con foto grande de una casa, «Hola, <nombre>» y el
@@ -764,8 +754,11 @@ class _ResumenCasaState extends State<_ResumenCasa> {
                   Expanded(
                     child: _StatCard(
                       icon: Icons.verified_user_outlined,
-                      iconColor: context.colors.brand,
-                      numero: garantiasTotal.length,
+                      escudo: true,
+                      fondo: 1,
+                      // Garantías EN VIGOR (CEO, 2026-12-16): una sola cifra
+                      // en Inicio; las caducadas siguen en cada elemento.
+                      numero: garantiasEnVigor.length,
                       etiqueta: 'Garantías',
                       destacado: garantias.isNotEmpty,
                       onTap: () => Navigator.push(
@@ -773,8 +766,8 @@ class _ResumenCasaState extends State<_ResumenCasa> {
                         MaterialPageRoute(
                           builder: (_) => GarantiasProximasScreen(
                             casa: casa,
-                            elementos: garantiasTotal,
-                            titulo: 'Todas las garantías',
+                            elementos: garantiasEnVigor,
+                            titulo: 'Garantías en vigor',
                           ),
                         ),
                       ),
@@ -784,7 +777,7 @@ class _ResumenCasaState extends State<_ResumenCasa> {
                   Expanded(
                     child: _StatCard(
                       icon: Icons.build_outlined,
-                      iconColor: context.colors.warning,
+                      fondo: 2,
                       numero: revisionesTotal.length,
                       etiqueta: 'Revisiones',
                       destacado: revisiones.isNotEmpty,
@@ -803,8 +796,8 @@ class _ResumenCasaState extends State<_ResumenCasa> {
                   const SizedBox(width: 10),
                   Expanded(
                     child: _StatCard(
-                      icon: Icons.schedule_outlined,
-                      iconColor: _colorEnCurso(context),
+                      icon: Icons.history,
+                      fondo: 3,
                       numero: pendientes.length,
                       etiqueta: 'En curso',
                       destacado: pendientes.isNotEmpty,
@@ -823,8 +816,8 @@ class _ResumenCasaState extends State<_ResumenCasa> {
                   Expanded(
                     child: _StatCard(
                       key: const ValueKey('inicio-tarjeta-citas'),
-                      icon: Icons.calendar_today_outlined,
-                      iconColor: context.colors.brand,
+                      icon: Icons.calendar_month_outlined,
+                      fondo: 4,
                       numero: citas.length,
                       etiqueta: 'Citas',
                       destacado: citas.isNotEmpty,
@@ -841,14 +834,16 @@ class _ResumenCasaState extends State<_ResumenCasa> {
                   ),
                 ],
               ),
+              // Orden (CEO, 2026-12-16): tarjetas, expediente, aviso y el
+              // buscador justo encima de los elementos que filtra.
+              const SizedBox(height: ReparaSpace.s4),
+              _TarjetaExpediente(casa: casa),
               if (avisoMasUrgente != null) ...[
                 const SizedBox(height: ReparaSpace.s4),
                 _BannerAviso(casa: casa, aviso: avisoMasUrgente),
               ],
               const SizedBox(height: ReparaSpace.s4),
               widget.buscador,
-              const SizedBox(height: ReparaSpace.s5),
-              _AccesosRapidos(casa: casa, garantiasEnVigor: garantiasEnVigor),
             ],
           );
         },
@@ -890,100 +885,40 @@ class _Buscador extends StatelessWidget {
   }
 }
 
-/// «Tus accesos rápidos» (rediseño de Inicio, CEO 2026-12-16): la vivienda
-/// (abre Tu vivienda: documentos, expediente, miembros...) y las garantías
-/// en vigor. «Ver todos» abre también Tu vivienda, que es donde están
-/// todos los accesos de la casa.
-class _AccesosRapidos extends StatelessWidget {
-  const _AccesosRapidos({required this.casa, required this.garantiasEnVigor});
+/// Acceso al expediente completo de la vivienda, con la foto de la
+/// cabecera (CEO, 2026-12-16): sustituye a «Tus accesos rápidos», que
+/// repetían Garantías y la pestaña Casa.
+class _TarjetaExpediente extends StatelessWidget {
+  const _TarjetaExpediente({required this.casa});
 
   final Casa casa;
-  final List<Elemento> garantiasEnVigor;
-
-  void _abrirVivienda(BuildContext context) => Navigator.push(
-    context,
-    MaterialPageRoute(builder: (_) => GestionarViviendaScreen(casa: casa)),
-  );
 
   @override
   Widget build(BuildContext context) {
-    final n = garantiasEnVigor.length;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            Expanded(
-              child: Text(
-                'Tus accesos rápidos',
-                style: Theme.of(context).textTheme.headlineSmall,
-              ),
-            ),
-            TextButton(
-              onPressed: () => _abrirVivienda(context),
-              child: const Text('Ver todos ›'),
-            ),
-          ],
-        ),
-        const SizedBox(height: ReparaSpace.s2),
-        _TarjetaAcceso(
-          key: const ValueKey('inicio-acceso-vivienda'),
-          miniatura: ClipRRect(
-            borderRadius: BorderRadius.circular(12),
-            child: Image.asset(
-              fondoCabeceraSegunTema(context),
-              width: 96,
-              height: 58,
-              fit: BoxFit.cover,
-              cacheWidth: 288,
-              errorBuilder: (context, error, stackTrace) => Container(
-                width: 96,
-                height: 58,
-                color: context.colors.brandTint,
-                child: Icon(Icons.house_outlined, color: context.colors.brand),
-              ),
-            ),
-          ),
-          titulo: 'Vivienda',
-          subtitulo: casa.nombre,
-          onTap: () => _abrirVivienda(context),
-        ),
-        const SizedBox(height: ReparaSpace.s3),
-        _TarjetaAcceso(
-          key: const ValueKey('inicio-acceso-garantias'),
-          miniatura: SizedBox(
-            width: 96,
-            child: Center(
-              child: Container(
-                width: 52,
-                height: 52,
-                decoration: BoxDecoration(
-                  color: context.colors.brandTint,
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  Icons.verified_user,
-                  size: 28,
-                  color: context.colors.brand,
-                ),
-              ),
-            ),
-          ),
-          titulo: 'Garantías activas',
-          subtitulo: '$n en vigor',
-          onTap: () => Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (_) => GarantiasProximasScreen(
-                casa: casa,
-                elementos: garantiasEnVigor,
-                titulo: 'Garantías activas',
-              ),
-            ),
+    return _TarjetaAcceso(
+      key: const ValueKey('inicio-acceso-expediente'),
+      miniatura: ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: Image.asset(
+          fondoCabeceraSegunTema(context),
+          width: 116,
+          height: 76,
+          fit: BoxFit.cover,
+          cacheWidth: 348,
+          errorBuilder: (context, error, stackTrace) => Container(
+            width: 116,
+            height: 76,
+            color: context.colors.brandTint,
+            child: Icon(Icons.house_outlined, color: context.colors.brand),
           ),
         ),
-      ],
+      ),
+      titulo: 'Expediente de tu vivienda',
+      subtitulo: casa.nombre,
+      onTap: () => Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => ExpedienteViviendaScreen(casa: casa)),
+      ),
     );
   }
 }
@@ -1023,16 +958,28 @@ class _TarjetaAcceso extends StatelessWidget {
                     children: [
                       Text(
                         titulo,
-                        style: Theme.of(context).textTheme.titleMedium,
+                        style: Theme.of(context).textTheme.titleMedium
+                            ?.copyWith(fontWeight: FontWeight.w700, fontSize: 17),
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        subtitulo,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          color: context.colors.inkMuted,
-                        ),
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.home_outlined,
+                            size: 15,
+                            color: context.colors.inkMuted,
+                          ),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Text(
+                              subtitulo,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.bodyMedium
+                                  ?.copyWith(color: context.colors.inkMuted),
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
@@ -1077,7 +1024,7 @@ double _alturaBloqueSaludoCabecera(TextScaler textScaler) =>
     4 +
     textScaler.scale(15) * 1.35 + // «Tu hogar, siempre en orden»
     14 +
-    44 + // selector de vivienda
+    _altoSelectorVivienda + // selector de vivienda
     8 + // aire bajo el selector (CEO 2026-12-16: menos que antes, se veía
     // demasiado espacio en blanco hasta la fila de iconos)
     radioHojaInicio; // la hoja se monta sobre la foto
@@ -1207,7 +1154,10 @@ class _CabeceraNavy extends StatelessWidget {
                 Image.asset(
                   fondoCabeceraSegunTema(context),
                   fit: BoxFit.cover,
-                  alignment: Alignment.topCenter,
+                  // Centrada, como antes del rediseño (CEO, 2026-12-16): con
+                  // topCenter solo se veían el cielo y el árbol, y la casa
+                  // quedaba cortada.
+                  alignment: Alignment.center,
                   gaplessPlayback: true,
                   filterQuality: FilterQuality.medium,
                   // Degradado de marca si el recurso no está disponible
@@ -1320,23 +1270,12 @@ class _CabeceraNavy extends StatelessWidget {
                                           child: Row(
                                             mainAxisSize: MainAxisSize.min,
                                             children: [
+                                              // Solo la casa, sin la palabra
+                                              // «REPARA» (CEO, 2026-12-16).
                                               const Icon(
                                                 Icons.home_outlined,
                                                 color: Colors.white,
                                                 size: 32,
-                                              ),
-                                              const SizedBox(width: 8),
-                                              Opacity(
-                                                opacity: 1 - opacidadTitulo,
-                                                child: const Text(
-                                                  'REPARA',
-                                                  style: TextStyle(
-                                                    color: Colors.white,
-                                                    fontSize: 20,
-                                                    fontWeight: FontWeight.w600,
-                                                    letterSpacing: 3,
-                                                  ),
-                                                ),
                                               ),
                                             ],
                                           ),
@@ -1438,8 +1377,9 @@ class _CabeceraNavy extends StatelessWidget {
   }
 }
 
-/// Círculo translúcido de 44 pt para notificaciones y ajustes (los botones
-/// de siempre, BotonNotificaciones y BotonAjustes, con su punto/contador).
+/// Zona de 44 pt para notificaciones y ajustes (los botones de siempre,
+/// BotonNotificaciones y BotonAjustes, con su punto/contador). Iconos
+/// blancos sin círculo de fondo (CEO, 2026-12-16).
 class _BotonCircularCabecera extends StatelessWidget {
   const _BotonCircularCabecera({required this.child});
 
@@ -1447,14 +1387,9 @@ class _BotonCircularCabecera extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return SizedBox(
       width: 44,
       height: 44,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: Colors.white.withValues(alpha: 0.18),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.35)),
-      ),
       child: IconTheme.merge(
         data: const IconThemeData(color: Colors.white, size: 22),
         child: Center(child: child),
@@ -1464,6 +1399,10 @@ class _BotonCircularCabecera extends StatelessWidget {
 }
 
 const _valorAnadirVivienda = '__anadir_vivienda__';
+
+/// Alto de la píldora de la vivienda (también cuenta en el alto de la
+/// cabecera, ver [_alturaBloqueSaludoCabecera]).
+const double _altoSelectorVivienda = 36;
 
 /// Píldora translúcida con la vivienda actual (rediseño de Inicio, CEO
 /// 2026-12-16). Al tocarla se despliega un menú con todas las viviendas
@@ -1624,14 +1563,15 @@ class _SelectorViviendaState extends State<_SelectorVivienda> {
         child: InkWell(
           onTap: _abrir,
           child: SizedBox(
-            height: 44,
+            // Más baja (CEO, 2026-12-16): 36 en vez de 44.
+            height: _altoSelectorVivienda,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 0, 16, 0),
+              padding: const EdgeInsets.fromLTRB(12, 0, 14, 0),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(Icons.home_rounded, color: Colors.white, size: 20),
-                  const SizedBox(width: 10),
+                  const Icon(Icons.location_on, color: Colors.white, size: 18),
+                  const SizedBox(width: 8),
                   Flexible(
                     child: Text(
                       widget.casa.nombre,
@@ -1762,15 +1702,25 @@ class _BannerAviso extends StatelessWidget {
     };
     // Franja ámbar con bombilla y flecha (rediseño de Inicio, CEO
     // 2026-12-16); el mensaje y el destino son los de siempre.
+    // Azul informativo, como la referencia del CEO (2026-12-16); ámbar solo
+    // si ya ha caducado o está atrasado, para no perder la urgencia.
     final oscuro = Theme.of(context).brightness == Brightness.dark;
+    final urgente = dias <= 0;
     final colorTexto = oscuro
-        ? context.colors.warningText
+        ? (urgente ? context.colors.warningText : context.colors.ink)
         : const Color(0xFF2A2F38);
+    final colorBombilla = urgente
+        ? const Color(0xFFF5B82E)
+        : context.colors.brand;
     return Material(
       key: const ValueKey('inicio-aviso'),
-      color: oscuro
-          ? context.colors.warning.withValues(alpha: 0.18)
-          : const Color(0xFFFCEFD8),
+      color: urgente
+          ? (oscuro
+                ? context.colors.warning.withValues(alpha: 0.18)
+                : const Color(0xFFFCEFD8))
+          : (oscuro
+                ? context.colors.brand.withValues(alpha: 0.22)
+                : const Color(0xFFE3EDFB)),
       borderRadius: BorderRadius.circular(14),
       child: InkWell(
         borderRadius: BorderRadius.circular(14),
@@ -1791,10 +1741,10 @@ class _BannerAviso extends StatelessWidget {
                   label: icono == Icons.verified_outlined
                       ? 'Aviso de garantía'
                       : 'Aviso de revisión',
-                  child: const Icon(
-                    Icons.lightbulb,
+                  child: Icon(
+                    urgente ? Icons.lightbulb : Icons.lightbulb_outline,
                     size: 24,
-                    color: Color(0xFFF5B82E),
+                    color: colorBombilla,
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -1831,29 +1781,42 @@ class _StatCard extends StatelessWidget {
   const _StatCard({
     super.key,
     required this.icon,
-    required this.iconColor,
     required this.numero,
     required this.etiqueta,
     required this.destacado,
+    required this.fondo,
     required this.onTap,
+    this.escudo = false,
   });
 
   final IconData icon;
-  final Color iconColor;
   final int numero;
   final String etiqueta;
   final bool destacado;
+
+  /// 1..4: recorte desenfocado de la foto de la cabecera (día/noche según
+  /// el tema) -- assets/images/inicio_tarjeta_<n>_<dia|noche>.jpg.
+  final int fondo;
   final VoidCallback onTap;
+
+  /// Garantías: escudo marino relleno con el contorno y el check en blanco.
+  final bool escudo;
 
   @override
   Widget build(BuildContext context) {
-    // Tarjeta de la demo aprobada (CEO, 2026-12-16): icono + nombre; el
-    // número de siempre se conserva discreto, en una pastilla pequeña en
-    // la esquina (en el color de la métrica si hay algo que mirar).
+    // Tarjeta con foto (CEO, 2026-12-16, sobre su referencia): recorte
+    // desenfocado de la casa, velo oscuro, icono y nombre en blanco, sin
+    // flecha. El número de siempre, discreto en una pastilla blanca.
+    final oscuro = Theme.of(context).brightness == Brightness.dark;
+    final asset =
+        'assets/images/inicio_tarjeta_${fondo}_${oscuro ? 'noche' : 'dia'}.jpg';
+    const sombra = [Shadow(color: Color(0x99000000), blurRadius: 6)];
     return Material(
-      color: iconColor.withValues(alpha: 0.10),
+      color: context.colors.brandStrong,
       borderRadius: BorderRadius.circular(16),
       clipBehavior: Clip.antiAlias,
+      elevation: 2,
+      shadowColor: Colors.black.withValues(alpha: 0.25),
       child: InkWell(
         onTap: onTap,
         child: Semantics(
@@ -1861,26 +1824,65 @@ class _StatCard extends StatelessWidget {
           button: true,
           excludeSemantics: true,
           child: SizedBox(
-            height: 84,
+            height: 92,
             child: Stack(
+              fit: StackFit.expand,
               children: [
+                Image.asset(
+                  asset,
+                  fit: BoxFit.cover,
+                  gaplessPlayback: true,
+                  errorBuilder: (context, error, stackTrace) =>
+                      const SizedBox.shrink(),
+                ),
+                const DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Color(0x59000000), Color(0x8C000000)],
+                    ),
+                  ),
+                ),
                 Center(
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 4),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(icon, size: 28, color: iconColor),
+                        if (escudo)
+                          SizedBox(
+                            width: 32,
+                            height: 32,
+                            child: Stack(
+                              alignment: Alignment.center,
+                              children: [
+                                Icon(
+                                  Icons.shield,
+                                  size: 30,
+                                  color: context.colors.brandStrong,
+                                ),
+                                const Icon(
+                                  Icons.verified_user_outlined,
+                                  size: 32,
+                                  color: Colors.white,
+                                ),
+                              ],
+                            ),
+                          )
+                        else
+                          Icon(icon, size: 30, color: Colors.white, shadows: sombra),
                         const SizedBox(height: 8),
                         FittedBox(
                           fit: BoxFit.scaleDown,
                           child: Text(
                             etiqueta,
                             maxLines: 1,
-                            style: TextStyle(
+                            style: const TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
-                              color: context.colors.ink,
+                              color: Colors.white,
+                              shadows: sombra,
                             ),
                           ),
                         ),
@@ -1899,8 +1901,8 @@ class _StatCard extends StatelessWidget {
                       ),
                       decoration: BoxDecoration(
                         color: destacado
-                            ? iconColor
-                            : iconColor.withValues(alpha: 0.16),
+                            ? Colors.white
+                            : Colors.white.withValues(alpha: 0.28),
                         borderRadius: BorderRadius.circular(ReparaRadius.pill),
                       ),
                       child: Text(
@@ -1909,7 +1911,9 @@ class _StatCard extends StatelessWidget {
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
                           height: 1.3,
-                          color: destacado ? Colors.white : iconColor,
+                          color: destacado
+                              ? context.colors.brandStrong
+                              : Colors.white,
                         ),
                       ),
                     ),
