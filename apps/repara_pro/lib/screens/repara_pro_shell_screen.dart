@@ -13,8 +13,10 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:repara_core/push_pendiente.dart';
 
 import '../services/fcm_service.dart';
+import '../services/notificacion_router_pro.dart';
 import 'agenda_pro_tab.dart';
 import 'clientes_pro_tab.dart';
 import 'control_economico_pro_tab.dart';
@@ -68,10 +70,16 @@ class _ReparaProShellScreenState extends State<ReparaProShellScreen> {
     // así que no hace falta ningún retraso.
     unawaited(FcmService.inicializar());
     ReparaProShellScreen.pestanaSolicitada.addListener(_aplicarPestanaSolicitada);
+    // Push tocada con la app cerrada o en segundo plano (QA 2026-12-21,
+    // M-2): main.dart solo la guarda; aquí ya hay sesión y perfil, así que
+    // se abre su destino tras el primer frame. consumir() la vacía: una
+    // sola navegación por push.
+    PushPendiente.escuchar(_abrirPushPendiente);
   }
 
   @override
   void dispose() {
+    PushPendiente.dejarDeEscuchar(_abrirPushPendiente);
     ReparaProShellScreen.pestanaSolicitada.removeListener(_aplicarPestanaSolicitada);
     _pageController.dispose();
     super.dispose();
@@ -88,6 +96,24 @@ class _ReparaProShellScreenState extends State<ReparaProShellScreen> {
         if (mounted && _pageController.hasClients) _pageController.jumpToPage(indice);
       });
     }
+  }
+
+  void _abrirPushPendiente() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final datos = PushPendiente.consumir();
+      final tipo = datos?['tipo'];
+      if (datos == null || tipo is! String) return;
+      unawaited(abrirDestinoNotificacionPro(
+        context,
+        tipo: tipo,
+        casaId: datos['casaId'] as String?,
+        elementoId: datos['elementoId'] as String?,
+        registroId: datos['registroId'] as String?,
+        pagoId: datos['pagoId'] as String?,
+      ));
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   void _onPageChanged(int i) => setState(() => _index = i);

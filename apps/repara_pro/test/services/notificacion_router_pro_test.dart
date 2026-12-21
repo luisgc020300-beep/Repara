@@ -26,6 +26,7 @@ import 'package:repara_core/notificacion_service.dart';
 import 'package:repara_core/pago_service.dart';
 import 'package:repara_core/presupuesto_service.dart';
 import 'package:repara_core/profesional_service.dart';
+import 'package:repara_core/push_pendiente.dart';
 import 'package:repara_core/registro_service.dart';
 import 'package:repara_pro/screens/repara_pro_shell_screen.dart';
 import 'package:repara_pro/services/cliente_profesional_service.dart';
@@ -118,6 +119,7 @@ void main() {
   tearDown(() {
     _limpiarOverrides();
     ReparaProShellScreen.pestanaSolicitada.value = null;
+    PushPendiente.debugReiniciar();
   });
 
   testWidgets(
@@ -186,6 +188,32 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('login'), findsOneWidget);
       expect(find.byType(ReparaProShellScreen), findsNothing);
+    },
+  );
+
+  // QA 2026-12-21 (M-2): push tocada con la app cerrada -- main() la guarda
+  // antes de que exista el shell y el shell la abre al montarse.
+  testWidgets(
+    'una push guardada antes de montar el shell se abre al montarlo, una sola vez',
+    (tester) async {
+      final db = FakeFirebaseFirestore();
+      await db.collection('users').doc(_uid).set({'registrosProRefs': []});
+      _aplicarOverrides(db);
+
+      PushPendiente.guardar({'tipo': 'invitacion_hogar_rechazada'}, id: 'm1');
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildReparaLightTheme(),
+          home: const ReparaProShellScreen(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final bottomNav = tester.widget<BottomNavigationBar>(
+        find.byType(BottomNavigationBar),
+      );
+      expect(bottomNav.currentIndex, 1);
+      expect(PushPendiente.hayPendiente, isFalse);
     },
   );
 }
