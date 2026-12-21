@@ -14,7 +14,7 @@
          así que no se pide más precisión de la que se va a usar. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
     <application
-        android:label="repara_hogar"
+        android:label="Repara Hogar"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity
