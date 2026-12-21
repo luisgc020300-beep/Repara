@@ -16,6 +16,7 @@ const crypto = require('crypto');
 const { sanearSugerenciaDocumento } = require('./sugerencia_documento');
 const finTrabajo = require('./finalizar_trabajo');
 const origenDocumento = require('./origen_documento');
+const { parsearInstanteCita, formatearFechaCita } = require('./fechas_cita');
 
 // Guard idempotente (noviembre 2026): en producción nunca hay una app por
 // defecto ya creada, así que esto sigue llamando a initializeApp() exacto
@@ -3765,12 +3766,14 @@ exports.proponerOtraFechaCita = onCall({ region: REGION }, async (request) => {
   const uid = request.auth.uid;
   const { profesionalUid, citaId, fecha, horaFin } = request.data || {};
   if (!profesionalUid || !citaId || !fecha) throw new HttpsError('invalid-argument', 'Faltan datos.');
-  const fechaDate = new Date(fecha);
-  if (Number.isNaN(fechaDate.getTime())) throw new HttpsError('invalid-argument', 'Fecha inválida.');
+  // Instante absoluto (ISO con zona o milisegundos); un ISO sin zona de una
+  // app antigua se lee como hora de España (auditoría 2026-12-21, B2).
+  const fechaDate = parsearInstanteCita(fecha);
+  if (!fechaDate) throw new HttpsError('invalid-argument', 'Fecha inválida.');
   let horaFinDate = null;
   if (horaFin) {
-    horaFinDate = new Date(horaFin);
-    if (Number.isNaN(horaFinDate.getTime())) throw new HttpsError('invalid-argument', 'Hora de fin inválida.');
+    horaFinDate = parsearInstanteCita(horaFin);
+    if (!horaFinDate) throw new HttpsError('invalid-argument', 'Hora de fin inválida.');
   }
 
   const ref = db.collection('profesionales').doc(profesionalUid).collection('citas').doc(citaId);
@@ -3858,7 +3861,7 @@ exports.onCitaEscrita = onDocumentWritten(
 
     const casaSnap = await db.collection('casas').doc(datos.casaId).get();
     const fechaTexto = accion !== 'cancelada' && after?.fecha
-      ? after.fecha.toDate().toLocaleDateString('es-ES', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })
+      ? formatearFechaCita(after.fecha.toDate())
       : null;
     const mensaje = mensajeCitaCompartida(accion, datos.registroTitulo, fechaTexto);
     const tipoNotificacion = {
