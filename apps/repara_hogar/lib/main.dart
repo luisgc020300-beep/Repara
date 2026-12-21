@@ -6,11 +6,9 @@
 // Notificaciones push (FCM): el permiso y el guardado de token ocurren en
 // FcmService.inicializar() (llamado desde CasaShellScreen); el enrutamiento
 // al tocar una notificacion push con la app en frio/segundo plano (sistema
-// de notificaciones activas, noviembre 2026) se cablea aqui, trasplantado
-// del mismo patron ya validado en lib/main.dart del monolito -- navigatorKey
-// porque no hay BuildContext propio cuando la app se abre directamente
-// desde una notificacion (proceso frio).
-import 'dart:async';
+// de notificaciones activas, noviembre 2026): main() solo guarda el destino
+// en PushPendiente y CasaShellScreen lo abre cuando ya hay sesion y casa
+// (QA 2026-12-21, M-2).
 import 'dart:ui';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -29,6 +27,7 @@ import 'package:repara_core/aceptacion_legal.dart';
 import 'package:repara_core/analytics_service.dart';
 import 'package:repara_core/claims_sync.dart';
 import 'package:repara_core/design_tokens.dart';
+import 'package:repara_core/push_pendiente.dart';
 import 'package:repara_core/theme_controller.dart';
 import 'package:repara_ui/keyboard_dismiss_bar.dart';
 import 'package:repara_ui/legal/aceptacion_legal_gate.dart';
@@ -38,26 +37,16 @@ import 'firebase_options.dart';
 import 'screens/casa_gate_screen.dart';
 import 'screens/casa_shell_screen.dart' show homeRouteObserver;
 import 'services/casa_service.dart';
-import 'services/notificacion_router_hogar.dart';
 
 final navigatorKey = GlobalKey<NavigatorState>();
 
-// Push tocada con la app en segundo plano, o que abre la app desde frio --
-// misma ruta que la lista interna (notificacion_router_hogar.dart), para no
-// duplicar la logica de navegacion.
-Future<void> _abrirDestinoPush(RemoteMessage message) async {
-  final context = navigatorKey.currentContext;
-  final data = message.data;
-  final tipo = data['tipo'] as String?;
-  if (context == null || tipo == null) return;
-  await abrirDestinoNotificacionHogar(
-    context,
-    tipo: tipo,
-    casaId: data['casaId'] as String?,
-    elementoId: data['elementoId'] as String?,
-    registroId: data['registroId'] as String?,
-    pagoId: data['pagoId'] as String?,
-  );
+// Push tocada con la app en segundo plano, o que abre la app desde frío
+// (QA 2026-12-21, M-2): aquí solo se GUARDA el destino. Con la app cerrada
+// esto corre antes de runApp, sin Navigator ni sesión cargada; lo abre el
+// shell tras su primer frame (o en el siguiente, si ya estaba montado) con
+// la misma ruta que la lista interna (notificacion_router_hogar.dart).
+void _guardarDestinoPush(RemoteMessage message) {
+  PushPendiente.guardar(message.data, id: message.messageId);
 }
 
 const bool _usarEmulador = bool.fromEnvironment('USE_EMULATOR');
@@ -117,9 +106,9 @@ void main() async {
   );
 
   // Push tocada con la app en segundo plano, o que abre la app desde frio.
-  FirebaseMessaging.onMessageOpenedApp.listen(_abrirDestinoPush);
+  FirebaseMessaging.onMessageOpenedApp.listen(_guardarDestinoPush);
   final mensajeInicial = await FirebaseMessaging.instance.getInitialMessage();
-  if (mensajeInicial != null) unawaited(_abrirDestinoPush(mensajeInicial));
+  if (mensajeInicial != null) _guardarDestinoPush(mensajeInicial);
 
   runApp(ReparaHogarApp(themeController: themeController));
 }
