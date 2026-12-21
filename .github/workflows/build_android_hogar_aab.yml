@@ -62,10 +62,7 @@ jobs:
           } > android/key.properties
           chmod 600 android/upload-keystore.jks android/key.properties
       - name: Build AAB
-        # Flutter 3.50.1 exige Gradle >= 9.3.1 y el proyecto usa 8.14 (AGP 8.11.1).
-        # Subir Gradle/AGP es un cambio de stack que se hará tras publicar; de
-        # momento se usa el flag oficial para saltar solo esa validación.
-        run: flutter build appbundle --release --build-number=${{ github.run_number }} --android-skip-build-dependency-validation
+        run: flutter build appbundle --release --build-number=${{ github.run_number }}
       - name: Comprobar que el AAB no está firmado con la clave debug
         run: |
           set -euo pipefail
