@@ -52,3 +52,8 @@ firebase-debug.*.log
 # Node (Cloud Functions + tests de seguridad del emulador)
 node_modules/
 firestore-tests/firestore-debug.log
+
+# Firma de Android: el repo es público, nunca subir claves ni sus contraseñas.
+key.properties
+*.jks
+*.keystore
