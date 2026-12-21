@@ -27,13 +27,12 @@ subprojects {
         }
         // Algunos plugins (p. ej. file_picker) compilan contra android-34 y
         // flutter_plugin_android_lifecycle exige compileSdk >= 36.
-        afterEvaluate {
-            extensions.findByType(com.android.build.api.dsl.LibraryExtension::class.java)?.let { android ->
+        extensions.findByType(com.android.build.api.variant.LibraryAndroidComponentsExtension::class.java)
+            ?.finalizeDsl { android ->
                 if ((android.compileSdk ?: 0) < 36) {
                     android.compileSdk = 36
                 }
             }
-        }
     }
 }
 subprojects {
