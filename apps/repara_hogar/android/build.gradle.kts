@@ -15,6 +15,18 @@ subprojects {
     val newSubprojectBuildDir: Directory = newBuildDir.dir(project.name)
     project.layout.buildDirectory.value(newSubprojectBuildDir)
 }
+// AGP 9 + android.builtInKotlin=false (plantilla de Flutter 3.50.1): algunos
+// plugins (FlutterFire: storage, analytics, app_check...) solo aplican
+// kotlin-android si AGP < 9, y Flutter no lo aplica por ellos porque ve
+// "kotlin-android" en el texto de su build.gradle. Sin esto, sus clases Kotlin
+// no se compilan (GeneratedPluginRegistrant: cannot find symbol).
+subprojects {
+    pluginManager.withPlugin("com.android.library") {
+        if (file("src/main/kotlin").exists()) {
+            pluginManager.apply("org.jetbrains.kotlin.android")
+        }
+    }
+}
 subprojects {
     project.evaluationDependsOn(":app")
 }
