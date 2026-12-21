@@ -1,0 +1,89 @@
+name: Build Android AAB (Hogar)
+# Genera el AAB de REPARA Hogar firmado con la clave de SUBIDA (Play App
+# Signing) para la prueba cerrada de Google Play. El repo es público: la clave
+# y sus contraseñas solo existen como secrets de GitHub y se borran del runner
+# al terminar.
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - release/android-hogar
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build_aab:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/repara_hogar
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          flutter-version: '3.50.1'
+          cache: true
+      # repara_core y repara_ui son dependencias path: el pub get de Hogar
+      # ya las resuelve.
+      - name: Flutter pub get
+        run: flutter pub get
+      - name: Preparar keystore de subida
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          faltan=""
+          [ -n "${KEYSTORE_BASE64}" ] || faltan="$faltan ANDROID_UPLOAD_KEYSTORE_BASE64"
+          [ -n "${KEYSTORE_PASSWORD}" ] || faltan="$faltan ANDROID_UPLOAD_KEYSTORE_PASSWORD"
+          [ -n "${KEY_ALIAS}" ] || faltan="$faltan ANDROID_UPLOAD_KEY_ALIAS"
+          [ -n "${KEY_PASSWORD}" ] || faltan="$faltan ANDROID_UPLOAD_KEY_PASSWORD"
+          if [ -n "$faltan" ]; then
+            echo "::error::Faltan secrets de firma:$faltan. No se genera un AAB firmado con la clave debug."
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > android/upload-keystore.jks
+          # storeFile es relativo a apps/repara_hogar/android (ver build.gradle.kts).
+          {
+            printf 'storeFile=upload-keystore.jks\n'
+            printf 'storePassword=%s\n' "$KEYSTORE_PASSWORD"
+            printf 'keyAlias=%s\n' "$KEY_ALIAS"
+            printf 'keyPassword=%s\n' "$KEY_PASSWORD"
+          } > android/key.properties
+          chmod 600 android/upload-keystore.jks android/key.properties
+      - name: Build AAB
+        run: flutter build appbundle --release --build-number=${{ github.run_number }}
+      - name: Comprobar que el AAB no está firmado con la clave debug
+        run: |
+          set -euo pipefail
+          AAB=build/app/outputs/bundle/release/app-release.aab
+          CERT=$(keytool -printcert -jarfile "$AAB" 2>&1 || true)
+          if ! echo "$CERT" | grep -q "Owner:"; then
+            echo "::error::El AAB no tiene certificado de firma legible."
+            echo "$CERT"
+            exit 1
+          fi
+          echo "$CERT" | grep -E "Owner:|SHA1:|SHA256:" || true
+          if echo "$CERT" | grep -q "CN=Android Debug"; then
+            echo "::error::El AAB está firmado con la clave debug. Revisa key.properties y los secrets."
+            exit 1
+          fi
+      - name: Upload AAB
+        uses: actions/upload-artifact@v4
+        with:
+          name: repara_hogar_aab
+          path: apps/repara_hogar/build/app/outputs/bundle/release/app-release.aab
+          retention-days: 7
+      - name: Borrar keystore y key.properties
+        if: always()
+        run: rm -f android/upload-keystore.jks android/key.properties
