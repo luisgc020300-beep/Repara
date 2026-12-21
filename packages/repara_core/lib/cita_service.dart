@@ -197,8 +197,10 @@ class CitaService {
     await callable.call<Map<String, dynamic>>({
       'profesionalUid': profesionalUid,
       'citaId': citaId,
-      'fecha': fecha.toIso8601String(),
-      if (horaFin != null) 'horaFin': horaFin.toIso8601String(),
+      // Instante absoluto (UTC con `Z`): sin zona, Cloud Functions (en UTC)
+      // desplazaba la hora 1-2 h (auditoría 2026-12-21, B2).
+      'fecha': fecha.toUtc().toIso8601String(),
+      if (horaFin != null) 'horaFin': horaFin.toUtc().toIso8601String(),
     });
   }
 }

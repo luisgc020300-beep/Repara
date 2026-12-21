@@ -13,8 +13,10 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:repara_core/push_pendiente.dart';
 
 import '../services/fcm_service.dart';
+import '../services/notificacion_router_pro.dart';
 import 'agenda_pro_tab.dart';
 import 'clientes_pro_tab.dart';
 import 'control_economico_pro_tab.dart';
@@ -29,19 +31,37 @@ class ReparaProShellScreen extends StatefulWidget {
   /// notificacion_router_pro.dart).
   final int initialIndex;
 
+  /// Pestaña que debe mostrar el shell ya montado (QA 2026-12-21, M-1). Las
+  /// notificaciones de invitación ya no empujan un shell nuevo con
+  /// `pushAndRemoveUntil(..., (r) => false)` -- eso borraba la ruta raíz
+  /// (sesión, aviso legal, activación) y al cerrar sesión no volvía el
+  /// login. Ahora se vuelve a la raíz con `popUntil(isFirst)` y se pide la
+  /// pestaña aquí. Si el shell aún no está montado, la aplica al montarse.
+  static final pestanaSolicitada = ValueNotifier<int?>(null);
+
+  static void irAPestana(int indice) {
+    pestanaSolicitada.value = null;
+    pestanaSolicitada.value = indice;
+  }
+
   @override
   State<ReparaProShellScreen> createState() => _ReparaProShellScreenState();
 }
 
 class _ReparaProShellScreenState extends State<ReparaProShellScreen> {
-  late int _index = widget.initialIndex;
+  late int _index;
   // Mismo patrón que CasaShellScreen (Hogar) y Convive: deslizar con el
   // dedo entre pestañas, no solo tocar la barra de abajo.
-  late final _pageController = PageController(initialPage: widget.initialIndex);
+  late final PageController _pageController;
 
   @override
   void initState() {
     super.initState();
+    // Una pestaña pedida antes de montarse (ver irAPestana) gana a
+    // initialIndex; se consume aquí mismo.
+    _index = ReparaProShellScreen.pestanaSolicitada.value ?? widget.initialIndex;
+    ReparaProShellScreen.pestanaSolicitada.value = null;
+    _pageController = PageController(initialPage: _index);
     // Permiso de notificaciones + registro de token (noviembre 2026) --
     // mismo momento que CasaShellScreen en Hogar: el profesional ya activó
     // su cuenta y está viendo la app de verdad, mejor momento para pedirlo
@@ -49,12 +69,51 @@ class _ReparaProShellScreenState extends State<ReparaProShellScreen> {
     // ninguna transición de foto que pueda solaparse con el diálogo nativo,
     // así que no hace falta ningún retraso.
     unawaited(FcmService.inicializar());
+    ReparaProShellScreen.pestanaSolicitada.addListener(_aplicarPestanaSolicitada);
+    // Push tocada con la app cerrada o en segundo plano (QA 2026-12-21,
+    // M-2): main.dart solo la guarda; aquí ya hay sesión y perfil, así que
+    // se abre su destino tras el primer frame. consumir() la vacía: una
+    // sola navegación por push.
+    PushPendiente.escuchar(_abrirPushPendiente);
   }
 
   @override
   void dispose() {
+    PushPendiente.dejarDeEscuchar(_abrirPushPendiente);
+    ReparaProShellScreen.pestanaSolicitada.removeListener(_aplicarPestanaSolicitada);
     _pageController.dispose();
     super.dispose();
+  }
+
+  void _aplicarPestanaSolicitada() {
+    final indice = ReparaProShellScreen.pestanaSolicitada.value;
+    if (indice == null || !mounted) return;
+    ReparaProShellScreen.pestanaSolicitada.value = null;
+    if (_pageController.hasClients) {
+      _pageController.jumpToPage(indice);
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _pageController.hasClients) _pageController.jumpToPage(indice);
+      });
+    }
+  }
+
+  void _abrirPushPendiente() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final datos = PushPendiente.consumir();
+      final tipo = datos?['tipo'];
+      if (datos == null || tipo is! String) return;
+      unawaited(abrirDestinoNotificacionPro(
+        context,
+        tipo: tipo,
+        casaId: datos['casaId'] as String?,
+        elementoId: datos['elementoId'] as String?,
+        registroId: datos['registroId'] as String?,
+        pagoId: datos['pagoId'] as String?,
+      ));
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   void _onPageChanged(int i) => setState(() => _index = i);

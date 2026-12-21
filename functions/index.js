@@ -16,6 +16,7 @@ const crypto = require('crypto');
 const { sanearSugerenciaDocumento } = require('./sugerencia_documento');
 const finTrabajo = require('./finalizar_trabajo');
 const origenDocumento = require('./origen_documento');
+const { parsearInstanteCita, formatearFechaCita } = require('./fechas_cita');
 
 // Guard idempotente (noviembre 2026): en producción nunca hay una app por
 // defecto ya creada, así que esto sigue llamando a initializeApp() exacto
@@ -2044,7 +2045,13 @@ exports.responderPresupuesto = onCall({ region: REGION }, async (request) => {
   // actualización. Todas las lecturas van antes que las escrituras (regla
   // de las transacciones de Firestore).
   const p = await db.runTransaction(async (tx) => {
-    const [registroSnap, snap] = await Promise.all([tx.get(regRef), tx.get(ref)]);
+    const [registroSnap, snap, aceptadosSnap] = await Promise.all([
+      tx.get(regRef),
+      tx.get(ref),
+      aceptar
+        ? tx.get(regRef.collection('presupuestos').where('estado', '==', 'aceptado').limit(1))
+        : Promise.resolve(null),
+    ]);
     if (!registroSnap.exists) throw new HttpsError('not-found', 'El registro no existe.');
     // Un registro ya cerrado no debe poder "reabrirse" en silencio al
     // aceptar un presupuesto -- si no se bloquea aquí, el estado pasa a
@@ -2067,14 +2074,20 @@ exports.responderPresupuesto = onCall({ region: REGION }, async (request) => {
     // (ver "_estadosEditables" en la UI, un picker legítimo para marcar
     // progreso), así que un miembro podía resetear "estado" a 'nuevo' y
     // colarse por aquí para aceptar un segundo presupuesto. La señal real
-    // ahora es "presupuestoAceptadoId": lo fija ESTA función y
-    // firestore.rules impide que cualquier cliente lo toque, directa o
-    // indirectamente (ver match /registros/{rid} -- ni siquiera puede
-    // borrarlo). Se comprueban las dos señales con OR: "estado" protege
-    // los registros ya aceptados antes de que existiera este campo
-    // (datos antiguos sin migrar), "presupuestoAceptadoId" protege todo
-    // lo nuevo pase lo que pase con "estado" a partir de ahora.
-    if (aceptar && (estadoRegistro === 'presupuestado' || registroSnap.data().presupuestoAceptadoId != null)) {
+    // es "presupuestoAceptadoId": lo fija ESTA función y firestore.rules
+    // impide que cualquier cliente lo toque, directa o indirectamente (ver
+    // match /registros/{rid} -- ni siquiera puede borrarlo).
+    //
+    // QA 2026-12-21 (M-4): "estado" tampoco sirve como señal en el otro
+    // sentido -- si el profesional o el propietario ponían a mano
+    // 'presupuestado' con el desplegable, el presupuesto formal ya no se
+    // podía aceptar. Para los registros aceptados antes de que existiera
+    // "presupuestoAceptadoId" (datos antiguos sin migrar) se mira el hecho
+    // real -- un presupuesto en estado 'aceptado' en la subcolección --,
+    // nunca el campo editable "estado".
+    const yaHayAceptado = registroSnap.data().presupuestoAceptadoId != null
+      || (aceptadosSnap != null && !aceptadosSnap.empty);
+    if (aceptar && yaHayAceptado) {
       throw new HttpsError('failed-precondition', 'Este registro ya tiene un presupuesto aceptado.');
     }
     if (!snap.exists) throw new HttpsError('not-found', 'El presupuesto no existe.');
@@ -3765,12 +3778,14 @@ exports.proponerOtraFechaCita = onCall({ region: REGION }, async (request) => {
   const uid = request.auth.uid;
   const { profesionalUid, citaId, fecha, horaFin } = request.data || {};
   if (!profesionalUid || !citaId || !fecha) throw new HttpsError('invalid-argument', 'Faltan datos.');
-  const fechaDate = new Date(fecha);
-  if (Number.isNaN(fechaDate.getTime())) throw new HttpsError('invalid-argument', 'Fecha inválida.');
+  // Instante absoluto (ISO con zona o milisegundos); un ISO sin zona de una
+  // app antigua se lee como hora de España (auditoría 2026-12-21, B2).
+  const fechaDate = parsearInstanteCita(fecha);
+  if (!fechaDate) throw new HttpsError('invalid-argument', 'Fecha inválida.');
   let horaFinDate = null;
   if (horaFin) {
-    horaFinDate = new Date(horaFin);
-    if (Number.isNaN(horaFinDate.getTime())) throw new HttpsError('invalid-argument', 'Hora de fin inválida.');
+    horaFinDate = parsearInstanteCita(horaFin);
+    if (!horaFinDate) throw new HttpsError('invalid-argument', 'Hora de fin inválida.');
   }
 
   const ref = db.collection('profesionales').doc(profesionalUid).collection('citas').doc(citaId);
@@ -3858,7 +3873,7 @@ exports.onCitaEscrita = onDocumentWritten(
 
     const casaSnap = await db.collection('casas').doc(datos.casaId).get();
     const fechaTexto = accion !== 'cancelada' && after?.fecha
-      ? after.fecha.toDate().toLocaleDateString('es-ES', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })
+      ? formatearFechaCita(after.fecha.toDate())
       : null;
     const mensaje = mensajeCitaCompartida(accion, datos.registroTitulo, fechaTexto);
     const tipoNotificacion = {

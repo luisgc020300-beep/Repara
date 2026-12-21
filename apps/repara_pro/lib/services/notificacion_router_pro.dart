@@ -25,16 +25,15 @@ Future<void> abrirDestinoNotificacionPro(
   // El propietario ha rechazado la vinculación -- no hay ningún registro
   // real al que ir (el vínculo nunca llegó a crearse), así que se lleva al
   // profesional a la pestaña Trabajos, donde sigue viendo su trabajo
-  // privado (ahora ya no pendiente de vincular). pushAndRemoveUntil en vez
-  // de push: aquí el shell es la app entera, no una pantalla a la que se
-  // entra -- evita apilar un segundo shell encima del que ya está montado.
+  // privado (ahora ya no pendiente de vincular).
+  //
+  // QA 2026-12-21 (M-1): antes se hacía pushAndRemoveUntil(shell nuevo,
+  // (r) => false), que borraba también la ruta raíz (StreamBuilder de
+  // sesión, aviso legal y gate de activación): al cerrar sesión después no
+  // volvía el login y quedaba el shell sin usuario. Ahora se vuelve a la
+  // raíz -- donde ya vive el shell -- y se le pide la pestaña.
   if (tipo == 'invitacion_hogar_rechazada') {
-    await Navigator.of(context).pushAndRemoveUntil<void>(
-      MaterialPageRoute(
-        builder: (_) => const ReparaProShellScreen(initialIndex: 1),
-      ),
-      (route) => false,
-    );
+    _volverAlShell(context, pestana: 1);
     return;
   }
   // Invitación directa del propietario (BUG-06, diciembre 2026): todavía no
@@ -42,12 +41,7 @@ Future<void> abrirDestinoNotificacionPro(
   // notificación no trae casaId/elementoId/registroId -- se lleva a Inicio,
   // donde están las invitaciones pendientes para aceptar o rechazar.
   if (tipo == 'invitacion_recibida') {
-    await Navigator.of(context).pushAndRemoveUntil<void>(
-      MaterialPageRoute(
-        builder: (_) => const ReparaProShellScreen(),
-      ),
-      (route) => false,
-    );
+    _volverAlShell(context, pestana: 0);
     return;
   }
   if (casaId == null || elementoId == null || registroId == null) return;
@@ -82,4 +76,9 @@ Future<void> abrirDestinoNotificacionPro(
       builder: (_) => RegistroProDetailScreen(casaId: casaId, elementoId: elementoId, registroId: registroId),
     ),
   );
+}
+
+void _volverAlShell(BuildContext context, {required int pestana}) {
+  Navigator.of(context).popUntil((route) => route.isFirst);
+  ReparaProShellScreen.irAPestana(pestana);
 }
