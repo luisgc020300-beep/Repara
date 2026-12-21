@@ -155,6 +155,37 @@ test('8. resetear "estado" a mano tras aceptar A no reabre el hueco para aceptar
   assert.equal(final.presupuestoAceptadoId, presA);
 });
 
+// QA 2026-12-21 (M-4): el desplegable de estado (Hogar y Pro) permite
+// poner 'presupuestado' a mano. Eso no debe impedir aceptar el presupuesto
+// formal -- solo lo impide un presupuesto aceptado de verdad.
+test('8b. con "estado" puesto a mano en presupuestado se puede aceptar el presupuesto formal', async () => {
+  const owner = await crearUsuario();
+  const pro = await crearUsuario();
+  const { casaId, elementoId, registroId } = await sembrarRegistro({ ownerUid: owner.uid, estado: 'presupuestado' });
+  const presupuestoId = await sembrarPresupuesto(casaId, elementoId, registroId, { creadoPorUid: pro.uid, total: 650 });
+
+  const { error } = await llamar('responderPresupuesto', owner.idToken, { casaId, elementoId, registroId, presupuestoId, aceptar: true });
+  assert.equal(error, undefined);
+
+  const registro = await leerRegistro(casaId, elementoId, registroId);
+  assert.equal(registro.presupuesto, 650);
+  assert.equal(registro.presupuestoAceptadoId, presupuestoId);
+});
+
+test('8c. datos antiguos sin presupuestoAceptadoId: un presupuesto ya aceptado sigue bloqueando aceptar otro', async () => {
+  const owner = await crearUsuario();
+  const pro = await crearUsuario();
+  const { casaId, elementoId, registroId } = await sembrarRegistro({ ownerUid: owner.uid, estado: 'nuevo', presupuesto: 500 });
+  await sembrarPresupuesto(casaId, elementoId, registroId, { creadoPorUid: pro.uid, total: 500, estado: 'aceptado' });
+  const presB = await sembrarPresupuesto(casaId, elementoId, registroId, { creadoPorUid: pro.uid, total: 800 });
+
+  const { error } = await llamar('responderPresupuesto', owner.idToken, { casaId, elementoId, registroId, presupuestoId: presB, aceptar: true });
+  assert.equal(error?.status, 'FAILED_PRECONDITION');
+
+  const registro = await leerRegistro(casaId, elementoId, registroId);
+  assert.equal(registro.presupuesto, 500);
+});
+
 // ── Registro cerrado bloquea nuevos presupuestos (auditoría R7, octubre 2026) ──
 
 const _LINEAS_VALIDAS = [{ descripcion: 'Mano de obra', cantidad: 1, precioUnitario: 100 }];
