@@ -9,6 +9,15 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// Firma de release (clave de SUBIDA de Play App Signing). Los datos viven en
+// android/key.properties, que NUNCA se sube al repo (es público): en CI lo
+// escribe el workflow build_android_hogar_aab.yml a partir de los secrets.
+val keystorePropertiesFile = rootProject.file("key.properties")
+val keystoreProperties = java.util.Properties()
+if (keystorePropertiesFile.exists()) {
+    java.io.FileInputStream(keystorePropertiesFile).use { keystoreProperties.load(it) }
+}
+
 android {
     namespace = "com.riskrunner.repara.repara_hogar"
     compileSdk = flutter.compileSdkVersion
@@ -34,11 +43,29 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (keystorePropertiesFile.exists()) {
+            create("release") {
+                // Rutas relativas a apps/repara_hogar/android (rootProject).
+                storeFile = rootProject.file(keystoreProperties.getProperty("storeFile"))
+                storePassword = keystoreProperties.getProperty("storePassword")
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            // Con key.properties se firma con la clave de subida; sin él se
+            // cae a la clave debug para que `flutter run --release` siga
+            // funcionando en local. El workflow del AAB comprueba que el
+            // resultado NO está firmado con debug antes de publicarlo.
+            signingConfig = if (keystorePropertiesFile.exists()) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 }
