@@ -1496,7 +1496,6 @@ class _SeccionHistorial extends StatelessWidget {
     required this.elementoId,
     required this.registro,
     this.mostrarTitulo = true,
-    super.key,
   });
 
   final Casa casa;
@@ -1742,7 +1741,6 @@ class _DocumentosTab extends StatelessWidget {
     required this.casa,
     required this.elementoId,
     required this.registro,
-    super.key,
   });
 
   final Casa casa;
