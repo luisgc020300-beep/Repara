@@ -2,10 +2,12 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:repara_core/push_pendiente.dart';
 
 import '../models/casa.dart';
 import '../services/casa_service.dart';
 import '../services/fcm_service.dart';
+import '../services/notificacion_router_hogar.dart';
 import 'contactos_tab.dart';
 import 'casa_tab.dart';
 import 'gestionar_vivienda_screen.dart';
@@ -64,6 +66,7 @@ class _CasaShellScreenState extends State<CasaShellScreen> with RouteAware {
 
   @override
   void dispose() {
+    PushPendiente.dejarDeEscuchar(_abrirPushPendiente);
     homeRouteObserver.unsubscribe(this);
     _pageController.dispose();
     _homeRefreshTick.dispose();
@@ -80,6 +83,29 @@ class _CasaShellScreenState extends State<CasaShellScreen> with RouteAware {
     if (widget.pedirNotificacionesAlMontar) {
       unawaited(FcmService.inicializar());
     }
+    // Push tocada con la app cerrada o en segundo plano (QA 2026-12-21,
+    // M-2): main.dart solo la guarda; aquí ya hay sesión y casa, así que se
+    // abre su destino tras el primer frame. consumir() la vacía: una sola
+    // navegación por push.
+    PushPendiente.escuchar(_abrirPushPendiente);
+  }
+
+  void _abrirPushPendiente() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final datos = PushPendiente.consumir();
+      final tipo = datos?['tipo'];
+      if (datos == null || tipo is! String) return;
+      unawaited(abrirDestinoNotificacionHogar(
+        context,
+        tipo: tipo,
+        casaId: datos['casaId'] as String?,
+        elementoId: datos['elementoId'] as String?,
+        registroId: datos['registroId'] as String?,
+        pagoId: datos['pagoId'] as String?,
+      ));
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   @override
