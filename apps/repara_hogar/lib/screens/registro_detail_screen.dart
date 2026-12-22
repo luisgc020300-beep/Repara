@@ -59,6 +59,7 @@ import 'perfil_profesional_screen.dart';
 import 'package:repara_ui/presupuestos_section.dart';
 import 'registro_pro/actividad_item.dart';
 import 'registro_pro/ficha_pro_widgets.dart';
+import 'registro_pro/fotos_portada_sheet.dart';
 import 'registro_simple/registro_cabecera.dart';
 import 'package:repara_ui/informe_trabajo_datos.dart';
 import 'package:repara_ui/registro_resumen_pdf.dart';
@@ -920,6 +921,13 @@ class _CuerpoConProfesionalState extends State<_CuerpoConProfesional> {
                         casa: casa,
                         registro: registro,
                         menu: widget.menu,
+                        // El propietario elige la portada (antes/después).
+                        onElegirPortada: () => mostrarFotosPortadaSheet(
+                          context,
+                          casaId: casa.id,
+                          elementoId: elementoId,
+                          registro: registro,
+                        ),
                       ),
                       SliverToBoxAdapter(
                         child: Padding(
