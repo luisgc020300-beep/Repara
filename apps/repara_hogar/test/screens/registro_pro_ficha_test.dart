@@ -234,7 +234,7 @@ void main() {
     expect(ver, isTrue);
   });
 
-  testWidgets('la hoja «Añadir actualización» lanza la acción elegida', (
+  testWidgets('la hoja «¿Qué quieres añadir?» lanza la acción elegida', (
     tester,
   ) async {
     var lanzada = '';
@@ -246,6 +246,7 @@ void main() {
             bottomNavigationBar: BotonAnadirActualizacion(
               onPressed: () => mostrarHojaAnadirActualizacion(
                 context,
+                nota: 'Nota de papeles',
                 acciones: [
                   AccionAnadir(
                     icono: Icons.payments_outlined,
@@ -264,8 +265,10 @@ void main() {
         ),
       ),
     );
-    await tester.tap(find.text('Añadir actualización'));
+    await tester.tap(find.text('Añadir pago, documento o foto'));
     await tester.pumpAndSettle();
+    expect(find.text('¿Qué quieres añadir?'), findsOneWidget);
+    expect(find.text('Nota de papeles'), findsOneWidget);
     expect(find.text('Escanear documento'), findsOneWidget);
     await tester.tap(find.text('Escanear documento'));
     await tester.pumpAndSettle();

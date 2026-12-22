@@ -496,6 +496,10 @@ class RegistroProDetailScreen extends StatelessWidget {
                         casaId: casaId,
                         elementoId: elementoId,
                         registroId: registroId,
+                        // Mismo aviso suave que en Hogar si una factura
+                        // supera lo acordado (diseño 2026-12-22, 2.8).
+                        importeDeReferencia: registro.presupuesto,
+                        textoNoCambiaImportes: textoNoCambiaLoQueTeDeben,
                       );
                       if (guardado == null || !context.mounted) return;
                       await ofrecerEnviarComoPresupuesto(

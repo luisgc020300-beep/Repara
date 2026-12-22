@@ -186,6 +186,14 @@ Future<DocumentoGuardado?> iniciarNuevoDocumento(
   CrearElementoNuevo? crearElementoNuevo,
   CargarProveedoresSugeridos? cargarProveedoresSugeridos,
   CargarContactosDisponibles? cargarContactosDisponibles,
+  // Tipos que se pueden elegir (null = todos). En un trabajo con
+  // profesional conectado, el propietario solo sube «Otro documento mío»:
+  // sin Presupuesto ni Justificante (decisión del CEO, 2026-12-22).
+  List<TipoDocumento>? tiposPermitidos,
+  // Presupuesto del trabajo: si una factura lo supera, se avisa (sin
+  // bloquear) al guardar. Ver [avisoFacturaSuperaPresupuesto].
+  double? importeDeReferencia,
+  String textoNoCambiaImportes = textoNoCambiaLoQueDebes,
 }) async {
   final paginas = await _elegirPaginas(context);
   if (paginas == null || paginas.isEmpty || !context.mounted) return null;
@@ -304,10 +312,74 @@ Future<DocumentoGuardado?> iniciarNuevoDocumento(
         tipoInicial: tipoInicial,
         crearElementoNuevo: crearElementoNuevo,
         cargarProveedoresSugeridos: cargarProveedoresSugeridos,
+        tiposPermitidos: tiposPermitidos,
+        importeDeReferencia: importeDeReferencia,
+        textoNoCambiaImportes: textoNoCambiaImportes,
       ),
     ),
   );
 }
+
+/// Tipos de «Otro documento mío» en un trabajo con profesional conectado:
+/// lo que el propietario compró o firmó él (diseño 2026-12-22, sección 2.7).
+const tiposDocumentoPropietarioConProfesional = [
+  TipoDocumento.factura,
+  TipoDocumento.garantia,
+  TipoDocumento.manual,
+  TipoDocumento.contrato,
+  TipoDocumento.otro,
+];
+
+const textoNoCambiaLoQueDebes = 'Guardarla no cambia lo que debes.';
+const textoNoCambiaLoQueTeDeben = 'Guardarla no cambia lo que te deben.';
+
+/// true si [importe] de una factura supera el presupuesto del trabajo
+/// ([referencia]) en más de un céntimo. Una factura menor no avisa: puede
+/// ser un anticipo o material.
+bool facturaSuperaPresupuesto({
+  required TipoDocumento tipo,
+  required double? importe,
+  required double? referencia,
+}) =>
+    tipo == TipoDocumento.factura &&
+    importe != null &&
+    referencia != null &&
+    referencia > 0 &&
+    importe > referencia + 0.01;
+
+/// Fecha del documento posterior a hoy (el vencimiento no cuenta).
+bool fechaDocumentoFutura(DateTime? fecha, {DateTime? ahora}) {
+  if (fecha == null) return false;
+  final hoy = ahora ?? DateTime.now();
+  return fecha.isAfter(DateTime(hoy.year, hoy.month, hoy.day, 23, 59, 59));
+}
+
+/// Aviso suave «¿Es de otro gasto?» (diseño 2026-12-22, sección 2.8). true =
+/// guardar así; false = volver a corregir el importe.
+Future<bool> avisoFacturaSuperaPresupuesto(
+  BuildContext context, {
+  required double importe,
+  required double referencia,
+  String textoNoCambiaImportes = textoNoCambiaLoQueDebes,
+}) => AppDialog.confirm(
+  context,
+  title: '¿Es de otro gasto?',
+  message:
+      'No coincide con el presupuesto (${referencia.euros} €): esta factura '
+      'es de ${importe.euros} €. $textoNoCambiaImportes',
+  cancelLabel: 'Corregir importe',
+  confirmLabel: 'Es correcta, guardar',
+);
+
+/// Aviso suave «La fecha es futura». true = guardar así.
+Future<bool> avisoFechaFutura(BuildContext context, DateTime fecha) =>
+    AppDialog.confirm(
+      context,
+      title: 'La fecha es futura',
+      message: 'Has puesto ${fechaCortaEs(fecha)}. ¿Es correcta?',
+      cancelLabel: 'Corregir fecha',
+      confirmLabel: 'Guardar así',
+    );
 
 /// Rellenar un presupuesto/factura a mano, sin escanear nada (CEO, noviembre
 /// 2026: "un usuario también puede poner o escanear un presupuesto que le
@@ -936,8 +1008,14 @@ class _RevisionDocumentoScreen extends StatefulWidget {
     this.tipoInicial,
     this.crearElementoNuevo,
     this.cargarProveedoresSugeridos,
+    this.tiposPermitidos,
+    this.importeDeReferencia,
+    this.textoNoCambiaImportes = textoNoCambiaLoQueDebes,
   });
 
+  final List<TipoDocumento>? tiposPermitidos;
+  final double? importeDeReferencia;
+  final String textoNoCambiaImportes;
   final String casaId;
   final List<PaginaDocumento> paginas;
   final SugerenciaIA? sugerencia;
@@ -959,8 +1037,18 @@ class _RevisionDocumentoScreen extends StatefulWidget {
 }
 
 class _RevisionDocumentoScreenState extends State<_RevisionDocumentoScreen> {
-  late TipoDocumento _tipo =
-      widget.tipoInicial ?? widget.sugerencia?.tipo ?? TipoDocumento.otro;
+  late TipoDocumento _tipo = _tipoValido(
+    widget.tipoInicial ?? widget.sugerencia?.tipo ?? TipoDocumento.otro,
+  );
+
+  /// La IA propone, pero no puede elegir un tipo que aquí no se ofrece.
+  TipoDocumento _tipoValido(TipoDocumento t) {
+    final permitidos = widget.tiposPermitidos;
+    if (permitidos == null || permitidos.contains(t)) return t;
+    return permitidos.contains(TipoDocumento.otro)
+        ? TipoDocumento.otro
+        : permitidos.first;
+  }
   late TipoRegistro _tipoRegistro = _tipoRegistroPorDefecto(
     widget.sugerencia?.tipo,
   );
@@ -1141,6 +1229,30 @@ class _RevisionDocumentoScreenState extends State<_RevisionDocumentoScreen> {
 
   Future<void> _guardar({required bool comoBorrador}) async {
     if (_guardando) return;
+    // Avisos suaves (diseño 2026-12-22, sección 2.8): nunca bloquean, solo
+    // dan la opción de corregir antes de guardar.
+    if (!comoBorrador) {
+      final fecha = _fecha;
+      if (fechaDocumentoFutura(fecha)) {
+        final seguir = await avisoFechaFutura(context, fecha!);
+        if (!seguir || !mounted) return;
+      }
+      final importe = _importe;
+      final referencia = widget.importeDeReferencia;
+      if (facturaSuperaPresupuesto(
+        tipo: _tipo,
+        importe: importe,
+        referencia: referencia,
+      )) {
+        final seguir = await avisoFacturaSuperaPresupuesto(
+          context,
+          importe: importe!,
+          referencia: referencia!,
+          textoNoCambiaImportes: widget.textoNoCambiaImportes,
+        );
+        if (!seguir || !mounted) return;
+      }
+    }
     setState(() => _guardando = true);
     try {
       if (!comoBorrador) {
@@ -1420,7 +1532,7 @@ class _RevisionDocumentoScreenState extends State<_RevisionDocumentoScreen> {
                 DropdownButtonFormField<TipoDocumento>(
                   initialValue: _tipo,
                   decoration: const InputDecoration(labelText: 'Tipo'),
-                  items: TipoDocumento.values
+                  items: (widget.tiposPermitidos ?? TipoDocumento.values)
                       .map(
                         (t) => DropdownMenuItem(
                           value: t,
