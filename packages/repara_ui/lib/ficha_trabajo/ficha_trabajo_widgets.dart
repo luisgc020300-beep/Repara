@@ -572,6 +572,7 @@ class ActividadRecientePro extends StatelessWidget {
     required this.onTapItem,
     this.cargando = false,
     this.maximo = 3,
+    this.mostrarVerTodo = true,
     super.key,
   });
 
@@ -581,6 +582,9 @@ class ActividadRecientePro extends StatelessWidget {
   final bool cargando;
   final int maximo;
 
+  /// false en la propia pantalla del historial completo.
+  final bool mostrarVerTodo;
+
   @override
   Widget build(BuildContext context) {
     final visibles = items.take(maximo).toList();
@@ -589,8 +593,8 @@ class ActividadRecientePro extends StatelessWidget {
       children: [
         _CabeceraSeccion(
           titulo: 'Actividad reciente',
-          enlace: 'Ver todo →',
-          onEnlace: onVerTodo,
+          enlace: mostrarVerTodo ? 'Ver todo →' : null,
+          onEnlace: mostrarVerTodo ? onVerTodo : null,
         ),
         const SizedBox(height: ReparaSpace.s1),
         if (visibles.isEmpty)
