@@ -32,7 +32,21 @@ subprojects {
                 if ((android.compileSdk ?: 0) < 36) {
                     android.compileSdk = 36
                 }
+                // Mismo bytecode que :app para Java en todos los plugins.
+                android.compileOptions.sourceCompatibility = JavaVersion.VERSION_17
+                android.compileOptions.targetCompatibility = JavaVersion.VERSION_17
             }
+    }
+    // Con JDK 21 en la CI, Kotlin toma por defecto jvmTarget 21 (el del JDK)
+    // en los plugins que no lo fijan (p. ej. firebase_analytics, al que le
+    // aplicamos kotlin-android arriba), mientras su Java compila a 17, y
+    // Kotlin 2.x aborta por "Inconsistent JVM-target compatibility". Fijamos
+    // 17 a nivel de tarea (gana a lo que declare cada plugin) para que Java y
+    // Kotlin coincidan siempre, sin desactivar la validación.
+    pluginManager.withPlugin("org.jetbrains.kotlin.android") {
+        tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile::class.java).configureEach {
+            compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+        }
     }
 }
 subprojects {
