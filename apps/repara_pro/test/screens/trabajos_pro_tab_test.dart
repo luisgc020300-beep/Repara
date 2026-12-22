@@ -473,6 +473,55 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    // Prueba del CEO (2026-12-22): trabajos en curso con «Pendiente X €» no
+    // salían en «Cobro pendiente», que solo miraba la fase.
+    testWidgets(
+      '«Cobro pendiente» incluye un trabajo en curso con dinero por cobrar',
+      (tester) async {
+        final db = await unTrabajo(
+          estado: 'enCurso',
+          presupuesto: 242,
+          extra: (r) async {
+            await aceptado(r, 242);
+            await r.collection('pagos').doc('pg1').set({
+              'fecha': Timestamp.now(),
+              'importe': 100,
+            });
+          },
+        );
+        _usar(db);
+        await abrir(tester);
+
+        // Sale en Activos…
+        expect(find.text('Cambio de caldera'), findsOneWidget);
+        // …y también en Cobro pendiente, con el mismo pendiente.
+        await tester.tap(find.text('Cobro pendiente'));
+        await tester.pumpAndSettle();
+        expect(find.text('Cambio de caldera'), findsOneWidget);
+        expect(find.text('Pendiente 142,00 €'), findsOneWidget);
+        expect(find.text('No tienes cobros pendientes.'), findsNothing);
+      },
+    );
+
+    testWidgets('pagado del todo: no sale en «Cobro pendiente»', (tester) async {
+      final db = await unTrabajo(
+        estado: 'enCurso',
+        presupuesto: 242,
+        extra: (r) async {
+          await aceptado(r, 242);
+          await r.collection('pagos').doc('pg1').set({
+            'fecha': Timestamp.now(),
+            'importe': 242,
+          });
+        },
+      );
+      _usar(db);
+      await abrir(tester);
+      await tester.tap(find.text('Cobro pendiente'));
+      await tester.pumpAndSettle();
+      expect(find.text('No tienes cobros pendientes.'), findsOneWidget);
+    });
+
     testWidgets(
       'con saldo por cobrar: «Pendiente» con coma decimal, en color de aviso y leído por el lector',
       (tester) async {
