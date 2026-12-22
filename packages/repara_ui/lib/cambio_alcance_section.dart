@@ -111,22 +111,37 @@ class CambiosAlcanceSection extends StatelessWidget {
     );
   }
 
-  Future<void> _abrirFormulario(BuildContext context) async {
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(ReparaRadius.lg),
-        ),
+  Future<void> _abrirFormulario(BuildContext context) => mostrarFormularioCambio(
+    context,
+    casaId: casaId,
+    elementoId: elementoId,
+    registroId: registroId,
+  );
+}
+
+/// Abre el formulario de cambio de presupuesto del profesional. Es la misma
+/// hoja desde la ficha del trabajo y desde la pantalla Presupuestos de Pro
+/// (diseño 2026-12-22, sección 1.2: cada acción de una sola manera).
+Future<void> mostrarFormularioCambio(
+  BuildContext context, {
+  required String casaId,
+  required String elementoId,
+  required String registroId,
+}) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(
+        top: Radius.circular(ReparaRadius.lg),
       ),
-      builder: (_) => _FormularioCambioSheet(
-        casaId: casaId,
-        elementoId: elementoId,
-        registroId: registroId,
-      ),
-    );
-  }
+    ),
+    builder: (_) => _FormularioCambioSheet(
+      casaId: casaId,
+      elementoId: elementoId,
+      registroId: registroId,
+    ),
+  );
 }
 
 class _CambioCard extends StatefulWidget {

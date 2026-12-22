@@ -153,27 +153,45 @@ class PresupuestosSection extends StatelessWidget {
   Future<void> _abrirEditor(
     BuildContext context, {
     String? presupuestoAnteriorId,
-  }) async {
-    // El presupuesto ya hecho (foto o PDF) se adjunta DENTRO de la hoja con
-    // «Añadir foto o documento» y la IA rellena las líneas (CEO, diciembre
-    // 2026) -- sustituye al antiguo «Subir PDF del presupuesto», que lo
-    // enviaba sin dejar revisar las líneas.
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(ReparaRadius.lg),
-        ),
+  }) => mostrarEditorPresupuesto(
+    context,
+    casaId: casaId,
+    elementoId: elementoId,
+    registroId: registroId,
+    presupuestoAnteriorId: presupuestoAnteriorId,
+  );
+}
+
+/// Abre el editor de presupuesto del profesional. Es la misma hoja desde la
+/// ficha del trabajo y desde la pantalla Presupuestos de Pro (diseño
+/// 2026-12-22, sección 1.2: cada acción de una sola manera).
+/// [presupuestoAnteriorId]: el rechazado del que esta es nueva versión.
+Future<void> mostrarEditorPresupuesto(
+  BuildContext context, {
+  required String casaId,
+  required String elementoId,
+  required String registroId,
+  String? presupuestoAnteriorId,
+}) {
+  // El presupuesto ya hecho (foto o PDF) se adjunta DENTRO de la hoja con
+  // «Añadir foto o documento» y la IA rellena las líneas (CEO, diciembre
+  // 2026) -- sustituye al antiguo «Subir PDF del presupuesto», que lo
+  // enviaba sin dejar revisar las líneas.
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(
+        top: Radius.circular(ReparaRadius.lg),
       ),
-      builder: (_) => _EditorPresupuestoSheet(
-        casaId: casaId,
-        elementoId: elementoId,
-        registroId: registroId,
-        presupuestoAnteriorId: presupuestoAnteriorId,
-      ),
-    );
-  }
+    ),
+    builder: (_) => _EditorPresupuestoSheet(
+      casaId: casaId,
+      elementoId: elementoId,
+      registroId: registroId,
+      presupuestoAnteriorId: presupuestoAnteriorId,
+    ),
+  );
 }
 
 class _PresupuestoCard extends StatefulWidget {
