@@ -955,7 +955,7 @@ class TarjetaFotosTrabajoPro extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
-// Botón fijo «Añadir actualización» y su hoja de acciones
+// Botón fijo «Añadir pago, documento o foto» y su hoja de acciones
 // ---------------------------------------------------------------------------
 
 class BotonAnadirActualizacion extends StatelessWidget {
@@ -987,13 +987,21 @@ class BotonAnadirActualizacion extends StatelessWidget {
               shape: const StadiumBorder(),
             ),
             icon: const Icon(Icons.add, size: 20),
-            label: const Text('Añadir actualización'),
+            // Nombra lo que se puede añadir (diseño 2026-12-22): «Añadir
+            // actualización» no decía qué hacía. Puede ocupar dos líneas.
+            label: const Text(
+              textoBotonAnadirFicha,
+              textAlign: TextAlign.center,
+            ),
           ),
         ),
       ),
     );
   }
 }
+
+const textoBotonAnadirFicha = 'Añadir pago, documento o foto';
+const textoHojaAnadir = '¿Qué quieres añadir?';
 
 class AccionAnadir {
   const AccionAnadir({
@@ -1014,6 +1022,7 @@ class AccionAnadir {
 Future<void> mostrarHojaAnadirActualizacion(
   BuildContext context, {
   required List<AccionAnadir> acciones,
+  String? nota,
 }) {
   return showModalBottomSheet<void>(
     context: context,
@@ -1032,7 +1041,7 @@ Future<void> mostrarHojaAnadirActualizacion(
             Padding(
               padding: const EdgeInsets.only(bottom: ReparaSpace.s3),
               child: Text(
-                'Añadir actualización',
+                textoHojaAnadir,
                 style: Theme.of(ctx).textTheme.headlineSmall,
               ),
             ),
@@ -1051,6 +1060,16 @@ Future<void> mostrarHojaAnadirActualizacion(
                   ),
               ],
             ),
+            if (nota != null)
+              Padding(
+                padding: const EdgeInsets.only(top: ReparaSpace.s3),
+                child: Text(
+                  nota,
+                  style: Theme.of(
+                    ctx,
+                  ).textTheme.bodySmall?.copyWith(color: ctx.colors.ink),
+                ),
+              ),
           ],
         ),
       ),
