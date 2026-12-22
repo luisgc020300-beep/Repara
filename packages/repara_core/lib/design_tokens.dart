@@ -451,8 +451,16 @@ ThemeData _buildReparaTheme(Brightness brightness) {
       checkmarkColor: palette.brandOn,
       side: BorderSide(color: palette.border),
       shape: const StadiumBorder(),
+      // El color del texto depende del estado (prueba del CEO en iPhone,
+      // 2026-12-22): con un color fijo, un chip seleccionado pintaba texto
+      // ink sobre el relleno brandStrong y no se leía. El chip resuelve
+      // este WidgetStateColor con sus estados (seleccionado/deshabilitado).
       labelStyle: TextStyle(
-        color: palette.ink,
+        color: WidgetStateColor.resolveWith(
+          (states) => states.contains(WidgetState.selected)
+              ? palette.brandOn
+              : palette.ink,
+        ),
         fontSize: 13,
         fontWeight: FontWeight.w500,
       ),
