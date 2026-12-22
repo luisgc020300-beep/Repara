@@ -130,7 +130,10 @@ jobs:
     # runners macOS no deje el run en rojo cuando hogar y pro van bien.
     if: github.event_name == 'workflow_dispatch'
     needs: test
-    runs-on: macos-latest
+    # Intel x86 (2026-12-22): GitHub avisa de falta de capacidad en los Mac
+    # arm64 y ni Hogar conseguía runner. macos-15-intel ya se usó antes en
+    # este repo (commit 7e5a87e). Ningún paso asume arm64.
+    runs-on: macos-15-intel
     # 90 min (CEO, 2026-12-17): el build real va por los 44-45, se quedaba
     # sin margen y acababa fallando por timeout, no por el código.
     timeout-minutes: 90
@@ -210,11 +213,10 @@ jobs:
     # espera a que termine, no depende de su resultado.
     if: ${{ !cancelled() && github.event_name != 'push' && needs.test.result == 'success' }}
     needs: [test, build-ios]
-    # Imagen fija, no macos-latest (2026-12-22): este job llevaba 4 intentos
-    # sin conseguir runner con macos-latest mientras build-ios sí lo tenía.
-    # Los pasos no dependen de nada propio de latest: Xcode por defecto de la
-    # imagen, Flutter fijado, Ruby y CocoaPods instalados aquí.
-    runs-on: macos-15
+    # Intel x86, como build-ios (2026-12-22): falta de capacidad en los Mac
+    # arm64 de GitHub. Los pasos no dependen de la arquitectura: Xcode por
+    # defecto de la imagen, Flutter fijado, Ruby y CocoaPods instalados aquí.
+    runs-on: macos-15-intel
     # 90 min (CEO, 2026-12-17): este job (Pro) también ha reventado por
     # timeout a los 45 esta noche, sin ser un fallo real del build.
     timeout-minutes: 90
