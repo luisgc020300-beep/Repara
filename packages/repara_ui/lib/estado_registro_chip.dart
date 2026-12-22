@@ -31,6 +31,30 @@ IconData iconoTipoRegistro(TipoRegistro t) => switch (t) {
       TipoRegistro.nota => Icons.notes_outlined,
     };
 
+/// Estado que se ENSEÑA de un trabajo, derivado de los hechos (prueba del
+/// CEO, 2026-12-22: un trabajo con presupuesto aceptado y 3.000 € pagados
+/// seguía diciendo «Presupuestado»). Solo visualización: nunca se escribe.
+/// - Sin profesional conectado: el estado guardado, como siempre.
+/// - Con profesional conectado (profesionalUid): si ya hay presupuesto
+///   aceptado (el servidor lo copia a registro.presupuesto al aceptarlo) y
+///   el estado guardado se quedó en «Nuevo» o «Presupuestado», «En curso».
+/// Pendiente de confirmación, pago pendiente, terminado y archivado se
+/// respetan siempre.
+EstadoRegistro estadoRegistroMostrado(Registro r) {
+  if (r.profesionalUid == null) return r.estado;
+  final previo =
+      r.estado == EstadoRegistro.nuevo ||
+      r.estado == EstadoRegistro.presupuestado;
+  if (previo && r.presupuesto != null) return EstadoRegistro.enCurso;
+  return r.estado;
+}
+
+/// true si el selector manual de estado contradiría lo que se enseña: con
+/// profesional conectado y presupuesto aceptado, el estado lo marcan los
+/// hechos (aceptar, finalizar, confirmar), no un desplegable.
+bool estadoLoMarcanLosHechos(Registro r) =>
+    r.profesionalUid != null && r.presupuesto != null;
+
 /// Chip de estado en la cabecera (octubre 2026, pasada de craft) -- visible
 /// de un vistazo sin leer nada, con el color semántico que le corresponde.
 class EstadoRegistroChip extends StatelessWidget {

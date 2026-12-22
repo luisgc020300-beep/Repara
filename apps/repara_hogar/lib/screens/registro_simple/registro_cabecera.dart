@@ -108,7 +108,7 @@ class RegistroCabecera extends StatelessWidget {
                 const SizedBox(height: 10),
                 Row(
                   children: [
-                    EstadoRegistroChip(estado: registro.estado),
+                    EstadoRegistroChip(estado: estadoRegistroMostrado(registro)),
                     const SizedBox(width: 8),
                     Text(
                       '· ${DateFormat('d MMM yyyy', 'es_ES').format(registro.fecha)}',
