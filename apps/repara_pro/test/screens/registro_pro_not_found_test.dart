@@ -45,7 +45,7 @@ void main() {
     (tester) async {
       await abrirConError(tester, 'permission-denied');
       expect(find.text('Este trabajo ya no existe.'), findsOneWidget);
-      expect(find.text('No se pudo cargar este evento.'), findsNothing);
+      expect(find.text('No se pudo cargar este trabajo.'), findsNothing);
       expect(find.byType(AppBar), findsOneWidget);
     },
   );
@@ -59,7 +59,7 @@ void main() {
 
   testWidgets('un error de red mantiene el aviso genérico', (tester) async {
     await abrirConError(tester, 'unavailable');
-    expect(find.text('No se pudo cargar este evento.'), findsOneWidget);
+    expect(find.text('No se pudo cargar este trabajo.'), findsOneWidget);
     expect(find.text('Este trabajo ya no existe.'), findsNothing);
   });
 

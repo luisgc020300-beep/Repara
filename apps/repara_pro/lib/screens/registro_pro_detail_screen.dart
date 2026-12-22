@@ -206,7 +206,7 @@ class RegistroProDetailScreen extends StatelessWidget {
             !esErrorDeDocumentoNoDisponible(snapshot.error)) {
           return Scaffold(
             appBar: AppBar(),
-            body: const Center(child: Text('No se pudo cargar este evento.')),
+            body: const Center(child: Text('No se pudo cargar este trabajo.')),
           );
         }
         final registro = snapshot.hasError ? null : snapshot.data;
@@ -605,7 +605,7 @@ class RegistroProDetailScreen extends StatelessWidget {
               ),
               const SizedBox(height: 16),
               Text(
-                'Solo ves este evento. No tienes acceso al resto de la casa ni a su historial completo.',
+                'Solo ves este trabajo. No tienes acceso al resto de la casa ni a su historial completo.',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ],
