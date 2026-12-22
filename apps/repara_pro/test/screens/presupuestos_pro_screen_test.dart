@@ -81,7 +81,9 @@ void main() {
     // «Cambiar / ampliar» solo en el aceptado de un trabajo activo.
     expect(find.text('Cambiar / ampliar'), findsOneWidget);
 
-    await tester.tap(find.widgetWithText(ChoiceChip, 'Esperando'));
+    await tester.tap(find.byKey(const ValueKey('presupuestos-filtro-estado')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Esperando'));
     await tester.pumpAndSettle();
     expect(find.text('T-7K3F · Caldera'), findsNothing);
     expect(find.text('T-9QD2 · Baño'), findsOneWidget);

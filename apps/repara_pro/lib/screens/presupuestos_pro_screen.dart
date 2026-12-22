@@ -20,11 +20,14 @@ import 'package:repara_core/presupuesto.dart';
 import 'package:repara_core/registro_service.dart';
 import 'package:repara_ui/app_dialog.dart';
 import 'package:repara_ui/app_error.dart';
+import 'package:repara_ui/barra_filtros.dart';
 import 'package:repara_ui/cambio_alcance_section.dart';
+import 'package:repara_ui/filtros_lista.dart';
 import 'package:repara_ui/ios_list.dart';
 import 'package:repara_ui/presupuestos_section.dart';
 import 'package:repara_ui/referencia_trabajo.dart';
 
+import 'filtros_trabajo_pro.dart';
 import 'registro_pro_detail_screen.dart';
 import 'trabajo_pro_agregado.dart';
 import 'trabajo_profesional_sheet.dart';
@@ -103,6 +106,22 @@ class PresupuestosProScreen extends StatefulWidget {
 
 class _PresupuestosProScreenState extends State<PresupuestosProScreen> {
   _FiltroEstado _filtro = _FiltroEstado.todos;
+  String? _cliente;
+  String? _trabajoId;
+  FiltrosAvanzados _avanzados = FiltrosAvanzados.vacio;
+
+  bool get _hayFiltros =>
+      _filtro != _FiltroEstado.todos ||
+      _cliente != null ||
+      _trabajoId != null ||
+      !_avanzados.vacios;
+
+  void _limpiar() => setState(() {
+    _filtro = _FiltroEstado.todos;
+    _cliente = null;
+    _trabajoId = null;
+    _avanzados = FiltrosAvanzados.vacio;
+  });
 
   Future<void> _nuevoPresupuesto(List<TrabajoProAgregado> trabajos) async {
     final activos = trabajos.where(_activo).toList();
@@ -226,20 +245,90 @@ class _PresupuestosProScreenState extends State<PresupuestosProScreen> {
         if (fb == null) return 1;
         return fb.compareTo(fa);
       });
-    final visibles = filas.where((f) => _pasaFiltro(_filtro, f.p.estado)).toList();
+    final visibles = filas
+        .where(
+          (f) =>
+              _pasaFiltro(_filtro, f.p.estado) &&
+              (_cliente == null || f.t.ref.casaNombre.trim() == _cliente) &&
+              (_trabajoId == null || f.t.ref.registroId == _trabajoId) &&
+              _avanzados.aceptaImporte(f.t.totalConCambios(f.p)) &&
+              _avanzados.aceptaFecha(f.p.fechaEnvio ?? f.p.fechaCreacion),
+        )
+        .toList();
+    final coincidencias = trabajos.where((t) => t.ref.registroId == _trabajoId);
+    final trabajoElegido = coincidencias.isEmpty ? null : coincidencias.first;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, ReparaSpace.s3, 16, 96),
       children: [
-        Wrap(
-          spacing: ReparaSpace.s2,
-          children: [
-            for (final f in _FiltroEstado.values)
-              ChoiceChip(
-                label: Text(_nombreFiltro(f)),
-                selected: _filtro == f,
-                onSelected: (_) => setState(() => _filtro = f),
-              ),
+        BarraFiltros(
+          hayFiltros: _hayFiltros,
+          onLimpiar: _limpiar,
+          avanzados: const ConfigFiltrosAvanzados(
+            conImporte: true,
+            conFechas: true,
+            etiquetaFechas: 'Fecha del presupuesto',
+          ),
+          valorAvanzados: _avanzados,
+          onAvanzados: (f) => setState(() => _avanzados = f),
+          filtros: [
+            BotonFiltro(
+              key: const ValueKey('presupuestos-filtro-estado'),
+              icono: Icons.label_outline,
+              etiqueta: 'Estado',
+              valor: _filtro == _FiltroEstado.todos
+                  ? null
+                  : _nombreFiltro(_filtro),
+              onTap: () async {
+                final o = await elegirOpcionFiltro<_FiltroEstado>(
+                  context,
+                  titulo: 'Estado',
+                  actual: _filtro == _FiltroEstado.todos ? null : _filtro,
+                  opciones: [
+                    const OpcionFiltro<_FiltroEstado>(null, 'Todos'),
+                    for (final f in _FiltroEstado.values)
+                      if (f != _FiltroEstado.todos)
+                        OpcionFiltro(f, _nombreFiltro(f)),
+                  ],
+                );
+                if (o != null) {
+                  setState(() => _filtro = o.valor ?? _FiltroEstado.todos);
+                }
+              },
+            ),
+            BotonFiltro(
+              key: const ValueKey('presupuestos-filtro-cliente'),
+              icono: Icons.person_outline,
+              etiqueta: 'Cliente',
+              valor: _cliente,
+              onTap: () async {
+                final o = await elegirOpcionFiltro<String>(
+                  context,
+                  titulo: 'Cliente',
+                  opciones: opcionesClientePro(trabajos),
+                  actual: _cliente,
+                );
+                if (o != null) setState(() => _cliente = o.valor);
+              },
+            ),
+            BotonFiltro(
+              key: const ValueKey('presupuestos-filtro-trabajo'),
+              icono: Icons.handyman_outlined,
+              etiqueta: 'Trabajo',
+              valor: trabajoElegido == null
+                  ? null
+                  : etiquetaTrabajoPro(trabajoElegido),
+              onTap: () async {
+                final o = await elegirOpcionFiltro<String>(
+                  context,
+                  titulo: 'Trabajo',
+                  opciones: opcionesTrabajoPro(trabajos),
+                  actual: _trabajoId,
+                  textoBuscar: 'Buscar por referencia o título',
+                );
+                if (o != null) setState(() => _trabajoId = o.valor);
+              },
+            ),
           ],
         ),
         const SizedBox(height: ReparaSpace.s3),
@@ -250,7 +339,7 @@ class _PresupuestosProScreenState extends State<PresupuestosProScreen> {
           )
         else if (visibles.isEmpty)
           const EmptyHint(
-            message: 'Ningún presupuesto en este estado.',
+            message: 'Ningún presupuesto con estos filtros.',
             icon: Icons.filter_alt_off_outlined,
           )
         else
