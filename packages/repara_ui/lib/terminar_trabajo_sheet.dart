@@ -35,7 +35,7 @@ const textoGarantiaDeclarada =
 const textoLeidoDelPresupuesto = 'Leído de tu presupuesto, revísalo';
 const textoConfirmarFinalizar = 'Confirmar y finalizar';
 // CEO, 2026-12-10: todo adjunto del evento acaba también en Documentos.
-const textoFotosFinEnDocumentos = 'Se guardarán también en Documentos del evento.';
+const textoFotosFinEnDocumentos = 'Se guardarán también en Documentos del trabajo.';
 
 typedef ElegirFotoTerminarTrabajo =
     Future<File?> Function(BuildContext context);

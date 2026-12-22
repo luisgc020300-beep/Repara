@@ -58,7 +58,7 @@ class CitaSeccion extends StatelessWidget {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Cita', style: Theme.of(context).textTheme.headlineSmall),
+            Text('Citas', style: Theme.of(context).textTheme.headlineSmall),
             if (citas.isEmpty)
               const EmptyHint(
                 message: 'Sin citas programadas para este trabajo.',

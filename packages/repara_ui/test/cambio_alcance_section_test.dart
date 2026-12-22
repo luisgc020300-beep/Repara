@@ -173,7 +173,7 @@ void main() {
     await tester.pumpWidget(_envolver(RolEnTrabajo.profesional));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Solicitar cambio'));
+    await tester.tap(find.text('Cambiar / ampliar'));
     await tester.pumpAndSettle();
     final enviar = find.widgetWithText(FilledButton, 'Enviar al propietario');
     await tester.ensureVisible(enviar);
@@ -182,7 +182,7 @@ void main() {
 
     expect(find.text('Escribe un título para la solicitud.'), findsOneWidget);
     expect(find.byType(SnackBar), findsNothing);
-    expect(find.text('Solicitar cambio del evento'), findsOneWidget);
+    expect(find.text('Cambiar / ampliar el presupuesto'), findsOneWidget);
   });
 
   // «Añadir foto o documento» (CEO, diciembre 2026): sustituye a «Añadir
@@ -215,7 +215,7 @@ void main() {
       await _prepararCambio(estado: 'aceptado');
       await tester.pumpWidget(_envolver(RolEnTrabajo.profesional));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Solicitar cambio'));
+      await tester.tap(find.text('Cambiar / ampliar'));
       await tester.pumpAndSettle();
     }
 
@@ -255,7 +255,7 @@ void main() {
       final (respuesta, leidas) = await anadir(tester, [pdf]);
 
       expect(find.text('ampliacion.pdf'), findsOneWidget);
-      expect(find.text('Se guardará en Documentos del evento'), findsOneWidget);
+      expect(find.text('Se guardará en Documentos del trabajo'), findsOneWidget);
       expect(find.text('Leyendo…'), findsOneWidget);
       expect(botonEnviar(tester).onPressed, isNull);
       expect(leidas.single, [pdf]);
@@ -281,7 +281,7 @@ void main() {
       // Editable y nada se envía solo.
       await tester.enterText(campo('Coste adicional (€)'), '150');
       expect(texto(tester, 'Coste adicional (€)'), '150');
-      expect(find.text('Solicitar cambio del evento'), findsOneWidget);
+      expect(find.text('Cambiar / ampliar el presupuesto'), findsOneWidget);
       expect(botonEnviar(tester).onPressed, isNotNull);
     });
 
@@ -312,7 +312,7 @@ void main() {
 
       expect(leidas.single, [foto]);
       // Se pinta como foto del cambio (no como fila de PDF)...
-      expect(find.text('Se guardará en Documentos del evento'), findsNothing);
+      expect(find.text('Se guardará en Documentos del trabajo'), findsNothing);
       expect(find.byType(Image), findsOneWidget);
       // ...y se avisa de que también acaba en Documentos (CEO, 2026-12-10).
       expect(find.text(textoFotosTambienEnDocumentos), findsOneWidget);
