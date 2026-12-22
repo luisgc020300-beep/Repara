@@ -1,6 +1,11 @@
-// lib/screens/registro_pro/ficha_pro_widgets.dart
+// packages/repara_ui/lib/ficha_trabajo/ficha_trabajo_widgets.dart
 //
-// Piezas visuales de la ficha de un trabajo con profesional en Hogar
+// Ficha común de un trabajo, la misma en Hogar y en Pro (CEO, 2026-12-22:
+// «que se vean las dos como la de Hogar»). Antes vivía en Hogar
+// (registro_pro/ficha_pro_widgets.dart); la cabecera se generalizó para que
+// Pro, que no lee la casa, la use con un fondo neutro.
+//
+// Piezas visuales de la ficha de un trabajo con profesional
 // (rediseño visual aprobado por el CEO, 2026-12-21, sobre su demo): foto de
 // la vivienda a todo el ancho con el título del trabajo, hoja crema montada
 // encima con Presupuesto / Pagado / Pendiente, control segmentado
@@ -18,12 +23,10 @@ import 'package:repara_core/design_tokens.dart';
 import 'package:repara_core/documento.dart';
 import 'package:repara_core/pago.dart';
 import 'package:repara_core/registro.dart';
-import 'package:repara_ui/app_error.dart';
-import 'package:repara_ui/estado_registro_chip.dart';
-import 'package:repara_ui/ios_list.dart';
-
-import '../../models/casa.dart';
-import '../home_tab.dart' show fondoCabeceraSegunTema;
+import '../app_error.dart';
+import '../estado_registro_chip.dart';
+import '../ios_list.dart';
+import '../referencia_trabajo.dart';
 import 'actividad_item.dart';
 
 /// Pestañas de la ficha con profesional, en el orden del control segmentado.
@@ -67,22 +70,28 @@ BoxDecoration _decoracionTarjeta(BuildContext context) => BoxDecoration(
 // Cabecera con foto
 // ---------------------------------------------------------------------------
 
-/// Cabecera de la ficha: la foto de la vivienda de Inicio (día/noche según
-/// el tema, [fondoCabeceraSegunTema]) a todo el ancho, con flecha atrás,
-/// casa + nombre de la vivienda, el menú ⋮ de siempre ([menu]), el título
-/// del trabajo y el chip de estado real. Al hacer scroll se queda fijada
-/// como la barra azul de siempre, así atrás y el menú nunca desaparecen.
-class CabeceraTrabajoPro extends StatelessWidget {
-  const CabeceraTrabajoPro({
-    required this.casa,
+/// Cabecera de la ficha: una foto a todo el ancho ([fondoAsset]; en Hogar,
+/// la de la vivienda de Inicio según el tema) con flecha atrás, [titular]
+/// (casa en Hogar), el menú ⋮ ([menu]), la ruta «Elemento · Tipo», el
+/// título, el estado mostrado ([estadoRegistroMostrado]), la fecha y la
+/// referencia T-xxxx. Sin foto (Pro no lee la casa), un fondo neutro de
+/// marca con el mismo layout. Al hacer scroll se queda fijada como la
+/// barra azul de siempre, así atrás y el menú nunca desaparecen.
+class CabeceraTrabajo extends StatelessWidget {
+  const CabeceraTrabajo({
     required this.registro,
+    required this.titular,
     required this.menu,
+    this.iconoTitular = Icons.home_outlined,
+    this.fondoAsset,
     super.key,
   });
 
-  final Casa casa;
   final Registro registro;
+  final String titular;
+  final IconData iconoTitular;
   final Widget menu;
+  final String? fondoAsset;
 
   static const double alturaExpandida = 280;
 
@@ -107,11 +116,11 @@ class CabeceraTrabajoPro extends StatelessWidget {
       title: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(Icons.home_outlined, size: 18, color: Colors.white),
+          Icon(iconoTitular, size: 18, color: Colors.white),
           const SizedBox(width: ReparaSpace.s2),
           Flexible(
             child: Text(
-              casa.nombre,
+              titular,
               overflow: TextOverflow.ellipsis,
               style: textTheme.titleMedium?.copyWith(
                 color: Colors.white,
@@ -128,17 +137,39 @@ class CabeceraTrabajoPro extends StatelessWidget {
         background: Stack(
           fit: StackFit.expand,
           children: [
-            Image.asset(
-              fondoCabeceraSegunTema(context),
-              fit: BoxFit.cover,
-              alignment: Alignment.center,
-              gaplessPlayback: true,
-              filterQuality: FilterQuality.medium,
-              // Sin el recurso (p. ej. en tests), el azul de marca -- nunca
-              // una cabecera rota.
-              errorBuilder: (context, error, stackTrace) =>
-                  ColoredBox(color: colorBarra),
-            ),
+            if (fondoAsset != null)
+              Image.asset(
+                fondoAsset!,
+                fit: BoxFit.cover,
+                alignment: Alignment.center,
+                gaplessPlayback: true,
+                filterQuality: FilterQuality.medium,
+                // Sin el recurso (p. ej. en tests), el azul de marca -- nunca
+                // una cabecera rota.
+                errorBuilder: (context, error, stackTrace) =>
+                    ColoredBox(color: colorBarra),
+              )
+            else
+              // Fondo neutro (Pro): degradado de marca con el icono del tipo
+              // de trabajo, sin pedir acceso nuevo a la casa.
+              DecoratedBox(
+                key: const ValueKey('ficha-cabecera-fondo-neutro'),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [colorBarra, context.colors.brand],
+                  ),
+                ),
+                child: Align(
+                  alignment: const Alignment(0.85, -0.2),
+                  child: Icon(
+                    iconoTipoRegistro(registro.tipo),
+                    size: 96,
+                    color: Colors.white.withValues(alpha: 0.18),
+                  ),
+                ),
+              ),
             // Sombra arriba (hora, atrás, menú) y abajo (título y chip),
             // para que se lean sobre cualquier foto.
             const DecoratedBox(
@@ -197,12 +228,15 @@ class CabeceraTrabajoPro extends StatelessWidget {
                             ReparaRadius.pill,
                           ),
                         ),
-                        child: EstadoRegistroChip(estado: registro.estado),
+                        child: EstadoRegistroChip(
+                          estado: estadoRegistroMostrado(registro),
+                        ),
                       ),
                       const SizedBox(width: ReparaSpace.s2),
                       Flexible(
                         child: Text(
-                          _fechaCorta(registro.fecha),
+                          '${_fechaCorta(registro.fecha)} · ${referenciaTrabajo(registro.id)}',
+                          key: const ValueKey('ficha-cabecera-fecha'),
                           overflow: TextOverflow.ellipsis,
                           style: textTheme.bodySmall?.copyWith(
                             color: Colors.white,
@@ -959,9 +993,16 @@ class TarjetaFotosTrabajoPro extends StatelessWidget {
 // ---------------------------------------------------------------------------
 
 class BotonAnadirActualizacion extends StatelessWidget {
-  const BotonAnadirActualizacion({required this.onPressed, super.key});
+  const BotonAnadirActualizacion({
+    required this.onPressed,
+    this.texto = textoBotonAnadirFicha,
+    super.key,
+  });
 
   final VoidCallback onPressed;
+
+  /// Hogar: «Añadir pago, documento o foto»; Pro: [textoBotonAnadirFichaPro].
+  final String texto;
 
   @override
   Widget build(BuildContext context) {
@@ -989,10 +1030,7 @@ class BotonAnadirActualizacion extends StatelessWidget {
             icon: const Icon(Icons.add, size: 20),
             // Nombra lo que se puede añadir (diseño 2026-12-22): «Añadir
             // actualización» no decía qué hacía. Puede ocupar dos líneas.
-            label: const Text(
-              textoBotonAnadirFicha,
-              textAlign: TextAlign.center,
-            ),
+            label: Text(texto, textAlign: TextAlign.center),
           ),
         ),
       ),
@@ -1001,6 +1039,7 @@ class BotonAnadirActualizacion extends StatelessWidget {
 }
 
 const textoBotonAnadirFicha = 'Añadir pago, documento o foto';
+const textoBotonAnadirFichaPro = 'Añadir presupuesto, cita o foto';
 const textoHojaAnadir = '¿Qué quieres añadir?';
 
 class AccionAnadir {

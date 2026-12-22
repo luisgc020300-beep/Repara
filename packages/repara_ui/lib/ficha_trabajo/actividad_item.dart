@@ -1,4 +1,6 @@
-// lib/screens/registro_pro/actividad_item.dart
+// packages/repara_ui/lib/ficha_trabajo/actividad_item.dart
+//
+// Compartido por Hogar y Pro (ficha común, CEO 2026-12-22).
 //
 // «Actividad reciente» de la ficha de un trabajo con profesional (rediseño
 // visual aprobado por el CEO, 2026-12-21). Traduce los MISMOS datos que ya

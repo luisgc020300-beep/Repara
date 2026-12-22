@@ -1191,7 +1191,12 @@ class _ActividadTab extends StatelessWidget {
         // servidor ya lo bloquea aunque se fuerce desde fuera de la app. El
         // chip de la cabecera ya muestra el estado en ese caso, así que el
         // desplegable solo aparece cuando de verdad es editable.
-        if (!_estadoControlado(registro.estado)) ...[
+        // Con profesional conectado, el propietario no gestiona fases: el
+        // estado lo marcan los hechos (aceptar, finalizar, confirmar) y se
+        // ve en la cabecera (diseño 2026-12-22). El desplegable solo queda
+        // mientras el profesional no está conectado.
+        if (!_estadoControlado(registro.estado) &&
+            registro.profesionalUid == null) ...[
           DropdownButtonFormField<EstadoRegistro>(
             key: const ValueKey('actividad-estado'),
             initialValue: registro.estado,
