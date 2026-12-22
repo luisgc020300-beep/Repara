@@ -12,6 +12,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:repara_core/analytics_service.dart';
+import 'package:repara_core/cita.dart';
+import 'package:repara_core/cita_service.dart';
 import 'package:repara_core/historial_evento.dart';
 import 'package:repara_core/historial_service.dart';
 import 'package:repara_core/invitacion.dart';
@@ -25,7 +27,9 @@ import '../widgets/boton_ajustes_pro.dart';
 import '../widgets/boton_notificaciones_pro.dart';
 import 'package:repara_ui/ios_list.dart';
 import 'package:repara_ui/scroll_to_top_button.dart';
+import 'citas_pro_screen.dart';
 import 'registro_pro_detail_screen.dart';
+import 'repara_pro_shell_screen.dart';
 import 'trabajo_pro_agregado.dart';
 
 /// Mensaje tras canjear con éxito un código de invitación -- compartido con
@@ -105,26 +109,29 @@ class _InicioProTabState extends State<InicioProTab> {
               padding: const EdgeInsets.fromLTRB(16, ReparaSpace.s4, 16, 24),
               children: [
                 _KpisHero(trabajos: trabajos),
+                const SizedBox(height: ReparaSpace.s4),
+                _MenuAccesos(trabajos: trabajos),
                 const SizedBox(height: ReparaSpace.s5),
-                Text(
-                  'Invitaciones pendientes',
-                  style: Theme.of(context).textTheme.headlineSmall,
-                ),
-                const SizedBox(height: 8),
+                // Sin invitaciones, la sección entera se oculta (antes
+                // ocupaba sitio para decir que no había); el acceso al
+                // código se queda siempre debajo.
                 StreamBuilder<List<Invitacion>>(
                   stream: InvitacionService.streamPendientesParaMi(),
                   builder: (context, snapshot) {
                     final invitaciones = snapshot.data ?? [];
-                    if (invitaciones.isEmpty) {
-                      return const EmptyHint(
-                        message: 'No tienes invitaciones nuevas.',
-                        icon: Icons.mail_outline,
-                      );
-                    }
+                    if (invitaciones.isEmpty) return const SizedBox.shrink();
                     return Column(
-                      children: invitaciones
-                          .map((i) => _InvitacionCard(invitacion: i))
-                          .toList(),
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Invitaciones pendientes',
+                          style: Theme.of(context).textTheme.headlineSmall,
+                        ),
+                        const SizedBox(height: 8),
+                        ...invitaciones.map(
+                          (i) => _InvitacionCard(invitacion: i),
+                        ),
+                      ],
                     );
                   },
                 ),
@@ -163,10 +170,11 @@ class _InicioProTabState extends State<InicioProTab> {
 /// Cabecera económica de Inicio (prueba del padre del CEO, diciembre
 /// 2026): los datos son de los trabajos ACTIVOS (ni terminados ni
 /// archivados) -- total presupuestado (presupuesto aceptado + cambios de
-/// alcance aprobados, que es lo que el servidor guarda en
+/// presupuesto aprobados, que es lo que el servidor guarda en
 /// registro.presupuesto, ver TrabajoProAgregado.montoDebido), total cobrado
-/// y la diferencia, lo que falta por cobrar. Debajo, cifras pequeñas de
-/// actividad (presupuestos esperando respuesta, por empezar, en curso).
+/// y la diferencia, lo que falta por cobrar. Las cifras pequeñas de
+/// actividad que iban debajo se quitaron (diseño 2026-12-22): su dato pasa
+/// al menú de accesos (_MenuAccesos) y a «Necesita tu atención».
 class _KpisHero extends StatelessWidget {
   const _KpisHero({required this.trabajos});
 
@@ -176,15 +184,10 @@ class _KpisHero extends StatelessWidget {
   Widget build(BuildContext context) {
     final activos = trabajosActivosPro(trabajos);
     final resumen = ResumenEconomicoActivos.de(activos);
-    final presupuestosEsperando = trabajos
-        .where((t) => t.presupuestoEsperandoRespuesta)
-        .length;
-    final porEmpezar = trabajos
-        .where((t) => t.columna == ColumnaTableroPro.aprobadoPorEmpezar)
-        .length;
-    final enCurso = trabajos
-        .where((t) => t.columna == ColumnaTableroPro.enCurso)
-        .length;
+    // «cobrado» y «falta por cobrar» llevan a los cobros. Mientras no exista
+    // la pantalla Pagos, a la pestaña Económico.
+    void irACobros() =>
+        ReparaProShellScreen.irAPestana(ReparaProShellScreen.pestanaEconomico);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -216,6 +219,7 @@ class _KpisHero extends StatelessWidget {
                 icon: Icons.payments_outlined,
                 valor: '${resumen.cobrado.euros} €',
                 etiqueta: 'cobrado',
+                onTap: irACobros,
               ),
             ),
             const SizedBox(width: ReparaSpace.s2),
@@ -226,35 +230,192 @@ class _KpisHero extends StatelessWidget {
                 valor: '${resumen.diferencia.euros} €',
                 etiqueta: 'falta por cobrar',
                 destacado: resumen.diferencia > 0.009,
+                onTap: irACobros,
               ),
-            ),
-          ],
-        ),
-        const SizedBox(height: ReparaSpace.s3),
-        Row(
-          children: [
-            Expanded(
-              child: _TarjetaMini(
-                valor: '$presupuestosEsperando',
-                etiqueta: presupuestosEsperando == 1
-                    ? 'presupuesto esperando respuesta'
-                    : 'presupuestos esperando respuesta',
-              ),
-            ),
-            const SizedBox(width: ReparaSpace.s2),
-            Expanded(
-              child: _TarjetaMini(
-                valor: '$porEmpezar',
-                etiqueta: 'por empezar',
-              ),
-            ),
-            const SizedBox(width: ReparaSpace.s2),
-            Expanded(
-              child: _TarjetaMini(valor: '$enCurso', etiqueta: 'en curso'),
             ),
           ],
         ),
       ],
+    );
+  }
+}
+
+/// Menú de accesos de Inicio (diseño Pro/Hogar homogéneo, CEO 2026-12-22):
+/// Citas, Pagos, Presupuestos y Documentos en una rejilla de 2×2 (una
+/// columna con el texto muy grande). Citas abre su pantalla; Pagos y
+/// Presupuestos llevan de momento a la pestaña Económico (donde están hoy
+/// los cobros y la lista de presupuestos) y Documentos a Trabajos, hasta que
+/// tengan pantalla propia.
+class _MenuAccesos extends StatefulWidget {
+  const _MenuAccesos({required this.trabajos});
+
+  final List<TrabajoProAgregado> trabajos;
+
+  @override
+  State<_MenuAccesos> createState() => _MenuAccesosState();
+}
+
+class _MenuAccesosState extends State<_MenuAccesos> {
+  // Una sola suscripción, no una nueva cada vez que cambian los trabajos.
+  late final Stream<List<Cita>> _citas = CitaService.streamCitas();
+
+  @override
+  Widget build(BuildContext context) {
+    final trabajos = widget.trabajos;
+    final resumen = ResumenEconomicoActivos.de(trabajosActivosPro(trabajos));
+    final esperando = trabajos
+        .where((t) => t.presupuestoEsperandoRespuesta)
+        .length;
+
+    final tarjetas = <Widget>[
+      StreamBuilder<List<Cita>>(
+        stream: _citas,
+        builder: (context, snapshot) {
+          final hoy = DateTime.now();
+          final deHoy = (snapshot.data ?? const <Cita>[])
+              .where(
+                (c) =>
+                    !c.completada &&
+                    c.fecha.year == hoy.year &&
+                    c.fecha.month == hoy.month &&
+                    c.fecha.day == hoy.day,
+              )
+              .length;
+          return _TarjetaAcceso(
+            key: const ValueKey('inicio-pro-menu-citas'),
+            icon: Icons.calendar_month_outlined,
+            titulo: 'Citas',
+            detalle: !snapshot.hasData
+                ? ' '
+                : (deHoy == 0 ? 'Nada para hoy' : 'Hoy: $deHoy'),
+            onTap: () => Navigator.push<void>(
+              context,
+              MaterialPageRoute<void>(builder: (_) => const CitasProScreen()),
+            ),
+          );
+        },
+      ),
+      _TarjetaAcceso(
+        key: const ValueKey('inicio-pro-menu-pagos'),
+        icon: Icons.euro_outlined,
+        titulo: 'Pagos',
+        detalle: resumen.diferencia > 0.009
+            ? '${resumen.diferencia.euros} € pendiente'
+            : 'Nada pendiente',
+        onTap: () =>
+            ReparaProShellScreen.irAPestana(ReparaProShellScreen.pestanaEconomico),
+      ),
+      _TarjetaAcceso(
+        key: const ValueKey('inicio-pro-menu-presupuestos'),
+        icon: Icons.request_quote_outlined,
+        titulo: 'Presupuestos',
+        detalle: esperando == 0
+            ? 'Ninguno esperando'
+            : '$esperando esperando respuesta',
+        onTap: () =>
+            ReparaProShellScreen.irAPestana(ReparaProShellScreen.pestanaEconomico),
+      ),
+      _TarjetaAcceso(
+        key: const ValueKey('inicio-pro-menu-documentos'),
+        icon: Icons.folder_outlined,
+        titulo: 'Documentos',
+        detalle: 'De tus trabajos',
+        onTap: () =>
+            ReparaProShellScreen.irAPestana(ReparaProShellScreen.pestanaTrabajos),
+      ),
+    ];
+
+    // Con el texto a más del 150 %, una sola columna.
+    final unaColumna = MediaQuery.textScalerOf(context).scale(10) > 15;
+    if (unaColumna) {
+      return Column(
+        children: [
+          for (final t in tarjetas) ...[
+            t,
+            const SizedBox(height: ReparaSpace.s2),
+          ],
+        ],
+      );
+    }
+    return Column(
+      children: [
+        for (var i = 0; i < tarjetas.length; i += 2) ...[
+          if (i > 0) const SizedBox(height: ReparaSpace.s2),
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: tarjetas[i]),
+                const SizedBox(width: ReparaSpace.s2),
+                Expanded(child: tarjetas[i + 1]),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _TarjetaAcceso extends StatelessWidget {
+  const _TarjetaAcceso({
+    required this.icon,
+    required this.titulo,
+    required this.detalle,
+    required this.onTap,
+    super.key,
+  });
+
+  final IconData icon;
+  final String titulo;
+  final String detalle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: '$titulo. $detalle',
+      onTap: onTap,
+      excludeSemantics: true,
+      child: Card(
+        margin: EdgeInsets.zero,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 88),
+            child: Padding(
+              padding: const EdgeInsets.all(ReparaSpace.s3),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Row(
+                    children: [
+                      Icon(icon, size: 22, color: context.colors.brand),
+                      const SizedBox(width: ReparaSpace.s2),
+                      Expanded(
+                        child: Text(
+                          titulo,
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: ReparaSpace.s1),
+                  Text(
+                    detalle,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: context.colors.ink,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -289,6 +450,7 @@ class _TarjetaEconomica extends StatelessWidget {
     required this.valor,
     required this.etiqueta,
     this.destacado = false,
+    this.onTap,
     super.key,
   });
 
@@ -296,71 +458,36 @@ class _TarjetaEconomica extends StatelessWidget {
   final String valor;
   final String etiqueta;
   final bool destacado;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final color = destacado ? context.colors.warningText : context.colors.brand;
     return Card(
       margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(
-          vertical: ReparaSpace.s3,
-          horizontal: ReparaSpace.s3,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(icon, size: 20, color: color),
-            const SizedBox(height: ReparaSpace.s2),
-            ReparaText.amountFit(
-              valor,
-              style: Theme.of(
-                context,
-              ).textTheme.displayMedium?.copyWith(fontSize: 18, color: color),
-            ),
-            const SizedBox(height: 2),
-            Text(etiqueta, style: Theme.of(context).textTheme.bodySmall),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _TarjetaMini extends StatelessWidget {
-  const _TarjetaMini({required this.valor, required this.etiqueta});
-
-  final String valor;
-  final String etiqueta;
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(
-          vertical: ReparaSpace.s3,
-          horizontal: ReparaSpace.s2,
-        ),
-        child: Column(
-          children: [
-            ReparaText.amountFit(
-              valor,
-              alignment: Alignment.center,
-              style: Theme.of(
-                context,
-              ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              etiqueta,
-              textAlign: TextAlign.center,
-              style: Theme.of(
-                context,
-              ).textTheme.bodySmall?.copyWith(fontSize: 11),
-              maxLines: 2,
-            ),
-          ],
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            vertical: ReparaSpace.s3,
+            horizontal: ReparaSpace.s3,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(icon, size: 20, color: color),
+              const SizedBox(height: ReparaSpace.s2),
+              ReparaText.amountFit(
+                valor,
+                style: Theme.of(
+                  context,
+                ).textTheme.displayMedium?.copyWith(fontSize: 18, color: color),
+              ),
+              const SizedBox(height: 2),
+              Text(etiqueta, style: Theme.of(context).textTheme.bodySmall),
+            ],
+          ),
         ),
       ),
     );

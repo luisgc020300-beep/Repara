@@ -7,11 +7,14 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:repara_pro/screens/citas_pro_screen.dart';
 import 'package:repara_pro/screens/inicio_pro_tab.dart';
+import 'package:repara_pro/screens/repara_pro_shell_screen.dart';
 import 'package:repara_core/pago_service.dart';
 import 'package:repara_core/registro_service.dart';
 import 'package:repara_core/design_tokens.dart';
 import 'package:repara_core/cambio_alcance_service.dart';
+import 'package:repara_core/cita_service.dart';
 import 'package:repara_core/historial_service.dart';
 import 'package:repara_core/invitacion_service.dart';
 import 'package:repara_core/notificacion_service.dart';
@@ -32,6 +35,9 @@ void _limpiarOverrides() {
   HistorialService.debugFirestoreOverride = null;
   NotificacionService.debugFirestoreOverride = null;
   NotificacionService.debugUidOverride = null;
+  CitaService.debugFirestoreOverride = null;
+  CitaService.debugUidOverride = null;
+  ReparaProShellScreen.pestanaSolicitada.value = null;
 }
 
 void _aplicarOverrides(FakeFirebaseFirestore db) {
@@ -46,6 +52,8 @@ void _aplicarOverrides(FakeFirebaseFirestore db) {
   HistorialService.debugFirestoreOverride = db;
   NotificacionService.debugFirestoreOverride = db;
   NotificacionService.debugUidOverride = _uid;
+  CitaService.debugFirestoreOverride = db;
+  CitaService.debugUidOverride = _uid;
 }
 
 void main() {
@@ -63,17 +71,20 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('No tienes invitaciones nuevas.'), findsOneWidget);
+      // Sin invitaciones, la sección se oculta; el acceso al código sigue.
+      expect(find.text('Invitaciones pendientes'), findsNothing);
+      expect(find.text('No tienes invitaciones nuevas.'), findsNothing);
       expect(find.text('¿Un cliente te ha dado un código?'), findsOneWidget);
       expect(
         find.text('Nada pendiente de tu atención ahora mismo.'),
         findsOneWidget,
       );
       expect(find.text('Todavía no hay actividad registrada.'), findsOneWidget);
-      expect(
-        find.textContaining('presupuestos esperando respuesta'),
-        findsOneWidget,
-      );
+      // Menú de accesos con sus estados vacíos.
+      expect(find.text('Nada para hoy'), findsOneWidget);
+      expect(find.text('Nada pendiente'), findsOneWidget);
+      expect(find.text('Ninguno esperando'), findsOneWidget);
+      expect(find.text('De tus trabajos'), findsOneWidget);
     },
   );
 
@@ -156,10 +167,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(
-        find.textContaining('presupuesto esperando respuesta'),
-        findsOneWidget,
-      );
+      expect(find.text('1 esperando respuesta'), findsOneWidget);
+      expect(find.text('120,00 € pendiente'), findsOneWidget);
       expect(find.text('Revisión caldera'), findsOneWidget);
       expect(find.text('Gotera'), findsOneWidget);
       expect(
@@ -200,6 +209,48 @@ void main() {
       expect(find.byType(SnackBar), findsNothing);
     },
   );
+
+  testWidgets('el menú de Inicio tiene Citas, Pagos, Presupuestos y Documentos', (
+    tester,
+  ) async {
+    final db = FakeFirebaseFirestore();
+    await db.collection('users').doc(_uid).set({'registrosProRefs': []});
+    final hoy = DateTime.now();
+    await db.collection('profesionales').doc(_uid).collection('citas').add({
+      'titulo': 'Visita',
+      'fecha': Timestamp.fromDate(DateTime(hoy.year, hoy.month, hoy.day, 9)),
+      'todoElDia': false,
+      'completada': false,
+    });
+    _aplicarOverrides(db);
+
+    await tester.pumpWidget(
+      MaterialApp(theme: buildReparaLightTheme(), home: const InicioProTab()),
+    );
+    await tester.pumpAndSettle();
+
+    for (final titulo in ['Citas', 'Pagos', 'Presupuestos', 'Documentos']) {
+      expect(find.text(titulo), findsOneWidget, reason: titulo);
+    }
+    expect(find.text('Hoy: 1'), findsOneWidget);
+
+    // Pagos y Presupuestos piden la pestaña Económico; Documentos, Trabajos.
+    await tester.tap(find.byKey(const ValueKey('inicio-pro-menu-pagos')));
+    expect(
+      ReparaProShellScreen.pestanaSolicitada.value,
+      ReparaProShellScreen.pestanaEconomico,
+    );
+    await tester.tap(find.byKey(const ValueKey('inicio-pro-menu-documentos')));
+    expect(
+      ReparaProShellScreen.pestanaSolicitada.value,
+      ReparaProShellScreen.pestanaTrabajos,
+    );
+
+    // Citas abre su pantalla.
+    await tester.tap(find.byKey(const ValueKey('inicio-pro-menu-citas')));
+    await tester.pumpAndSettle();
+    expect(find.byType(CitasProScreen), findsOneWidget);
+  });
 
   test('mensajeExitoCanjePro indica el trabajo y dónde aceptarlo', () {
     expect(

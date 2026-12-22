@@ -12,7 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:repara_pro/screens/agenda_pro_tab.dart';
+import 'package:repara_pro/screens/citas_pro_screen.dart';
 import 'package:repara_pro/screens/clientes_pro_tab.dart';
 import 'package:repara_pro/screens/trabajos_pro_tab.dart';
 import 'package:repara_core/cita_service.dart';
@@ -128,18 +128,18 @@ void main() {
     },
   );
 
-  testWidgets('el "+" de Agenda explica para qué sirve solo la primera vez', (
+  testWidgets('el "+" de Citas explica para qué sirve solo la primera vez', (
     tester,
   ) async {
     await _crearDbVacia();
     await tester.pumpWidget(
-      MaterialApp(theme: buildReparaLightTheme(), home: const AgendaProTab()),
+      MaterialApp(theme: buildReparaLightTheme(), home: const CitasProScreen()),
     );
     await tester.pumpAndSettle();
 
     await tester.tap(find.byIcon(Icons.add));
     await tester.pumpAndSettle();
-    expect(find.text('¿Para qué sirve la Agenda?'), findsOneWidget);
+    expect(find.text('¿Para qué sirven las Citas?'), findsOneWidget);
     expect(find.widgetWithText(TextField, 'Título'), findsNothing);
 
     await tester.tap(find.text('Entendido'));
@@ -150,7 +150,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byIcon(Icons.add));
     await tester.pumpAndSettle();
-    expect(find.text('¿Para qué sirve la Agenda?'), findsNothing);
+    expect(find.text('¿Para qué sirven las Citas?'), findsNothing);
     expect(find.widgetWithText(TextField, 'Título'), findsOneWidget);
   });
 }
