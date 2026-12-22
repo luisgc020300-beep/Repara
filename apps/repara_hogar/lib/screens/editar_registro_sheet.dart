@@ -193,7 +193,7 @@ class _EditarRegistroFormState extends State<_EditarRegistroForm> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              'Editar evento',
+              'Editar trabajo',
               style: Theme.of(context).textTheme.displaySmall,
             ),
             const SizedBox(height: ReparaSpace.s4),
@@ -202,7 +202,7 @@ class _EditarRegistroFormState extends State<_EditarRegistroForm> {
               decoration: InputDecoration(
                 labelText: 'Título',
                 errorText: _mostrarErrorTitulo
-                    ? 'Escribe un título para el evento.'
+                    ? 'Escribe un título para el trabajo.'
                     : null,
               ),
               onChanged: (_) {

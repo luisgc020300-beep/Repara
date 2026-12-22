@@ -84,21 +84,21 @@ class GuiaUsoScreen extends StatelessWidget {
 
           const _Seccion(
             icon: Icons.inventory_2_outlined,
-            titulo: 'Elementos y eventos',
+            titulo: 'Elementos y trabajos',
             parrafos: [
               'Un elemento es cualquier cosa de tu casa que quieras llevar '
                   'controlada: una caldera, una lavadora, un mueble, una '
                   'instalación eléctrica. Tiene su propia ficha con marca, '
                   'modelo, fecha de instalación, coste, garantía, fotos y '
                   'documentos.',
-              'Un evento es cualquier cosa que le pase a un elemento '
+              'Un trabajo es cualquier cosa que le pase a un elemento '
                   'concreto: una avería, una reparación, una revisión de '
                   'mantenimiento, una compra. Queda anotado para siempre en el '
                   'historial de ese elemento, con su fecha, tipo y lo que '
                   'costó.',
             ],
             nota:
-                '¿Qué fecha pongo en un evento? La fecha en la que ocurrió o '
+                '¿Qué fecha pongo en un trabajo? La fecha en la que ocurrió o '
                 'se hizo el trabajo, no el día en que lo registras en la '
                 'app ni la fecha de garantía (eso es un dato aparte, dentro '
                 'de la ficha del elemento).',
@@ -109,7 +109,7 @@ class GuiaUsoScreen extends StatelessWidget {
             titulo: 'Trabajar con profesionales',
             parrafos: const [
               'Si activas el modo "con profesional de Repara Pro" al crear '
-                  'un evento, la invitación se hace DESPUÉS de guardarlo, '
+                  'un trabajo, la invitación se hace DESPUÉS de guardarlo, '
                   'desde su propia ficha: no hace falta elegir profesional '
                   'en el mismo formulario de creación.',
               'Si ninguno de tus contactos habituales está disponible, '
@@ -167,7 +167,7 @@ class GuiaUsoScreen extends StatelessWidget {
             parrafos: [
               'Puedes escanear facturas, garantías y manuales: la IA extrae '
                   'los datos automáticamente (importe, fecha, proveedor...) y '
-                  'los asocia al elemento o evento correcto, sin tener que '
+                  'los asocia al elemento o trabajo correcto, sin tener que '
                   'teclearlos a mano.',
               'REPARA avisa cuando una garantía está a punto de vencer o '
                   'toca una revisión de mantenimiento periódica, directamente '
@@ -221,9 +221,9 @@ class GuiaUsoScreen extends StatelessWidget {
                 'Invitarle formalmente por Repara Pro es opcional.',
           ),
           const _Faq(
-            pregunta: '¿Qué diferencia hay entre un elemento y un evento?',
+            pregunta: '¿Qué diferencia hay entre un elemento y un trabajo?',
             respuesta:
-                'El elemento es la cosa (la caldera). El evento es algo que '
+                'El elemento es la cosa (la caldera). El trabajo es algo que '
                 'le pasa a esa cosa en un momento dado (la revisión anual de '
                 'la caldera).',
           ),
@@ -250,9 +250,9 @@ class GuiaUsoScreen extends StatelessWidget {
           const _Faq(
             pregunta:
                 '¿Por qué no puedo elegir al profesional en el mismo '
-                'formulario al crear el evento?',
+                'formulario al crear el trabajo?',
             respuesta:
-                'Porque invitar a alguien exige que el evento ya exista. Al '
+                'Porque invitar a alguien exige que el trabajo ya exista. Al '
                 'guardarlo con "profesional de Repara Pro" activado se abre '
                 'directamente su ficha, donde está el botón de invitar.',
           ),
