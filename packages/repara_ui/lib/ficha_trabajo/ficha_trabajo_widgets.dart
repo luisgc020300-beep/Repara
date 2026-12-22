@@ -84,6 +84,7 @@ class CabeceraTrabajo extends StatelessWidget {
     required this.menu,
     this.iconoTitular = Icons.home_outlined,
     this.fondoAsset,
+    this.onElegirPortada,
     super.key,
   });
 
@@ -92,6 +93,10 @@ class CabeceraTrabajo extends StatelessWidget {
   final IconData iconoTitular;
   final Widget menu;
   final String? fondoAsset;
+
+  /// Solo Hogar (el propietario elige la portada): icono de cámara en la
+  /// barra. null en Pro, que solo la ve.
+  final VoidCallback? onElegirPortada;
 
   static const double alturaExpandida = 280;
 
@@ -131,13 +136,28 @@ class CabeceraTrabajo extends StatelessWidget {
           ),
         ],
       ),
-      actions: [menu],
+      actions: [
+        if (onElegirPortada != null)
+          IconButton(
+            key: const ValueKey('ficha-elegir-portada'),
+            tooltip: 'Elegir fotos de portada',
+            icon: const Icon(Icons.photo_camera_outlined),
+            onPressed: onElegirPortada,
+          ),
+        menu,
+      ],
       flexibleSpace: FlexibleSpaceBar(
         collapseMode: CollapseMode.parallax,
         background: Stack(
           fit: StackFit.expand,
           children: [
-            if (fondoAsset != null)
+            if (registro.fotosCabecera != null)
+              PortadaTrabajo(
+                key: const ValueKey('ficha-portada'),
+                fotos: registro.fotosCabecera!,
+                colorFondo: colorBarra,
+              )
+            else if (fondoAsset != null)
               Image.asset(
                 fondoAsset!,
                 fit: BoxFit.cover,
@@ -172,18 +192,21 @@ class CabeceraTrabajo extends StatelessWidget {
               ),
             // Sombra arriba (hora, atrás, menú) y abajo (título y chip),
             // para que se lean sobre cualquier foto.
-            const DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Color(0x66000000),
-                    Color(0x00000000),
-                    Color(0x00000000),
-                    Color(0x8C000000),
-                  ],
-                  stops: [0.0, 0.3, 0.45, 1.0],
+            // IgnorePointer: que la portada de dos fotos se pueda deslizar.
+            const IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Color(0x66000000),
+                      Color(0x00000000),
+                      Color(0x00000000),
+                      Color(0x8C000000),
+                    ],
+                    stops: [0.0, 0.3, 0.45, 1.0],
+                  ),
                 ),
               ),
             ),
@@ -268,6 +291,105 @@ class CabeceraTrabajo extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Portada elegida por el propietario (CEO, 2026-12-22): una foto, o
+/// «Antes» y «Después» deslizando, con una etiqueta pequeña y puntos.
+class PortadaTrabajo extends StatefulWidget {
+  const PortadaTrabajo({
+    required this.fotos,
+    required this.colorFondo,
+    super.key,
+  });
+
+  final FotosCabecera fotos;
+  final Color colorFondo;
+
+  /// Seam de solo test: pinta la foto sin red ni caché.
+  @visibleForTesting
+  static Widget Function(String url)? debugImagen;
+
+  @override
+  State<PortadaTrabajo> createState() => _PortadaTrabajoState();
+}
+
+class _PortadaTrabajoState extends State<PortadaTrabajo> {
+  int _indice = 0;
+
+  List<({String url, String etiqueta})> get _paginas => [
+    if (widget.fotos.antes != null)
+      (url: widget.fotos.antes!, etiqueta: 'Antes'),
+    if (widget.fotos.despues != null)
+      (url: widget.fotos.despues!, etiqueta: 'Después'),
+  ];
+
+  Widget _foto(String url) =>
+      PortadaTrabajo.debugImagen?.call(url) ??
+      CachedNetworkImage(
+    imageUrl: url,
+    fit: BoxFit.cover,
+    memCacheWidth: 1200,
+    placeholder: (context, url) => ColoredBox(color: widget.colorFondo),
+    errorWidget: (context, url, error) => ColoredBox(color: widget.colorFondo),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final paginas = _paginas;
+    if (paginas.length == 1) return _foto(paginas.first.url);
+    final textTheme = Theme.of(context).textTheme;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        PageView(
+          key: const ValueKey('ficha-portada-paginas'),
+          onPageChanged: (i) => setState(() => _indice = i),
+          children: [for (final p in paginas) _foto(p.url)],
+        ),
+        // Etiqueta «Antes»/«Después» arriba a la izquierda, bajo la barra.
+        Positioned(
+          left: ReparaSpace.s5,
+          top: kToolbarHeight + MediaQuery.paddingOf(context).top + 4,
+          child: IgnorePointer(
+            child: Container(
+              key: const ValueKey('ficha-portada-etiqueta'),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+              decoration: BoxDecoration(
+                color: context.colors.surface,
+                borderRadius: BorderRadius.circular(ReparaRadius.pill),
+              ),
+              child: Text(
+                paginas[_indice].etiqueta,
+                style: textTheme.labelSmall?.copyWith(color: context.colors.ink),
+              ),
+            ),
+          ),
+        ),
+        Positioned(
+          right: ReparaSpace.s5,
+          top: kToolbarHeight + MediaQuery.paddingOf(context).top + 8,
+          child: IgnorePointer(
+            child: Row(
+              children: [
+                for (var i = 0; i < paginas.length; i++)
+                  Container(
+                    width: 7,
+                    height: 7,
+                    margin: const EdgeInsets.only(left: 5),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: i == _indice
+                          ? Colors.white
+                          : Colors.white.withValues(alpha: 0.45),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

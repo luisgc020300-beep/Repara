@@ -20,12 +20,14 @@ class CabeceraTrabajoPro extends StatelessWidget {
     required this.casa,
     required this.registro,
     required this.menu,
+    this.onElegirPortada,
     super.key,
   });
 
   final Casa casa;
   final Registro registro;
   final Widget menu;
+  final VoidCallback? onElegirPortada;
 
   static const double alturaExpandida = CabeceraTrabajo.alturaExpandida;
 
@@ -35,5 +37,6 @@ class CabeceraTrabajoPro extends StatelessWidget {
     titular: casa.nombre,
     menu: menu,
     fondoAsset: fondoCabeceraSegunTema(context),
+    onElegirPortada: onElegirPortada,
   );
 }
