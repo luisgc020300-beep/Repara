@@ -68,12 +68,49 @@ void main() {
       contains('0,00 €'),
     );
 
-    await tester.tap(find.text('Quitar filtros').first);
+    await tester.tap(find.byKey(const ValueKey('pagos-limpiar')));
     await tester.pumpAndSettle();
     expect(
       _texto(tester, find.byKey(const ValueKey('pagos-total'))),
       contains('150,00 €'),
     );
+  });
+
+  testWidgets('avanzados: el método de pago y el importe filtran los pagos', (
+    tester,
+  ) async {
+    aplicarOverridesPro(await crearTrabajosPro(sufijo: 'e'));
+    await montar(tester);
+
+    await tester.tap(find.byKey(const ValueKey('filtros-avanzados')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('filtro-importe-min')),
+      '60',
+    );
+    await tester.tap(find.byKey(const ValueKey('filtros-aplicar')));
+    await tester.pumpAndSettle();
+
+    // Solo queda el pago de 100 € (el de 50 € no llega al mínimo).
+    expect(find.byKey(const ValueKey('pagos-pago-pg-mar')), findsOneWidget);
+    expect(find.byKey(const ValueKey('pagos-pago-pg-oct')), findsNothing);
+    expect(
+      _texto(tester, find.byKey(const ValueKey('pagos-total'))),
+      contains('100,00 €'),
+    );
+  });
+
+  testWidgets('un filtro elegido se lee: nombre y valor, sin pastilla oscura', (
+    tester,
+  ) async {
+    aplicarOverridesPro(await crearTrabajosPro(sufijo: 'f'));
+    await montar(tester);
+    await tester.tap(find.byKey(const ValueKey('pagos-filtro-cliente')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Casa Pérez').last);
+    await tester.pumpAndSettle();
+    final boton = find.byKey(const ValueKey('pagos-filtro-cliente'));
+    expect(_texto(tester, boton), contains('Cliente | Casa Pérez'));
   });
 
   testWidgets('Pendiente: trabajos con saldo, sin filtro de periodo', (

@@ -20,6 +20,7 @@ import 'package:repara_core/design_tokens.dart';
 import 'package:repara_core/documento_gate.dart';
 import 'package:repara_core/pago.dart';
 import 'package:repara_ui/app_error.dart';
+import 'package:repara_ui/barra_filtros.dart';
 import 'package:repara_ui/filtros_lista.dart';
 import 'package:repara_ui/ios_list.dart';
 import 'package:repara_ui/pago_detail_screen.dart';
@@ -93,14 +94,19 @@ class _PagosProScreenState extends State<PagosProScreen> {
   String? _cliente;
   String? _trabajoId;
   PeriodoFiltro _periodo = PeriodoFiltro.todo;
+  FiltrosAvanzados _avanzados = FiltrosAvanzados.vacio;
 
   bool get _hayFiltros =>
-      _cliente != null || _trabajoId != null || !_periodo.esTodo;
+      _cliente != null ||
+      _trabajoId != null ||
+      !_periodo.esTodo ||
+      !_avanzados.vacios;
 
   void _quitarFiltros() => setState(() {
     _cliente = null;
     _trabajoId = null;
     _periodo = PeriodoFiltro.todo;
+    _avanzados = FiltrosAvanzados.vacio;
   });
 
   bool _pasaFiltroTrabajo(TrabajoProAgregado t) =>
@@ -158,7 +164,12 @@ class _PagosProScreenState extends State<PagosProScreen> {
                   ButtonSegment(value: true, label: Text('Pendiente')),
                 ],
                 selected: {_pendiente},
-                onSelectionChanged: (s) => setState(() => _pendiente = s.first),
+                // Cobrado y Pendiente filtran cosas distintas (pagos o saldos):
+                // los avanzados no se arrastran de una vista a otra.
+                onSelectionChanged: (s) => setState(() {
+                  _pendiente = s.first;
+                  _avanzados = FiltrosAvanzados.vacio;
+                }),
               ),
               const SizedBox(height: ReparaSpace.s3),
               _filtros(context, trabajos),
@@ -185,14 +196,31 @@ class _PagosProScreenState extends State<PagosProScreen> {
   Widget _filtros(BuildContext context, List<TrabajoProAgregado> trabajos) {
     final coincidencias = trabajos.where((t) => t.ref.registroId == _trabajoId);
     final trabajoElegido = coincidencias.isEmpty ? null : coincidencias.first;
-    return Wrap(
-      spacing: ReparaSpace.s2,
-      runSpacing: ReparaSpace.s1,
-      children: [
-        ChipFiltro(
+    return BarraFiltros(
+      hayFiltros: _hayFiltros,
+      onLimpiar: _quitarFiltros,
+      claveLimpiar: const ValueKey('pagos-limpiar'),
+      // Avanzados solo con datos que ya existen: importe, fecha y método
+      // de cada pago. En Pendiente, el importe es el saldo del trabajo.
+      avanzados: _pendiente
+          ? const ConfigFiltrosAvanzados(conImporte: true)
+          : ConfigFiltrosAvanzados(
+              conImporte: true,
+              conFechas: true,
+              etiquetaFechas: 'Fecha del pago',
+              metodos: [
+                for (final m in MetodoPago.values)
+                  OpcionFiltro(m.name, nombreMetodoPago(m)),
+              ],
+            ),
+      valorAvanzados: _avanzados,
+      onAvanzados: (f) => setState(() => _avanzados = f),
+      filtros: [
+        BotonFiltro(
           key: const ValueKey('pagos-filtro-cliente'),
-          etiqueta: _cliente ?? 'Cliente',
-          activo: _cliente != null,
+          icono: Icons.person_outline,
+          etiqueta: 'Cliente',
+          valor: _cliente,
           onTap: () async {
             final o = await elegirOpcionFiltro<String>(
               context,
@@ -203,12 +231,13 @@ class _PagosProScreenState extends State<PagosProScreen> {
             if (o != null) setState(() => _cliente = o.valor);
           },
         ),
-        ChipFiltro(
+        BotonFiltro(
           key: const ValueKey('pagos-filtro-trabajo'),
-          etiqueta: trabajoElegido == null
-              ? 'Trabajo'
+          icono: Icons.handyman_outlined,
+          etiqueta: 'Trabajo',
+          valor: trabajoElegido == null
+              ? null
               : etiquetaTrabajoPro(trabajoElegido),
-          activo: _trabajoId != null,
           onTap: () async {
             final o = await elegirOpcionFiltro<String>(
               context,
@@ -221,19 +250,15 @@ class _PagosProScreenState extends State<PagosProScreen> {
           },
         ),
         if (!_pendiente)
-          ChipFiltro(
+          BotonFiltro(
             key: const ValueKey('pagos-filtro-periodo'),
-            etiqueta: _periodo.esTodo ? 'Periodo' : _periodo.etiqueta,
-            activo: !_periodo.esTodo,
+            icono: Icons.calendar_month_outlined,
+            etiqueta: 'Periodo',
+            valor: _periodo.esTodo ? null : _periodo.etiqueta,
             onTap: () async {
               final p = await elegirPeriodo(context, actual: _periodo);
               if (p != null) setState(() => _periodo = p);
             },
-          ),
-        if (_hayFiltros)
-          TextButton(
-            onPressed: _quitarFiltros,
-            child: const Text('Quitar filtros'),
           ),
       ],
     );
@@ -246,7 +271,13 @@ class _PagosProScreenState extends State<PagosProScreen> {
     final todos = pagosDeTrabajos(trabajos);
     final visibles = todos
         .where(
-          (p) => _pasaFiltroTrabajo(p.trabajo) && _periodo.contiene(p.pago.fecha),
+          (p) =>
+              _pasaFiltroTrabajo(p.trabajo) &&
+              _periodo.contiene(p.pago.fecha) &&
+              _avanzados.aceptaImporte(p.pago.importe) &&
+              _avanzados.aceptaFecha(p.pago.fecha) &&
+              (_avanzados.metodo == null ||
+                  p.pago.metodo?.name == _avanzados.metodo),
         )
         .toList();
     final total = visibles.fold<double>(0, (a, p) => a + p.pago.importe);
@@ -302,7 +333,13 @@ class _PagosProScreenState extends State<PagosProScreen> {
     List<TrabajoProAgregado> trabajos,
   ) {
     final conSaldo = trabajosConSaldoPro(trabajos);
-    final visibles = conSaldo.where(_pasaFiltroTrabajo).toList();
+    final visibles = conSaldo
+        .where(
+          (t) =>
+              _pasaFiltroTrabajo(t) &&
+              _avanzados.aceptaImporte(t.saldoPendiente),
+        )
+        .toList();
     final total = visibles.fold<double>(0, (a, t) => a + t.saldoPendiente!);
     return [
       _TarjetaTotal(
@@ -418,7 +455,7 @@ class _SinResultados extends StatelessWidget {
         Expanded(
           child: EmptyHint(message: mensaje, icon: Icons.filter_alt_off_outlined),
         ),
-        TextButton(onPressed: onQuitar, child: const Text('Quitar filtros')),
+        TextButton(onPressed: onQuitar, child: const Text('Limpiar filtros')),
       ],
     );
   }
