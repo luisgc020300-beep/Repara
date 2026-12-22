@@ -18,6 +18,7 @@ import 'package:repara_core/documento.dart';
 import 'package:repara_core/documento_gate.dart';
 import 'package:repara_core/documento_service.dart';
 import 'package:repara_ui/app_error.dart';
+import 'package:repara_ui/barra_filtros.dart';
 import 'package:repara_ui/documento_ficha.dart';
 import 'package:repara_ui/filtros_lista.dart';
 import 'package:repara_ui/ios_list.dart';
@@ -169,6 +170,7 @@ class _ListaDocumentosState extends State<_ListaDocumentos> {
   final Set<String> _conError = {};
   final _buscarCtrl = TextEditingController();
   FiltrosDocumentosPro _filtros = const FiltrosDocumentosPro();
+  FiltrosAvanzados _avanzados = FiltrosAvanzados.vacio;
 
   @override
   void initState() {
@@ -227,7 +229,10 @@ class _ListaDocumentosState extends State<_ListaDocumentos> {
 
   void _verTodos() {
     _buscarCtrl.clear();
-    setState(() => _filtros = const FiltrosDocumentosPro());
+    setState(() {
+      _filtros = const FiltrosDocumentosPro();
+      _avanzados = FiltrosAvanzados.vacio;
+    });
   }
 
   FiltrosDocumentosPro _con({
@@ -263,7 +268,14 @@ class _ListaDocumentosState extends State<_ListaDocumentos> {
         if (fb == null) return 1;
         return fb.compareTo(fa);
       });
-    final visibles = todos.where(_filtros.acepta).toList();
+    final visibles = todos
+        .where(
+          (x) =>
+              _filtros.acepta(x) &&
+              _avanzados.aceptaImporte(x.documento.importe) &&
+              _avanzados.aceptaFecha(fechaFiltroDocumento(x.documento)),
+        )
+        .toList();
     final cargandoAlguno =
         trabajos.any((t) => !_porTrabajo.containsKey(t.ref.registroId) &&
             !_conError.contains(t.ref.registroId));
@@ -288,17 +300,26 @@ class _ListaDocumentosState extends State<_ListaDocumentos> {
           onChanged: (v) => setState(() => _filtros = _con(busqueda: v)),
         ),
         const SizedBox(height: ReparaSpace.s2),
-        Wrap(
-          spacing: ReparaSpace.s2,
-          runSpacing: ReparaSpace.s1,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            ChipFiltro(
+        BarraFiltros(
+          hayFiltros: !_filtros.vacios || !_avanzados.vacios,
+          onLimpiar: _verTodos,
+          textoLimpiar: 'Ver todos',
+          claveLimpiar: const ValueKey('documentos-ver-todos'),
+          avanzados: const ConfigFiltrosAvanzados(
+            conImporte: true,
+            conFechas: true,
+            etiquetaFechas: 'Fecha del documento',
+          ),
+          valorAvanzados: _avanzados,
+          onAvanzados: (f) => setState(() => _avanzados = f),
+          filtros: [
+            BotonFiltro(
               key: const ValueKey('documentos-filtro-tipo'),
-              etiqueta: _filtros.tipo == null
-                  ? 'Tipo'
+              icono: Icons.sell_outlined,
+              etiqueta: 'Tipo',
+              valor: _filtros.tipo == null
+                  ? null
                   : nombreTipoDocumentoPro(_filtros.tipo!),
-              activo: _filtros.tipo != null,
               onTap: () async {
                 final o = await elegirOpcionFiltro<TipoDocumentoPro>(
                   context,
@@ -313,10 +334,11 @@ class _ListaDocumentosState extends State<_ListaDocumentos> {
                 if (o != null) setState(() => _filtros = _con(tipo: o.valor));
               },
             ),
-            ChipFiltro(
+            BotonFiltro(
               key: const ValueKey('documentos-filtro-cliente'),
-              etiqueta: _filtros.cliente ?? 'Cliente',
-              activo: _filtros.cliente != null,
+              icono: Icons.person_outline,
+              etiqueta: 'Cliente',
+              valor: _filtros.cliente,
               onTap: () async {
                 final o = await elegirOpcionFiltro<String>(
                   context,
@@ -327,12 +349,13 @@ class _ListaDocumentosState extends State<_ListaDocumentos> {
                 if (o != null) setState(() => _filtros = _con(cliente: o.valor));
               },
             ),
-            ChipFiltro(
+            BotonFiltro(
               key: const ValueKey('documentos-filtro-trabajo'),
-              etiqueta: trabajoElegido == null
-                  ? 'Trabajo'
+              icono: Icons.handyman_outlined,
+              etiqueta: 'Trabajo',
+              valor: trabajoElegido == null
+                  ? null
                   : etiquetaTrabajoPro(trabajoElegido),
-              activo: _filtros.trabajoId != null,
               onTap: () async {
                 final o = await elegirOpcionFiltro<String>(
                   context,
@@ -346,21 +369,15 @@ class _ListaDocumentosState extends State<_ListaDocumentos> {
                 }
               },
             ),
-            ChipFiltro(
+            BotonFiltro(
               key: const ValueKey('documentos-filtro-periodo'),
-              etiqueta: _filtros.periodo.esTodo
-                  ? 'Periodo'
-                  : _filtros.periodo.etiqueta,
-              activo: !_filtros.periodo.esTodo,
+              icono: Icons.calendar_month_outlined,
+              etiqueta: 'Periodo',
+              valor: _filtros.periodo.esTodo ? null : _filtros.periodo.etiqueta,
               onTap: () async {
                 final p = await elegirPeriodo(context, actual: _filtros.periodo);
                 if (p != null) setState(() => _filtros = _con(periodo: p));
               },
-            ),
-            TextButton(
-              key: const ValueKey('documentos-ver-todos'),
-              onPressed: _filtros.vacios ? null : _verTodos,
-              child: const Text('Ver todos'),
             ),
           ],
         ),
