@@ -1,0 +1,448 @@
+// apps/repara_pro/lib/screens/presupuestos_pro_screen.dart
+//
+// Presupuestos de REPARA Pro (diseño Pro/Hogar homogéneo, CEO 2026-12-22,
+// sección 2.4). Todos los presupuestos de los trabajos del profesional con
+// filtro por estado, y las dos acciones de siempre:
+//
+// - «+ Nuevo presupuesto»: primero se elige el trabajo (activo) o se crea
+//   uno («+ Trabajo nuevo»). Abre el MISMO editor que la ficha del trabajo
+//   (mostrarEditorPresupuesto), nunca uno propio.
+// - «Cambiar / ampliar» desde un presupuesto aceptado: el MISMO formulario
+//   de cambio que la ficha (mostrarFormularioCambio).
+//
+// Un trabajo creado aquí es privado (solo tiene importe estimado): el
+// presupuesto formal, los cambios y los pagos solo existen en trabajos
+// vinculados con Repara Hogar, así que se ofrece vincularlo. Presupuesto
+// formal sin vincular: segunda tanda (necesita servidor).
+import 'package:flutter/material.dart';
+import 'package:repara_core/design_tokens.dart';
+import 'package:repara_core/presupuesto.dart';
+import 'package:repara_core/registro_service.dart';
+import 'package:repara_ui/app_dialog.dart';
+import 'package:repara_ui/app_error.dart';
+import 'package:repara_ui/cambio_alcance_section.dart';
+import 'package:repara_ui/ios_list.dart';
+import 'package:repara_ui/presupuestos_section.dart';
+import 'package:repara_ui/referencia_trabajo.dart';
+
+import 'registro_pro_detail_screen.dart';
+import 'trabajo_pro_agregado.dart';
+import 'trabajo_profesional_sheet.dart';
+
+enum _FiltroEstado { todos, esperando, aceptados, rechazados }
+
+String _nombreFiltro(_FiltroEstado f) => switch (f) {
+  _FiltroEstado.todos => 'Todos',
+  _FiltroEstado.esperando => 'Esperando',
+  _FiltroEstado.aceptados => 'Aceptados',
+  _FiltroEstado.rechazados => 'Rechazados',
+};
+
+bool _pasaFiltro(_FiltroEstado f, EstadoPresupuesto e) => switch (f) {
+  _FiltroEstado.todos => true,
+  _FiltroEstado.esperando => e == EstadoPresupuesto.enviado,
+  _FiltroEstado.aceptados => e == EstadoPresupuesto.aceptado,
+  _FiltroEstado.rechazados => e == EstadoPresupuesto.rechazado,
+};
+
+String nombreEstadoPresupuestoPro(EstadoPresupuesto e) => switch (e) {
+  EstadoPresupuesto.borrador => 'BORRADOR',
+  EstadoPresupuesto.enviado => 'ESPERANDO RESPUESTA',
+  EstadoPresupuesto.aceptado => 'ACEPTADO',
+  EstadoPresupuesto.rechazado => 'RECHAZADO',
+  EstadoPresupuesto.cancelado => 'CANCELADO',
+};
+
+/// Qué toca al pedir un presupuesto nuevo para un trabajo, con la misma
+/// regla que la ficha (PresupuestosSection): se puede crear si no hay
+/// ninguno o si el último está rechazado (entonces es una nueva versión).
+enum AccionNuevoPresupuesto { crear, nuevaVersion, esperando, cambiar, abrirFicha }
+
+@visibleForTesting
+AccionNuevoPresupuesto accionNuevoPresupuesto(TrabajoProAgregado t) {
+  if (t.presupuestos.isEmpty) return AccionNuevoPresupuesto.crear;
+  // Mismo orden que PresupuestosSection: el primero es el último creado.
+  final ultimo = t.presupuestos.first;
+  return switch (ultimo.estado) {
+    EstadoPresupuesto.rechazado => AccionNuevoPresupuesto.nuevaVersion,
+    EstadoPresupuesto.enviado => AccionNuevoPresupuesto.esperando,
+    EstadoPresupuesto.aceptado => AccionNuevoPresupuesto.cambiar,
+    _ => AccionNuevoPresupuesto.abrirFicha,
+  };
+}
+
+bool _activo(TrabajoProAgregado t) =>
+    t.registro != null && RegistroService.esTrabajoActivo(t.registro!);
+
+void _abrirFicha(BuildContext context, TrabajoProAgregado t) =>
+    Navigator.push<void>(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => RegistroProDetailScreen(
+          casaId: t.ref.casaId,
+          elementoId: t.ref.elementoId,
+          registroId: t.ref.registroId,
+        ),
+      ),
+    );
+
+Future<void> _cambiarAmpliar(BuildContext context, TrabajoProAgregado t) =>
+    mostrarFormularioCambio(
+      context,
+      casaId: t.ref.casaId,
+      elementoId: t.ref.elementoId,
+      registroId: t.ref.registroId,
+    );
+
+class PresupuestosProScreen extends StatefulWidget {
+  const PresupuestosProScreen({super.key});
+
+  @override
+  State<PresupuestosProScreen> createState() => _PresupuestosProScreenState();
+}
+
+class _PresupuestosProScreenState extends State<PresupuestosProScreen> {
+  _FiltroEstado _filtro = _FiltroEstado.todos;
+
+  Future<void> _nuevoPresupuesto(List<TrabajoProAgregado> trabajos) async {
+    final activos = trabajos.where(_activo).toList();
+    final elegido = await showModalBottomSheet<_Eleccion>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(ReparaRadius.lg),
+        ),
+      ),
+      builder: (_) => _ElegirTrabajoSheet(trabajos: activos),
+    );
+    if (elegido == null || !mounted) return;
+    final t = elegido.trabajo;
+    if (t == null) {
+      await _trabajoNuevo();
+      return;
+    }
+    switch (accionNuevoPresupuesto(t)) {
+      case AccionNuevoPresupuesto.crear:
+        await mostrarEditorPresupuesto(
+          context,
+          casaId: t.ref.casaId,
+          elementoId: t.ref.elementoId,
+          registroId: t.ref.registroId,
+        );
+      case AccionNuevoPresupuesto.nuevaVersion:
+        await mostrarEditorPresupuesto(
+          context,
+          casaId: t.ref.casaId,
+          elementoId: t.ref.elementoId,
+          registroId: t.ref.registroId,
+          presupuestoAnteriorId: t.presupuestos.first.id,
+        );
+      case AccionNuevoPresupuesto.esperando:
+        final abrir = await AppDialog.confirm(
+          context,
+          title: 'Esperando respuesta',
+          message:
+              'Este trabajo ya tiene un presupuesto enviado. Tu cliente '
+              'tiene que aceptarlo o rechazarlo antes de mandar otro.',
+          cancelLabel: 'Cerrar',
+          confirmLabel: 'Abrir trabajo',
+        );
+        if (abrir && mounted) _abrirFicha(context, t);
+      case AccionNuevoPresupuesto.cambiar:
+        final cambiar = await AppDialog.confirm(
+          context,
+          title: 'Ya hay un presupuesto aceptado',
+          message:
+              'Para añadir algo que no estaba previsto, propón un cambio '
+              'de presupuesto. Tu cliente tiene que aceptarlo.',
+          confirmLabel: 'Cambiar / ampliar',
+        );
+        if (cambiar && mounted) await _cambiarAmpliar(context, t);
+      case AccionNuevoPresupuesto.abrirFicha:
+        _abrirFicha(context, t);
+    }
+  }
+
+  Future<void> _trabajoNuevo() async {
+    final creado = await mostrarEditorTrabajoProfesional(context);
+    if (creado == null || !mounted) return;
+    final vincular = await AppDialog.confirm(
+      context,
+      title: 'Trabajo creado',
+      message:
+          'Para enviar el presupuesto, tu cliente tiene que ver este '
+          'trabajo en Repara Hogar.',
+      cancelLabel: 'Ahora no',
+      confirmLabel: 'Vincular con Repara Hogar',
+    );
+    if (!vincular || !mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(ReparaRadius.lg),
+        ),
+      ),
+      builder: (_) => VincularHogarSheet(trabajo: creado),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return TrabajosProAgregadosBuilder(
+      builder: (context, todos, cargando) {
+        final trabajos = todos.where((t) => t.registro != null).toList();
+        return Scaffold(
+          appBar: AppBar(title: const Text('Presupuestos')),
+          floatingActionButton: cargando
+              ? null
+              : FloatingActionButton.extended(
+                  key: const ValueKey('presupuestos-nuevo'),
+                  onPressed: () => _nuevoPresupuesto(trabajos),
+                  icon: const Icon(Icons.add),
+                  label: const Text('Nuevo presupuesto'),
+                  backgroundColor: context.colors.brandStrong,
+                  foregroundColor: context.colors.brandOn,
+                ),
+          body: cargando
+              ? const Center(child: CircularProgressIndicator())
+              : _lista(context, trabajos),
+        );
+      },
+    );
+  }
+
+  Widget _lista(BuildContext context, List<TrabajoProAgregado> trabajos) {
+    final filas = <({Presupuesto p, TrabajoProAgregado t})>[
+      for (final t in trabajos)
+        for (final p in t.presupuestos) (p: p, t: t),
+    ]..sort((a, b) {
+        final fa = a.p.fechaEnvio ?? a.p.fechaCreacion;
+        final fb = b.p.fechaEnvio ?? b.p.fechaCreacion;
+        if (fa == null && fb == null) return 0;
+        if (fa == null) return -1;
+        if (fb == null) return 1;
+        return fb.compareTo(fa);
+      });
+    final visibles = filas.where((f) => _pasaFiltro(_filtro, f.p.estado)).toList();
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, ReparaSpace.s3, 16, 96),
+      children: [
+        Wrap(
+          spacing: ReparaSpace.s2,
+          children: [
+            for (final f in _FiltroEstado.values)
+              ChoiceChip(
+                label: Text(_nombreFiltro(f)),
+                selected: _filtro == f,
+                onSelected: (_) => setState(() => _filtro = f),
+              ),
+          ],
+        ),
+        const SizedBox(height: ReparaSpace.s3),
+        if (filas.isEmpty)
+          const EmptyHint(
+            message: 'Todavía no has creado ningún presupuesto.',
+            icon: Icons.request_quote_outlined,
+          )
+        else if (visibles.isEmpty)
+          const EmptyHint(
+            message: 'Ningún presupuesto en este estado.',
+            icon: Icons.filter_alt_off_outlined,
+          )
+        else
+          for (final f in visibles)
+            _FilaPresupuesto(presupuesto: f.p, trabajo: f.t),
+      ],
+    );
+  }
+}
+
+class _FilaPresupuesto extends StatelessWidget {
+  const _FilaPresupuesto({required this.presupuesto, required this.trabajo});
+
+  final Presupuesto presupuesto;
+  final TrabajoProAgregado trabajo;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = presupuesto;
+    final cambios = trabajo.cambiosAprobadosDe(p);
+    final puedeCambiar =
+        p.estado == EstadoPresupuesto.aceptado && _activo(trabajo);
+    final ref = referenciaTrabajo(trabajo.ref.registroId);
+    return Card(
+      key: ValueKey('presupuestos-fila-${p.id}'),
+      margin: const EdgeInsets.only(bottom: ReparaSpace.s2),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => _abrirFicha(context, trabajo),
+        child: Padding(
+          padding: const EdgeInsets.all(ReparaSpace.s3),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Text(
+                      '$ref · ${trabajo.ref.registroTitulo}',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                  ),
+                  const SizedBox(width: ReparaSpace.s2),
+                  Text(
+                    '${trabajo.totalConCambios(p).euros} €',
+                    style: ReparaText.amount(context),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 2),
+              Text(
+                [
+                  if (trabajo.ref.casaNombre.isNotEmpty) trabajo.ref.casaNombre,
+                  'Nº ${p.numero}${p.version > 1 ? ' (v${p.version})' : ''}',
+                  nombreEstadoPresupuestoPro(p.estado),
+                ].join(' · '),
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: context.colors.ink,
+                ),
+              ),
+              if (cambios != 0) ...[
+                const SizedBox(height: 2),
+                Text(
+                  '${p.total.euros} + ${cambios.euros} en cambios',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
+              if (puedeCambiar)
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: OutlinedButton(
+                    onPressed: () => _cambiarAmpliar(context, trabajo),
+                    child: const Text('Cambiar / ampliar'),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Resultado de elegir trabajo: [trabajo] null = «+ Trabajo nuevo».
+class _Eleccion {
+  const _Eleccion(this.trabajo);
+  final TrabajoProAgregado? trabajo;
+}
+
+class _ElegirTrabajoSheet extends StatefulWidget {
+  const _ElegirTrabajoSheet({required this.trabajos});
+
+  final List<TrabajoProAgregado> trabajos;
+
+  @override
+  State<_ElegirTrabajoSheet> createState() => _ElegirTrabajoSheetState();
+}
+
+class _ElegirTrabajoSheetState extends State<_ElegirTrabajoSheet> {
+  String _busqueda = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final q = _busqueda.trim().toLowerCase();
+    final visibles = widget.trabajos.where((t) {
+      if (q.isEmpty) return true;
+      return [
+        referenciaTrabajo(t.ref.registroId),
+        t.ref.registroTitulo,
+        t.ref.casaNombre,
+      ].any((s) => s.toLowerCase().contains(q));
+    }).toList();
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.of(context).viewInsets.bottom,
+        ),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.of(context).size.height * 0.8,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  ReparaSpace.s5,
+                  ReparaSpace.s5,
+                  ReparaSpace.s5,
+                  ReparaSpace.s2,
+                ),
+                child: Text(
+                  '¿Para qué trabajo?',
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: ReparaSpace.s5),
+                child: TextField(
+                  decoration: const InputDecoration(
+                    prefixIcon: Icon(Icons.search),
+                    hintText: 'Buscar por referencia, título o cliente',
+                  ),
+                  onChanged: (v) => setState(() => _busqueda = v),
+                ),
+              ),
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  padding: const EdgeInsets.all(ReparaSpace.s4),
+                  children: [
+                    IosSection(
+                      rows: [
+                        IosRow(
+                          key: const ValueKey('presupuestos-trabajo-nuevo'),
+                          icon: Icons.add,
+                          iconColor: context.colors.brand,
+                          title: '+ Trabajo nuevo',
+                          subtitle: 'Cliente y título',
+                          onTap: () =>
+                              Navigator.pop(context, const _Eleccion(null)),
+                        ),
+                        for (final t in visibles)
+                          IosRow(
+                            key: ValueKey(
+                              'presupuestos-elegir-${t.ref.registroId}',
+                            ),
+                            icon: Icons.build_outlined,
+                            iconColor: context.colors.brand,
+                            title:
+                                '${referenciaTrabajo(t.ref.registroId)} · ${t.ref.registroTitulo}',
+                            subtitle: t.ref.casaNombre,
+                            onTap: () => Navigator.pop(context, _Eleccion(t)),
+                          ),
+                      ],
+                    ),
+                    if (widget.trabajos.isEmpty)
+                      const EmptyHint(
+                        message:
+                            'No tienes trabajos activos con Repara Hogar. '
+                            'Crea uno nuevo.',
+                        icon: Icons.info_outline,
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
