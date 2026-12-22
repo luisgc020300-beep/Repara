@@ -27,6 +27,7 @@
 // duplicado en vez de completar el que ya existía.
 import 'package:flutter/material.dart';
 import 'package:repara_core/documento.dart';
+import 'package:repara_core/design_tokens.dart';
 import 'package:repara_core/documento_service.dart';
 
 import '../screens/editar_documento_sheet.dart';
@@ -36,7 +37,7 @@ import 'package:repara_ui/app_dialog.dart';
 import 'package:repara_ui/app_error.dart';
 import 'package:repara_ui/documento_ficha.dart';
 import 'package:repara_ui/nuevo_documento_flow.dart'
-    show elegirYSubirArchivosAdjuntos;
+    show elegirYSubirArchivosAdjuntos, facturaSuperaPresupuesto;
 
 /// Abre la ficha del documento (la misma que Pro, con todas sus páginas) con
 /// las acciones del propietario: adjuntar/sustituir archivo, editar y
@@ -61,8 +62,11 @@ Future<void> mostrarAccionesDocumento(
         ),
         verificarAcceso: verificarAccesoDocumento,
         // Cada acción se ejecuta con el contexto de la lista, ya cerrada la
-        // ficha (ver AccionDocumento).
-        acciones: [
+        // ficha (ver AccionDocumento). Lo que sube el profesional no se
+        // edita ni se borra desde Hogar (decisión del CEO, 2026-12-22).
+        acciones: esDocumentoDelProfesional(documento, profesionalUid)
+            ? const []
+            : [
           AccionDocumento(
             icono: tieneArchivo ? Icons.sync_outlined : Icons.attach_file,
             titulo: tieneArchivo ? 'Sustituir archivo' : 'Adjuntar PDF o foto',
@@ -100,8 +104,7 @@ Future<void> mostrarAccionesDocumento(
   );
 }
 
-/// «Subido por ti» / «Subido por el profesional» desde Hogar. Lo que suba
-/// otro miembro de la casa no lleva etiqueta.
+/// «Subido por ti» / «Del profesional» / «Subido en casa» desde Hogar.
 String? textoSubidoPorEnHogar(
   Documento documento, {
   required String? miUid,
@@ -111,9 +114,46 @@ String? textoSubidoPorEnHogar(
   if (autor == null || autor.isEmpty) return null;
   if (miUid != null && autor == miUid) return textoSubidoPorTi;
   if (profesionalUid != null && autor == profesionalUid) {
-    return 'Subido por el profesional';
+    return textoDelProfesional;
   }
-  return null;
+  // Otro miembro de la casa (diseño 2026-12-22, sección 2.7).
+  return textoSubidoEnCasa;
+}
+
+const textoDelProfesional = 'Del profesional';
+const textoSubidoEnCasa = 'Subido en casa';
+
+/// true si el documento lo subió el profesional del trabajo: en Hogar no se
+/// edita ni se borra (solo interfaz; las reglas aún lo permitirían).
+bool esDocumentoDelProfesional(Documento documento, String? profesionalUid) =>
+    profesionalUid != null &&
+    documento.createdBy != null &&
+    documento.createdBy == profesionalUid;
+
+/// Subtítulo de un documento en la lista de un trabajo de Hogar: su
+/// autoría y, si es una factura que supera el presupuesto, el aviso suave.
+/// null si no hay nada que decir.
+String? subtituloDocumentoEnHogar(
+  Documento documento, {
+  required String? miUid,
+  String? profesionalUid,
+  double? presupuesto,
+}) {
+  final autor = textoSubidoPorEnHogar(
+    documento,
+    miUid: miUid,
+    profesionalUid: profesionalUid,
+  );
+  final lineas = [
+    if (autor != null) autor,
+    if (facturaSuperaPresupuesto(
+      tipo: documento.tipo,
+      importe: documento.importe,
+      referencia: presupuesto,
+    ))
+      '¿Es de otro gasto? Supera el presupuesto (${presupuesto!.euros} €)',
+  ];
+  return lineas.isEmpty ? null : lineas.join('\n');
 }
 
 /// Sube un PDF/foto y lo enlaza a ESTE documento -- nunca crea uno nuevo.
