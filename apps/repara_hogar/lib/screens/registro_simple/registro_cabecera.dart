@@ -284,6 +284,7 @@ Future<void> abrirGaleriaFotosRegistro(
           registro.id,
           fotos,
           url,
+          fotosCabecera: registro.fotosCabecera,
         ),
       ),
     ),
