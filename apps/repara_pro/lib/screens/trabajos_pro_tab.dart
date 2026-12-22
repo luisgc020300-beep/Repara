@@ -50,8 +50,9 @@ bool _pasaFiltro(TrabajoProAgregado t, _FiltroEstadoPro f) => switch (f) {
     t.columna != ColumnaTableroPro.terminado &&
         t.columna != ColumnaTableroPro.archivado,
   _FiltroEstadoPro.finalizados => t.columna == ColumnaTableroPro.terminado,
-  _FiltroEstadoPro.cobroPendiente =>
-    t.columna == ColumnaTableroPro.pendienteCobro,
+  // Por el dinero, no por la fase: todo trabajo con algo pendiente de
+  // cobrar, esté en curso o terminado. Puede salir también en Activos.
+  _FiltroEstadoPro.cobroPendiente => tieneCobroPendientePro(t),
 };
 
 /// Un trabajo privado no lleva pagos dentro de Repara (eso solo existe en

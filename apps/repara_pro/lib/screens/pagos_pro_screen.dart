@@ -64,14 +64,7 @@ List<PagoConTrabajo> pagosDeTrabajos(List<TrabajoProAgregado> trabajos) {
 List<TrabajoProAgregado> trabajosConSaldoPro(
   List<TrabajoProAgregado> trabajos,
 ) =>
-    trabajos
-        .where(
-          (t) =>
-              t.registro != null &&
-              t.columna != ColumnaTableroPro.archivado &&
-              (t.saldoPendiente ?? 0) > 0,
-        )
-        .toList()
+    trabajos.where(tieneCobroPendientePro).toList()
       ..sort((a, b) => b.saldoPendiente!.compareTo(a.saldoPendiente!));
 
 bool _sinEmpezar(TrabajoProAgregado t) =>
