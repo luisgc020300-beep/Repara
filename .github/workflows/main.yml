@@ -134,9 +134,9 @@ jobs:
     # arm64 y ni Hogar conseguía runner. macos-15-intel ya se usó antes en
     # este repo (commit 7e5a87e). Ningún paso asume arm64.
     runs-on: macos-15-intel
-    # 90 min (CEO, 2026-12-17): el build real va por los 44-45, se quedaba
-    # sin margen y acababa fallando por timeout, no por el código.
-    timeout-minutes: 90
+    # 180 min (2026-12-23): en macos-15-intel el build tarda más de 73 min
+    # (Flutter build iOS ~36 + xcodebuild ~37) y se cortaba a los 90.
+    timeout-minutes: 180
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -206,20 +206,16 @@ jobs:
     # IPA solo en PR y a mano (CEO, 2026-12-16: los builds se pisaban). El
     # push a main tras fusionar es el mismo código que ya compiló el PR:
     # allí solo se pasan los tests. Para un IPA de main: Run workflow.
-    # Después de build-ios (2026-12-22): los dos piden Mac y, a la vez, Pro
-    # se quedaba sin runner y se cancelaba (5 veces seguidas). Así van en
-    # fila. El if con !cancelled() hace que Pro corra igual cuando build-ios
-    # se salta (fuera de «Run workflow», p. ej. en un PR) o falla: solo
-    # espera a que termine, no depende de su resultado.
-    if: ${{ !cancelled() && github.event_name != 'push' && needs.test.result == 'success' }}
-    needs: [test, build-ios]
+    # En paralelo con build-ios otra vez (2026-12-23): en Intel sí hay
+    # capacidad, la cola en fila solo hacía falta con los Mac arm64.
+    if: github.event_name != 'push'
+    needs: test
     # Intel x86, como build-ios (2026-12-22): falta de capacidad en los Mac
     # arm64 de GitHub. Los pasos no dependen de la arquitectura: Xcode por
     # defecto de la imagen, Flutter fijado, Ruby y CocoaPods instalados aquí.
     runs-on: macos-15-intel
-    # 90 min (CEO, 2026-12-17): este job (Pro) también ha reventado por
-    # timeout a los 45 esta noche, sin ser un fallo real del build.
-    timeout-minutes: 90
+    # 180 min (2026-12-23): mismo motivo que build-ios, Intel es más lento.
+    timeout-minutes: 180
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
