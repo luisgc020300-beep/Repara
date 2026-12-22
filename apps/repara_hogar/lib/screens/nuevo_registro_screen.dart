@@ -161,7 +161,7 @@ class _NuevoRegistroScreenState extends State<_NuevoRegistroScreen> {
     final titulo = _tituloCtrl.text.trim();
     if (titulo.isEmpty) {
       setState(() => _mostrarErrorTitulo = true);
-      AppError.show(context, 'Escribe un título para el evento.');
+      AppError.show(context, 'Escribe un título para el trabajo.');
       return;
     }
     setState(() => _guardando = true);
@@ -244,7 +244,7 @@ class _NuevoRegistroScreenState extends State<_NuevoRegistroScreen> {
       if (mounted) {
         AppError.show(
           context,
-          'No se pudo guardar el evento.',
+          'No se pudo guardar el trabajo.',
           error: e,
           stackTrace: st,
         );
@@ -285,7 +285,7 @@ class _NuevoRegistroScreenState extends State<_NuevoRegistroScreen> {
       child: Scaffold(
         appBar: AppBar(
           title: Text(
-            widget.plantilla == null ? 'Añadir evento' : 'Repetir mantenimiento',
+            widget.plantilla == null ? 'Añadir trabajo' : 'Repetir mantenimiento',
           ),
         ),
         body: SafeArea(
@@ -294,7 +294,7 @@ class _NuevoRegistroScreenState extends State<_NuevoRegistroScreen> {
             children: [
               Text(
                 widget.plantilla == null
-                    ? 'Añade un evento a mano'
+                    ? 'Añade un trabajo a mano'
                     : 'Repetir mantenimiento',
                 style: Theme.of(context).textTheme.displaySmall,
               ),
@@ -308,7 +308,7 @@ class _NuevoRegistroScreenState extends State<_NuevoRegistroScreen> {
               ),
               const SizedBox(height: ReparaSpace.s4),
               SeccionFormulario(
-                titulo: 'Tipo de evento',
+                titulo: 'Tipo de trabajo',
                 children: [
                   Wrap(
                     spacing: ReparaSpace.s2,
@@ -328,7 +328,7 @@ class _NuevoRegistroScreenState extends State<_NuevoRegistroScreen> {
                       'Solo si vas a invitar a alguien con cuenta en Repara Pro: '
                       'podrá enviarte un presupuesto formal, cobrar y confirmar '
                       'cuando termine. Lo invitas justo después de guardar '
-                      'este evento, no en esta pantalla.',
+                      'este trabajo, no en esta pantalla.',
                     ),
                     value: _esConProfesional,
                     onChanged: (v) => setState(() => _esConProfesional = v),
@@ -337,7 +337,7 @@ class _NuevoRegistroScreenState extends State<_NuevoRegistroScreen> {
               ),
               const SizedBox(height: ReparaSpace.s4),
               SeccionFormulario(
-                titulo: 'Información del evento',
+                titulo: 'Información del trabajo',
                 children: [
                   TextField(
                     controller: _tituloCtrl,
@@ -457,7 +457,7 @@ class _NuevoRegistroScreenState extends State<_NuevoRegistroScreen> {
                   children: [
                     Text(
                       'El coste y el profesional de este trabajo se fijan '
-                      'después, desde el propio evento: invita al profesional '
+                      'después, desde el propio trabajo: invita al profesional '
                       'y, cuando acepte, podrá enviarte un presupuesto.',
                       style: Theme.of(context).textTheme.bodySmall,
                     ),

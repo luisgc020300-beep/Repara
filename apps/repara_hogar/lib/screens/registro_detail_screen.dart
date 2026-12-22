@@ -91,7 +91,7 @@ class RegistroDetailScreen extends StatelessWidget {
   Future<void> _finalizar(BuildContext context, Registro registro) async {
     final confirmar = await AppDialog.confirm(
       context,
-      title: 'Finalizar evento',
+      title: 'Finalizar trabajo',
       message:
           'Se marcará como terminado y quedará guardado en el historial de la casa.',
       confirmLabel: 'Finalizar',
@@ -141,7 +141,7 @@ class RegistroDetailScreen extends StatelessWidget {
       await RegistroService.finalizar(casa.id, elementoId, registro.id);
       unawaited(AnalyticsService.workCompleted(pagadoDelTodo: pagadoDelTodo));
       if (context.mounted) {
-        AppError.showSuccess(context, 'Evento archivado en el historial.');
+        AppError.showSuccess(context, 'Trabajo archivado en el historial.');
       }
 
       // Bucle viral en UN solo momento (auditoría de producto, octubre
@@ -155,7 +155,7 @@ class RegistroDetailScreen extends StatelessWidget {
       if (context.mounted) {
         AppError.show(
           context,
-          'No se pudo finalizar el evento.',
+          'No se pudo finalizar el trabajo.',
           error: e,
           stackTrace: st,
         );
@@ -187,7 +187,7 @@ class RegistroDetailScreen extends StatelessWidget {
       if (context.mounted) {
         AppError.show(
           context,
-          'No se pudo actualizar el evento.',
+          'No se pudo actualizar el trabajo.',
           error: e,
           stackTrace: st,
         );
@@ -233,7 +233,7 @@ class RegistroDetailScreen extends StatelessWidget {
   Future<void> _eliminar(BuildContext context, Registro registro) async {
     final confirmar = await AppDialog.confirm(
       context,
-      title: '¿Eliminar este evento?',
+      title: '¿Eliminar este trabajo?',
       message:
           'Se eliminará para siempre, junto con su foto y los documentos '
           'que tenga asociados. Esto no se puede deshacer.',
@@ -248,7 +248,7 @@ class RegistroDetailScreen extends StatelessWidget {
       if (context.mounted) {
         AppError.show(
           context,
-          'No se pudo eliminar el evento.',
+          'No se pudo eliminar el trabajo.',
           error: e,
           stackTrace: st,
         );
@@ -328,7 +328,7 @@ class RegistroDetailScreen extends StatelessWidget {
                 color: context.colors.inkMuted,
               ),
               const SizedBox(width: 10),
-              const Text('Editar evento'),
+              const Text('Editar trabajo'),
             ],
           ),
         ),
@@ -367,7 +367,7 @@ class RegistroDetailScreen extends StatelessWidget {
                   color: context.colors.inkMuted,
                 ),
                 const SizedBox(width: 10),
-                const Text('Eliminar evento'),
+                const Text('Eliminar trabajo'),
               ],
             ),
           ),
@@ -402,14 +402,14 @@ class RegistroDetailScreen extends StatelessWidget {
             !esErrorDeDocumentoNoDisponible(snapshot.error)) {
           return Scaffold(
             appBar: AppBar(),
-            body: const Center(child: Text('No se pudo cargar este evento.')),
+            body: const Center(child: Text('No se pudo cargar este trabajo.')),
           );
         }
         final registro = snapshot.hasError ? null : snapshot.data;
         if (registro == null) {
           return Scaffold(
             appBar: AppBar(),
-            body: const Center(child: Text('Este evento ya no existe.')),
+            body: const Center(child: Text('Este trabajo ya no existe.')),
           );
         }
         final menu = _menu(context, registro);
@@ -910,7 +910,7 @@ class _CuerpoConProfesionalState extends State<_CuerpoConProfesional> {
                                   padding: const EdgeInsets.only(bottom: 16),
                                   child: AvisoRegistro(
                                     mensaje:
-                                        'El profesional dice que ha terminado este evento. ¿Lo confirmas?',
+                                        'El profesional dice que ha terminado este trabajo. ¿Lo confirmas?',
                                     acciones: Row(
                                       children: [
                                         Expanded(
@@ -1553,7 +1553,7 @@ class _SeccionHistorial extends StatelessWidget {
                       registro.estado == EstadoRegistro.archivado))
                 TimelineItem(
                   titulo: registro.estado == EstadoRegistro.archivado
-                      ? 'Evento archivado'
+                      ? 'Trabajo archivado'
                       : 'Trabajo finalizado',
                   subtitulo: 'Marcado como terminado',
                   icono: Icons.task_alt,
@@ -1615,10 +1615,10 @@ class _SeccionHistorial extends StatelessWidget {
         );
       case EntidadHistorial.cambioAlcance:
         final titulo = switch (e.accion) {
-          'aprobado' => 'Cambio de alcance aprobado',
-          'rechazado' => 'Cambio de alcance rechazado',
-          'cancelado' => 'Cambio de alcance cancelado',
-          _ => 'Cambio de alcance solicitado',
+          'aprobado' => 'Cambio de presupuesto aprobado',
+          'rechazado' => 'Cambio de presupuesto rechazado',
+          'cancelado' => 'Cambio de presupuesto cancelado',
+          _ => 'Cambio de presupuesto solicitado',
         };
         return TimelineItem(
           titulo: titulo,
@@ -2606,7 +2606,7 @@ class _SeccionInvitarProfesionalState
     final confirmar = await AppDialog.confirm(
       context,
       title: '¿Cancelar invitación?',
-      message: 'Podrás invitar a otro profesional para este evento.',
+      message: 'Podrás invitar a otro profesional para este trabajo.',
       cancelLabel: 'Seguir esperando',
       confirmLabel: 'Cancelar invitación',
     );
@@ -2685,7 +2685,7 @@ class _SeccionInvitarProfesionalState
                 iconColor: context.colors.success,
                 title: nombreProfesional,
                 subtitle:
-                    'Puede ver este evento y actualizar su estado. Toca para ver su perfil.',
+                    'Puede ver este trabajo y actualizar su estado. Toca para ver su perfil.',
                 onTap: () => Navigator.push(
                   context,
                   MaterialPageRoute(
@@ -2771,7 +2771,7 @@ class _SeccionInvitarProfesionalState
                     ],
                   ),
                   Text(
-                    'Esa persona no tiene todavía cuenta profesional en Repara. Cuando se registre, introduce este código para vincularse a este evento.',
+                    'Esa persona no tiene todavía cuenta profesional en Repara. Cuando se registre, introduce este código para vincularse a este trabajo.',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                   Padding(

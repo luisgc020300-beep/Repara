@@ -723,7 +723,7 @@ String _tituloHistorial(HistorialEvento h) {
       : '';
   return switch (h.entidad) {
     EntidadHistorial.presupuesto => 'Presupuesto ${h.accion}$importe',
-    EntidadHistorial.cambioAlcance => 'Cambio de alcance ${h.accion}$importe',
+    EntidadHistorial.cambioAlcance => 'Cambio de presupuesto ${h.accion}$importe',
     EntidadHistorial.pago => 'Pago ${h.accion}$importe',
     EntidadHistorial.registro => switch (h.accion) {
       'confirmado' => 'Trabajo confirmado',

@@ -208,7 +208,7 @@ class _SelectorSheetState extends State<_SelectorSheet> {
                 child: Align(
                   alignment: Alignment.centerLeft,
                   child: Text(
-                    'Profesionales de este evento',
+                    'Profesionales de este trabajo',
                     style: Theme.of(context).textTheme.headlineSmall,
                   ),
                 ),

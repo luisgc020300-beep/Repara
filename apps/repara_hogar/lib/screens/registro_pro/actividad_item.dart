@@ -65,7 +65,7 @@ List<ActividadItem> construirActividad(
             registro.estado == EstadoRegistro.archivado))
       ActividadItem(
         titulo: registro.estado == EstadoRegistro.archivado
-            ? 'Evento archivado'
+            ? 'Trabajo archivado'
             : 'Trabajo finalizado',
         subtitulo: 'Marcado como terminado',
         icono: Icons.task_alt,
@@ -124,21 +124,21 @@ ActividadItem actividadDesdeEvento(HistorialEvento e) {
     case EntidadHistorial.cambioAlcance: {
       final (titulo, chip, tono) = switch (e.accion) {
         'aprobado' => (
-          'Cambio de alcance aprobado',
+          'Cambio de presupuesto aprobado',
           'Aprobado',
           TonoActividad.exito,
         ),
         'rechazado' => (
-          'Cambio de alcance rechazado',
+          'Cambio de presupuesto rechazado',
           'Rechazado',
           TonoActividad.error,
         ),
         'cancelado' => (
-          'Cambio de alcance cancelado',
+          'Cambio de presupuesto cancelado',
           'Cancelado',
           TonoActividad.error,
         ),
-        _ => ('Cambio de alcance solicitado', 'Solicitado', TonoActividad.aviso),
+        _ => ('Cambio de presupuesto solicitado', 'Solicitado', TonoActividad.aviso),
       };
       return ActividadItem(
         titulo: titulo,

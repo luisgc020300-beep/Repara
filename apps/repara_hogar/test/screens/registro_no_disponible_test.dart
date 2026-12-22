@@ -56,7 +56,7 @@ void main() {
   ) async {
     RegistroService.debugFirestoreOverride = FakeFirebaseFirestore();
     await _abrir(tester);
-    expect(find.text('Este evento ya no existe.'), findsOneWidget);
+    expect(find.text('Este trabajo ya no existe.'), findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsNothing);
   });
 
@@ -65,8 +65,8 @@ void main() {
   ) async {
     _conError('permission-denied');
     await _abrir(tester);
-    expect(find.text('Este evento ya no existe.'), findsOneWidget);
-    expect(find.text('No se pudo cargar este evento.'), findsNothing);
+    expect(find.text('Este trabajo ya no existe.'), findsOneWidget);
+    expect(find.text('No se pudo cargar este trabajo.'), findsNothing);
     expect(find.byType(AppBar), findsOneWidget);
   });
 
@@ -75,6 +75,6 @@ void main() {
   ) async {
     _conError('unavailable');
     await _abrir(tester);
-    expect(find.text('No se pudo cargar este evento.'), findsOneWidget);
+    expect(find.text('No se pudo cargar este trabajo.'), findsOneWidget);
   });
 }

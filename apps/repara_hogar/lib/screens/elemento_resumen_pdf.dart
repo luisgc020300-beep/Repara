@@ -391,7 +391,7 @@ class ElementoResumenPdf {
             tituloBloquePdf('Historial'),
             pw.SizedBox(height: 10),
             pw.Text(
-              'Todavía no hay ningún evento registrado para este elemento.',
+              'Todavía no hay ningún trabajo registrado para este elemento.',
               style: const pw.TextStyle(fontSize: 10, color: pdfInkMuted),
             ),
           ],

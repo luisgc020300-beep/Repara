@@ -17,7 +17,7 @@ const _categorias = [
   (clave: 'citas', titulo: 'Citas', subtitulo: 'Visitas programadas y sus recordatorios'),
   (clave: 'presupuestos', titulo: 'Presupuestos', subtitulo: 'Nuevos presupuestos y respuestas'),
   (clave: 'pagos', titulo: 'Pagos', subtitulo: 'Pagos registrados y saldo pendiente'),
-  (clave: 'cambios', titulo: 'Cambios de estado', subtitulo: 'Cambios de alcance, finalización, archivado'),
+  (clave: 'cambios', titulo: 'Cambios de estado', subtitulo: 'Cambios de presupuesto, finalización, archivado'),
   (clave: 'documentos', titulo: 'Documentos', subtitulo: 'Facturas, fotos y garantías añadidas'),
   // Sistema de notificaciones activas (noviembre 2026): avisos proactivos
   // por el paso del tiempo, no por una acción de alguien -- categorías

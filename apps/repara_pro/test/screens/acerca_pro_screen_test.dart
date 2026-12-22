@@ -81,12 +81,12 @@ void main() {
       );
 
       await tester.scrollUntilVisible(
-        find.text('Presupuestos, cambios de alcance y pagos'),
+        find.text('Presupuestos, cambios y pagos'),
         300,
         scrollable: listas.first,
       );
       expect(
-        find.text('Presupuestos, cambios de alcance y pagos'),
+        find.text('Presupuestos, cambios y pagos'),
         findsOneWidget,
       );
       // Nada de "elementos"/"garantías" (dominio exclusivo de Hogar).

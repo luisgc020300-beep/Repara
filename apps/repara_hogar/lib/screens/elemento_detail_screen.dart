@@ -101,7 +101,7 @@ class ElementoDetailScreen extends StatelessWidget {
                     icon: Icons.document_scanner_outlined,
                     iconColor: ctx.colors.brand,
                     title: 'Escanear factura o documento',
-                    subtitle: 'La IA rellena el evento por ti',
+                    subtitle: 'La IA rellena el trabajo por ti',
                     onTap: () {
                       Navigator.pop(ctx);
                       iniciarNuevoDocumento(
@@ -117,16 +117,16 @@ class ElementoDetailScreen extends StatelessWidget {
                   IosRow(
                     icon: Icons.edit_outlined,
                     iconColor: ctx.colors.brand,
-                    title: 'Añadir evento a mano',
+                    title: 'Añadir trabajo a mano',
                     onTap: () async {
                       Navigator.pop(ctx);
                       await mostrarAyudaPrimerUso(
                         context,
                         clave: 'nuevo_evento',
                         icon: Icons.edit_outlined,
-                        titulo: '¿Qué es un evento?',
+                        titulo: '¿Qué es un trabajo?',
                         mensaje:
-                            'Un evento es cualquier cosa que le pase a este elemento: una avería, '
+                            'Un trabajo es cualquier cosa que le pase a este elemento: una avería, '
                             'una reparación, un mantenimiento, una compra... Si lo hace un profesional '
                             'de Repara Pro, podrás invitarlo justo después de guardarlo para llevar '
                             'presupuesto y pagos; si no, se queda anotado en el historial.',
@@ -481,7 +481,7 @@ class ElementoDetailScreen extends StatelessWidget {
               : FloatingActionButton.extended(
                   onPressed: () => _mostrarMenuAnadirEvento(context, elemento),
                   icon: const Icon(Icons.add),
-                  label: const Text('Añadir evento'),
+                  label: const Text('Añadir trabajo'),
                 ),
           body: ListView(
             // Abajo, hueco extra para que "Añadir evento" no tape
@@ -603,7 +603,7 @@ class ElementoDetailScreen extends StatelessWidget {
                   final registros = snapshot.data ?? [];
                   if (registros.isEmpty) {
                     return const EmptyHint(
-                      message: 'Sin eventos todavía.',
+                      message: 'Sin trabajos todavía.',
                       icon: Icons.fact_check_outlined,
                     );
                   }
@@ -1163,7 +1163,7 @@ class _EliminarElementoButtonState extends State<_EliminarElementoButton> {
         return IconButton(
           icon: icono,
           tooltip: tieneRegistroConProfesional
-              ? 'No se puede eliminar: tiene algún evento con profesional'
+              ? 'No se puede eliminar: tiene algún trabajo con profesional'
               : 'Eliminar elemento',
           onPressed: (_procesando || tieneRegistroConProfesional)
               ? null

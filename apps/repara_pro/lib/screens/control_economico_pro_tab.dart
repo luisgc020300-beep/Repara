@@ -240,7 +240,7 @@ class _ControlEconomicoProTabState extends State<ControlEconomicoProTab> {
                         value: '${importePresupuestado.euros} €',
                       ),
                       IosValueRow(
-                        label: 'Cambios de alcance aprobados',
+                        label: 'Cambios de presupuesto aprobados',
                         value: '${cambiosAprobados.euros} €',
                       ),
                       IosValueRow(

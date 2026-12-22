@@ -174,7 +174,7 @@ Future<void> _eliminarDocumento(
     context,
     title: '¿Eliminar este documento?',
     message:
-        'Se borrará de forma permanente. No afecta al elemento ni al registro de origen.',
+        'Se borrará de forma permanente. No afecta al elemento ni al trabajo de origen.',
     confirmLabel: 'Eliminar',
   );
   if (!confirmar || !context.mounted) return;

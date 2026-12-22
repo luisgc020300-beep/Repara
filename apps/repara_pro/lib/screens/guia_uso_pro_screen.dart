@@ -124,15 +124,15 @@ class GuiaUsoProScreen extends StatelessWidget {
 
           const _Seccion(
             icon: Icons.request_quote_outlined,
-            titulo: 'Presupuestos, cambios de alcance y pagos',
+            titulo: 'Presupuestos, cambios y pagos',
             parrafos: [
               'En un trabajo compartido, el flujo normal es: envías un '
                   'presupuesto, el cliente lo acepta o lo rechaza desde su '
                   'REPARA Hogar, y si durante la obra hace falta algo más '
-                  'que no estaba previsto, le propones un cambio de alcance '
+                  'que no estaba previsto, le propones un cambio de presupuesto '
                   'que también tiene que aprobar.',
               'Lo acordado para cobrar es el presupuesto aceptado más los '
-                  'cambios de alcance aprobados. Nunca se mezcla con lo ya '
+                  'cambios de presupuesto aprobados. Nunca se mezcla con lo ya '
                   'cobrado. La pestaña Económico y el Tablero de Trabajos '
                   'muestran ese reparto con cuidado: "pendiente de cobro" no '
                   'es lo mismo que "pendiente de confirmación" por parte del '
@@ -225,7 +225,7 @@ class GuiaUsoProScreen extends StatelessWidget {
                 'directamente a la app.',
           ),
           const _Faq(
-            pregunta: '¿Un cambio de alcance aprobado cuenta como un ingreso?',
+            pregunta: '¿Un cambio de presupuesto aprobado cuenta como un ingreso?',
             respuesta:
                 'No. Se suma a lo acordado para cobrar, pero solo pasa a '
                 '"cobrado" cuando se registra el pago correspondiente, así que '

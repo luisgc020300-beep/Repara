@@ -66,7 +66,7 @@ void main() {
         _evento(EntidadHistorial.pago, 'registrado', importe: 2400),
       ]);
       expect(items.map((i) => i.titulo), [
-        'Cambio de alcance aprobado',
+        'Cambio de presupuesto aprobado',
         'Cita confirmada',
         'Pago registrado',
       ]);

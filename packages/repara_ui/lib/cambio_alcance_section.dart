@@ -78,14 +78,14 @@ class CambiosAlcanceSection extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  'Cambios del evento',
+                  'Cambios de presupuesto',
                   style: Theme.of(context).textTheme.headlineSmall,
                 ),
                 if (rol == RolEnTrabajo.profesional && !registroCerrado)
                   TextButton.icon(
                     onPressed: () => _abrirFormulario(context),
                     icon: const Icon(Icons.add, size: 18),
-                    label: const Text('Solicitar cambio'),
+                    label: const Text('Cambiar / ampliar'),
                   ),
               ],
             ),
@@ -758,7 +758,7 @@ class _FormularioCambioSheetState extends State<_FormularioCambioSheet> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              'Solicitar cambio del evento',
+              'Cambiar / ampliar el presupuesto',
               style: Theme.of(context).textTheme.displaySmall,
             ),
             const SizedBox(height: ReparaSpace.s4),
@@ -873,7 +873,7 @@ class _FormularioCambioSheetState extends State<_FormularioCambioSheet> {
                     icon: Icons.picture_as_pdf_outlined,
                     iconColor: context.colors.brand,
                     title: _documento!.nombre,
-                    subtitle: 'Se guardará en Documentos del evento',
+                    subtitle: 'Se guardará en Documentos del trabajo',
                     showChevron: false,
                     trailing: IconButton(
                       tooltip: 'Quitar documento',
