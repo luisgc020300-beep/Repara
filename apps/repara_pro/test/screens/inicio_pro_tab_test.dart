@@ -7,6 +7,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
 import 'package:repara_pro/screens/citas_pro_screen.dart';
 import 'package:repara_pro/screens/inicio_pro_tab.dart';
 import 'package:repara_pro/screens/repara_pro_shell_screen.dart';
@@ -57,6 +58,9 @@ void _aplicarOverrides(FakeFirebaseFirestore db) {
 }
 
 void main() {
+  // Citas (abierta desde el menú) formatea fechas en es_ES; en la app lo
+  // inicializa main.dart, en los tests hay que hacerlo aquí.
+  setUpAll(() => initializeDateFormatting('es_ES'));
   tearDown(_limpiarOverrides);
 
   testWidgets(
@@ -79,12 +83,20 @@ void main() {
         find.text('Nada pendiente de tu atención ahora mismo.'),
         findsOneWidget,
       );
-      expect(find.text('Todavía no hay actividad registrada.'), findsOneWidget);
       // Menú de accesos con sus estados vacíos.
       expect(find.text('Nada para hoy'), findsOneWidget);
       expect(find.text('Nada pendiente'), findsOneWidget);
       expect(find.text('Ninguno esperando'), findsOneWidget);
       expect(find.text('De tus trabajos'), findsOneWidget);
+      // «Actividad reciente» sigue en Inicio (diseño 2.1), pero con el menú
+      // queda por debajo de la pantalla de 600 px del test y el ListView no
+      // la construye hasta acercarse: se baja hasta ella.
+      await tester.scrollUntilVisible(
+        find.text('Todavía no hay actividad registrada.'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Todavía no hay actividad registrada.'), findsOneWidget);
     },
   );
 
