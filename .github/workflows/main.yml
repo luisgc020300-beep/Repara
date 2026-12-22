@@ -204,7 +204,10 @@ jobs:
     # push a main tras fusionar es el mismo código que ya compiló el PR:
     # allí solo se pasan los tests. Para un IPA de main: Run workflow.
     if: github.event_name != 'push'
-    needs: test
+    # Después de build-ios (2026-12-22): los dos piden Mac y, a la vez, Pro
+    # se quedaba sin runner y se cancelaba (5 veces seguidas). Así van en
+    # fila. Si build-ios falla, este no corre: se relanza a mano.
+    needs: [test, build-ios]
     # Imagen fija, no macos-latest (2026-12-22): este job llevaba 4 intentos
     # sin conseguir runner con macos-latest mientras build-ios sí lo tenía.
     # Los pasos no dependen de nada propio de latest: Xcode por defecto de la
