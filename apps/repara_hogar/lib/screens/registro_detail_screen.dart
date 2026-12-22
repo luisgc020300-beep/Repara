@@ -621,7 +621,7 @@ class _TarjetaEconomica extends StatelessWidget {
 /// Trabajo con profesional (rediseño visual, CEO 2026-12-21, sobre su
 /// demo): cabecera con la foto de la vivienda, hoja crema con Presupuesto /
 /// Pagado / Pendiente, control segmentado Actividad · Citas · Pagos ·
-/// Documentos y botón fijo «Añadir actualización». Mismos datos, mismas
+/// Documentos y botón fijo «Añadir pago, documento o foto». Mismos datos, mismas
 /// consultas y mismas acciones que antes: lo que vivía en «Resumen» está
 /// ahora en Actividad (con la actividad reciente arriba y el historial
 /// completo en «Ver todo»), «Cita» pasa a «Citas», y Pagos y Documentos no
@@ -782,62 +782,93 @@ class _CuerpoConProfesionalState extends State<_CuerpoConProfesional> {
     );
   }
 
-  /// Las acciones de añadir que ya existían en la ficha (Añadir pago de la
-  /// pestaña Pagos, Escanear documento de Documentos y añadir fotos de la
-  /// antigua cabecera), agrupadas en una sola hoja -- ninguna nueva.
+  /// Hoja «¿Qué quieres añadir?». Con el profesional conectado
+  /// (profesionalUid != null), el propietario solo añade pagos, fotos y
+  /// «Otro documento mío»: los presupuestos, cambios y documentos del
+  /// trabajo los emite el profesional (decisión del CEO, 2026-12-22). Sin
+  /// profesional conectado (contacto o invitación pendiente) sigue
+  /// pudiendo subirlo todo, como hasta ahora.
   void _mostrarAnadirActualizacion(List<Pago> pagos) {
     final casa = widget.casa;
     final elementoId = widget.elementoId;
     final registro = widget.registro;
+    final conectado = registro.profesionalUid != null;
+    final pago = AccionAnadir(
+      icono: Icons.payments_outlined,
+      titulo: 'Añadir pago',
+      subtitulo: conectado
+          ? 'Con o sin justificante. Cuenta en Pagado y Pendiente.'
+          : null,
+      onTap: () => unawaited(
+        elegirFormaDeAnadirPago(
+          context,
+          casaId: casa.id,
+          elementoId: elementoId,
+          registroId: registro.id,
+          registroTitulo: registro.titulo,
+          presupuesto: registro.presupuesto,
+          conceptoSugerido: 'Pago ${pagos.length + 1}',
+          verificarAcceso: verificarAccesoDocumento,
+        ),
+      ),
+    );
+    final fotos = AccionAnadir(
+      icono: Icons.add_a_photo_outlined,
+      titulo: 'Añadir fotos',
+      subtitulo: conectado ? 'Se guardan en el trabajo.' : null,
+      onTap: () => unawaited(
+        anadirFotosRegistro(
+          context,
+          casaId: casa.id,
+          elementoId: elementoId,
+          registro: registro,
+        ),
+      ),
+    );
     mostrarHojaAnadirActualizacion(
       context,
-      acciones: [
-        AccionAnadir(
-          icono: Icons.payments_outlined,
-          titulo: 'Añadir pago',
-          onTap: () => unawaited(
-            elegirFormaDeAnadirPago(
-              context,
-              casaId: casa.id,
-              elementoId: elementoId,
-              registroId: registro.id,
-              registroTitulo: registro.titulo,
-              presupuesto: registro.presupuesto,
-              conceptoSugerido: 'Pago ${pagos.length + 1}',
-              verificarAcceso: verificarAccesoDocumento,
-            ),
-          ),
-        ),
-        AccionAnadir(
-          icono: Icons.document_scanner_outlined,
-          titulo: 'Escanear documento',
-          onTap: () => unawaited(
-            iniciarNuevoDocumento(
-              context,
-              casaId: casa.id,
-              elementoId: elementoId,
-              registroId: registro.id,
-              cargarElementosDisponibles: _cargarElementosDisponibles,
-              cargarProveedoresSugeridos: _cargarProveedoresSugeridos,
-              cargarContactosDisponibles: _cargarContactosDisponibles,
-            ),
-          ),
-        ),
-        AccionAnadir(
-          icono: Icons.add_a_photo_outlined,
-          titulo: 'Añadir fotos',
-          onTap: () => unawaited(
-            anadirFotosRegistro(
-              context,
-              casaId: casa.id,
-              elementoId: elementoId,
-              registro: registro,
-            ),
-          ),
-        ),
-      ],
+      nota: conectado ? textoNotaPapelesProfesional : null,
+      acciones: conectado
+          ? [
+              pago,
+              fotos,
+              AccionAnadir(
+                icono: Icons.description_outlined,
+                titulo: textoOtroDocumentoMio,
+                subtitulo: textoAyudaOtroDocumentoMio,
+                onTap: () => unawaited(_otroDocumentoMio(context, registro)),
+              ),
+            ]
+          : [
+              pago,
+              AccionAnadir(
+                icono: Icons.document_scanner_outlined,
+                titulo: 'Escanear documento',
+                onTap: () => unawaited(
+                  iniciarNuevoDocumento(
+                    context,
+                    casaId: casa.id,
+                    elementoId: elementoId,
+                    registroId: registro.id,
+                    importeDeReferencia: registro.presupuesto,
+                    cargarElementosDisponibles: _cargarElementosDisponibles,
+                    cargarProveedoresSugeridos: _cargarProveedoresSugeridos,
+                    cargarContactosDisponibles: _cargarContactosDisponibles,
+                  ),
+                ),
+              ),
+              fotos,
+            ],
     );
   }
+
+  Future<void> _otroDocumentoMio(BuildContext context, Registro registro) =>
+      iniciarOtroDocumentoMio(
+        context,
+        casaId: widget.casa.id,
+        elementoId: widget.elementoId,
+        registro: registro,
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -1761,19 +1792,35 @@ class _DocumentosTab extends StatelessWidget {
               'Documentos',
               style: Theme.of(context).textTheme.headlineSmall,
             ),
-            TextButton.icon(
-              onPressed: () => iniciarNuevoDocumento(
-                context,
-                casaId: casa.id,
-                elementoId: elementoId,
-                registroId: registro.id,
-                cargarElementosDisponibles: _cargarElementosDisponibles,
-                cargarProveedoresSugeridos: _cargarProveedoresSugeridos,
-                cargarContactosDisponibles: _cargarContactosDisponibles,
+            // Con el profesional conectado, este botón abre lo mismo que
+            // «Otro documento mío» de la hoja de añadir (diseño 2026-12-22).
+            if (registro.profesionalUid != null)
+              TextButton.icon(
+                key: const ValueKey('documentos-otro-documento-mio'),
+                onPressed: () => iniciarOtroDocumentoMio(
+                  context,
+                  casaId: casa.id,
+                  elementoId: elementoId,
+                  registro: registro,
+                ),
+                icon: const Icon(Icons.description_outlined, size: 18),
+                label: const Text(textoOtroDocumentoMio),
+              )
+            else
+              TextButton.icon(
+                onPressed: () => iniciarNuevoDocumento(
+                  context,
+                  casaId: casa.id,
+                  elementoId: elementoId,
+                  registroId: registro.id,
+                  importeDeReferencia: registro.presupuesto,
+                  cargarElementosDisponibles: _cargarElementosDisponibles,
+                  cargarProveedoresSugeridos: _cargarProveedoresSugeridos,
+                  cargarContactosDisponibles: _cargarContactosDisponibles,
+                ),
+                icon: const Icon(Icons.document_scanner_outlined, size: 18),
+                label: const Text('Escanear documento'),
               ),
-              icon: const Icon(Icons.document_scanner_outlined, size: 18),
-              label: const Text('Escanear documento'),
-            ),
           ],
         ),
         StreamBuilder<List<Documento>>(
@@ -1789,21 +1836,24 @@ class _DocumentosTab extends StatelessWidget {
                 icon: Icons.description_outlined,
               );
             }
+            final miUid = DocumentoService.uidActual;
             return IosSection(
               rows: documentos
                   .map(
                     (d) => IosRow(
+                      key: ValueKey('hogar-documento-${d.id}'),
                       icon: Icons.insert_drive_file_outlined,
                       iconColor: context.colors.brand,
                       title: tituloVisibleDocumento(d),
-                      // Registro compartido (CEO, diciembre 2026): lo que
-                      // sube el profesional desde Pro aparece aquí solo --
-                      // se marca para saber quién lo aportó.
-                      subtitle:
-                          d.createdBy != null &&
-                              d.createdBy == registro.profesionalUid
-                          ? 'Subido por el profesional'
-                          : null,
+                      // Autoría (diseño 2026-12-22): «Del profesional»,
+                      // «Subido por ti» o «Subido en casa»; y el aviso
+                      // suave si una factura supera el presupuesto.
+                      subtitle: subtituloDocumentoEnHogar(
+                        d,
+                        miUid: miUid,
+                        profesionalUid: registro.profesionalUid,
+                        presupuesto: registro.presupuesto,
+                      ),
                       trailing: d.importe != null
                           ? Text(
                               '${d.importe!.euros} €',
@@ -3016,6 +3066,37 @@ const _estadosEditables = [
   EstadoRegistro.presupuestado,
   EstadoRegistro.enCurso,
 ];
+
+/// «Otro documento mío» en un trabajo con profesional conectado (decisión
+/// del CEO, 2026-12-22): la garantía de algo que compró el propietario o la
+/// factura del material que pagó él. Se archiva en el trabajo y no cambia
+/// importes; sin Presupuesto ni Justificante entre los tipos (el pago va por
+/// «Añadir pago»). Avisa, sin bloquear, si una factura supera el presupuesto.
+const textoOtroDocumentoMio = 'Otro documento mío';
+const textoAyudaOtroDocumentoMio =
+    'Garantía o factura de algo que pagaste tú. Se archiva y no cambia importes.';
+const textoNotaPapelesProfesional =
+    'Los presupuestos, cambios de presupuesto y documentos del trabajo los '
+    'envía tu profesional. Tú los aceptas o rechazas.';
+
+Future<void> iniciarOtroDocumentoMio(
+  BuildContext context, {
+  required String casaId,
+  required String elementoId,
+  required Registro registro,
+}) async {
+  await iniciarNuevoDocumento(
+    context,
+    casaId: casaId,
+    elementoId: elementoId,
+    registroId: registro.id,
+    tiposPermitidos: tiposDocumentoPropietarioConProfesional,
+    importeDeReferencia: registro.presupuesto,
+    cargarElementosDisponibles: _cargarElementosDisponibles,
+    cargarProveedoresSugeridos: _cargarProveedoresSugeridos,
+    cargarContactosDisponibles: _cargarContactosDisponibles,
+  );
+}
 
 Future<List<ElementoResumen>> _cargarElementosDisponibles(String casaId) async {
   final elementos = await ElementoService.streamElementos(casaId).first;

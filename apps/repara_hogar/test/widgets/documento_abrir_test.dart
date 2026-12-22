@@ -41,15 +41,38 @@ void main() {
     PagoService.debugFirestoreOverride = null;
   });
 
-  test('textoSubidoPorEnHogar: tú, el profesional o nada', () {
+  test('textoSubidoPorEnHogar: tú, el profesional, otro de casa o nada', () {
     expect(textoSubidoPorEnHogar(_documento(createdBy: 'yo'), miUid: 'yo'), textoSubidoPorTi);
     expect(
       textoSubidoPorEnHogar(_documento(), miUid: 'yo', profesionalUid: 'pro-1'),
-      'Subido por el profesional',
+      'Del profesional',
     );
-    // Otro miembro de la casa, o sin saber quién es el profesional.
-    expect(textoSubidoPorEnHogar(_documento(createdBy: 'otro'), miUid: 'yo', profesionalUid: 'pro-1'), isNull);
+    // Otro miembro de la casa (diseño 2026-12-22).
+    expect(
+      textoSubidoPorEnHogar(_documento(createdBy: 'otro'), miUid: 'yo', profesionalUid: 'pro-1'),
+      'Subido en casa',
+    );
     expect(textoSubidoPorEnHogar(_documento(createdBy: null), miUid: 'yo'), isNull);
+  });
+
+  test('subtítulo de la lista: autoría y aviso si una factura supera el presupuesto', () {
+    const factura = Documento(
+      id: 'f',
+      url: '',
+      nombreArchivo: 'f.pdf',
+      tipo: TipoDocumento.factura,
+      importe: 2400,
+      createdBy: 'yo',
+    );
+    expect(
+      subtituloDocumentoEnHogar(factura, miUid: 'yo', profesionalUid: 'pro-1', presupuesto: 242),
+      'Subido por ti\n¿Es de otro gasto? Supera el presupuesto (242,00 €)',
+    );
+    // Una factura menor no avisa: puede ser un anticipo o material.
+    expect(
+      subtituloDocumentoEnHogar(factura, miUid: 'yo', presupuesto: 3000),
+      'Subido por ti',
+    );
   });
 
   Future<void> abrir(WidgetTester tester, Documento documento) async {
@@ -79,13 +102,26 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('tocar un documento abre la ficha con todas las páginas y las acciones del propietario', (
+  testWidgets('un documento del profesional se ve, pero no se edita ni se borra desde Hogar', (
     tester,
   ) async {
     await abrir(tester, _documento());
 
     expect(find.byType(DocumentoFichaScreen), findsOneWidget);
-    expect(find.text('Subido por el profesional'), findsWidgets);
+    expect(find.text('Del profesional'), findsWidgets);
+    expect(find.text('Cambio: Válvula'), findsOneWidget);
+    expect(find.text('Editar datos'), findsNothing);
+    expect(find.text('Eliminar documento'), findsNothing);
+    expect(find.text('Sustituir archivo'), findsNothing);
+  });
+
+  testWidgets('tocar un documento abre la ficha con todas las páginas y las acciones del propietario', (
+    tester,
+  ) async {
+    await abrir(tester, _documento(createdBy: 'yo'));
+
+    expect(find.byType(DocumentoFichaScreen), findsOneWidget);
+    expect(find.text('Subido por ti'), findsWidgets);
     expect(find.text('Cambio: Válvula'), findsOneWidget);
     expect(find.text('Foto 1 de 2'), findsOneWidget);
     expect(find.text('Foto 2 de 2'), findsOneWidget);
@@ -96,7 +132,7 @@ void main() {
   });
 
   testWidgets('sin archivo: ofrece «Adjuntar PDF o foto» en vez de sustituir', (tester) async {
-    await abrir(tester, _documento(url: ''));
+    await abrir(tester, _documento(createdBy: 'yo', url: ''));
 
     expect(find.text(textoDocumentoSinArchivo), findsOneWidget);
     expect(find.text('Adjuntar PDF o foto'), findsOneWidget);
@@ -104,7 +140,7 @@ void main() {
   });
 
   testWidgets('«Eliminar documento» cierra la ficha y pide confirmación', (tester) async {
-    await abrir(tester, _documento());
+    await abrir(tester, _documento(createdBy: 'yo'));
 
     await tester.tap(find.text('Eliminar documento'));
     await tester.pumpAndSettle();
