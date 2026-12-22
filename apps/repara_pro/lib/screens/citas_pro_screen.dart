@@ -34,7 +34,10 @@ import 'package:repara_ui/app_error.dart';
 import 'package:repara_ui/aviso_en_linea.dart';
 import 'package:repara_ui/ayuda_primer_uso.dart';
 import 'package:repara_ui/cita_section.dart' show EtiquetaEstadoCita;
+import 'package:repara_ui/barra_filtros.dart';
+import 'package:repara_ui/filtros_lista.dart';
 import 'package:repara_ui/ios_list.dart';
+import 'package:repara_ui/referencia_trabajo.dart';
 
 import 'registro_pro_detail_screen.dart';
 import 'trabajo_pro_agregado.dart';
@@ -164,6 +167,41 @@ class _CitasProScreenState extends State<CitasProScreen> {
     _vista = _VistaCitas.calendario;
   });
 
+  /// Trabajos con alguna cita (título guardado en la propia cita), para el
+  /// filtro del calendario.
+  Future<void> _elegirTrabajo(List<Cita> citas) async {
+    final titulos = <String, String>{};
+    for (final c in citas) {
+      if (!c.enlazaTrabajo) continue;
+      titulos.putIfAbsent(
+        c.registroId!,
+        () => (c.registroTitulo ?? '').trim().isEmpty
+            ? c.titulo
+            : c.registroTitulo!,
+      );
+    }
+    final o = await elegirOpcionFiltro<String>(
+      context,
+      titulo: 'Trabajo',
+      actual: _filtro?.registroId,
+      opciones: [
+        const OpcionFiltro<String>(null, 'Todos los trabajos'),
+        for (final e in titulos.entries)
+          OpcionFiltro(
+            e.key,
+            '${referenciaTrabajo(e.key)} · ${e.value}',
+          ),
+      ],
+    );
+    if (o == null || !mounted) return;
+    setState(() {
+      final id = o.valor;
+      _filtro = id == null
+          ? null
+          : _FiltroTrabajo(registroId: id, titulo: titulos[id] ?? '');
+    });
+  }
+
   // Ayuda contextual solo la primera vez que se pulsa "+" en este
   // dispositivo (mismo mecanismo que Hogar, PrimerUsoService).
   Future<void> _nuevaCita() async {
@@ -247,6 +285,7 @@ class _CitasProScreenState extends State<CitasProScreen> {
                     diaSeleccionado: _diaSeleccionado,
                     filtro: _filtro,
                     onQuitarFiltro: () => setState(() => _filtro = null),
+                    onElegirTrabajo: () => _elegirTrabajo(citas),
                     onSeleccionarDia: (d) =>
                         setState(() => _diaSeleccionado = d),
                     onCambiarMes: _cambiarMes,
@@ -373,6 +412,7 @@ class _VistaCalendario extends StatelessWidget {
     required this.diaSeleccionado,
     required this.filtro,
     required this.onQuitarFiltro,
+    required this.onElegirTrabajo,
     required this.onSeleccionarDia,
     required this.onCambiarMes,
     required this.onNuevaCita,
@@ -382,6 +422,7 @@ class _VistaCalendario extends StatelessWidget {
   final DateTime diaSeleccionado;
   final _FiltroTrabajo? filtro;
   final VoidCallback onQuitarFiltro;
+  final VoidCallback onElegirTrabajo;
   final ValueChanged<DateTime> onSeleccionarDia;
   final ValueChanged<int> onCambiarMes;
   final VoidCallback onNuevaCita;
@@ -407,20 +448,30 @@ class _VistaCalendario extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.only(bottom: 96),
       children: [
-        if (filtro != null)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: ReparaSpace.s4),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: InputChip(
-                key: const ValueKey('citas-filtro-trabajo'),
-                avatar: const Icon(Icons.build_outlined, size: 16),
-                label: Text(filtro!.titulo),
-                onDeleted: onQuitarFiltro,
-                deleteButtonTooltipMessage: 'Quitar filtro',
-              ),
-            ),
+        // Filtro por trabajo con el mismo botón que el resto de Pro
+        // (rediseño del CEO, 2026-12-22), no una pastilla.
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            ReparaSpace.s4,
+            0,
+            ReparaSpace.s4,
+            ReparaSpace.s1,
           ),
+          child: BarraFiltros(
+            hayFiltros: filtro != null,
+            onLimpiar: onQuitarFiltro,
+            claveLimpiar: const ValueKey('citas-limpiar'),
+            filtros: [
+              BotonFiltro(
+                key: const ValueKey('citas-filtro-trabajo'),
+                icono: Icons.handyman_outlined,
+                etiqueta: 'Trabajo',
+                valor: filtro?.titulo,
+                onTap: onElegirTrabajo,
+              ),
+            ],
+          ),
+        ),
         // Deslizar a izquierda/derecha cambia de mes.
         GestureDetector(
           behavior: HitTestBehavior.opaque,

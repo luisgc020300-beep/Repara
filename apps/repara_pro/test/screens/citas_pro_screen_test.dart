@@ -54,6 +54,10 @@ Future<void> _citaEn(
 });
 
 Future<void> _montar(WidgetTester tester, {DateTime? dia}) async {
+  // Alto de sobra: la barra de filtros empuja la lista del día hacia abajo.
+  tester.view.physicalSize = const Size(800, 1600);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.reset);
   await tester.pumpWidget(
     MaterialApp(
       theme: buildReparaLightTheme(),
@@ -209,5 +213,28 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Editar cita'), findsOneWidget);
     expect(find.byType(RegistroProDetailScreen), findsNothing);
+  });
+
+  testWidgets('el filtro Trabajo deja en el calendario solo sus citas', (
+    tester,
+  ) async {
+    final db = await _db();
+    await _citaEn(db, 'Revisar caldera', DateTime(2027, 3, 10, 10),
+        conTrabajo: true);
+    await _citaEn(db, 'Comprar material', DateTime(2027, 3, 10, 12));
+    await _montar(tester, dia: DateTime(2027, 3, 10));
+    expect(find.text('Comprar material'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('citas-filtro-trabajo')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('T-R1 · Caldera'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Revisar caldera'), findsOneWidget);
+    expect(find.text('Comprar material'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('citas-limpiar')));
+    await tester.pumpAndSettle();
+    expect(find.text('Comprar material'), findsOneWidget);
   });
 }
