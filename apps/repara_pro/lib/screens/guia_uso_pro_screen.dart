@@ -57,13 +57,15 @@ class GuiaUsoProScreen extends StatelessWidget {
 
           const _Seccion(
             icon: Icons.dashboard_outlined,
-            titulo: 'Las cinco pestañas',
+            titulo: 'Las cuatro pestañas',
             parrafos: [],
             children: [
               _Subseccion(
                 titulo: 'Inicio',
                 texto:
-                    'Centro de control: KPIs de tu actividad, "Necesita tu '
+                    'Centro de control: lo presupuestado, cobrado y por '
+                    'cobrar de tus trabajos activos, un menú con Citas, '
+                    'Pagos, Presupuestos y Documentos, "Necesita tu '
                     'atención" (presupuestos esperando respuesta, trabajos '
                     'sin empezar...), las invitaciones nuevas que te han '
                     'llegado y la actividad reciente.',
@@ -84,14 +86,6 @@ class GuiaUsoProScreen extends StatelessWidget {
                     'Una fila por cliente, combinando los derivados de '
                     'trabajos ya aceptados en REPARA Hogar con los privados '
                     'que creas tú mismo con el botón "+".',
-              ),
-              _Subseccion(
-                titulo: 'Agenda',
-                texto:
-                    'Tu planificación personal: visitas, citas, cualquier '
-                    'fecha importante. Puedes vincular una cita a un '
-                    'trabajo y, si la compartes con el cliente, la verá '
-                    'también en su REPARA Hogar.',
               ),
               _Subseccion(
                 titulo: 'Económico',
@@ -148,8 +142,13 @@ class GuiaUsoProScreen extends StatelessWidget {
 
           const _Seccion(
             icon: Icons.event_outlined,
-            titulo: 'Agenda y recordatorios',
+            titulo: 'Citas y recordatorios',
             parrafos: [
+              'Desde Inicio, «Citas» te enseña el mes entero: los días con '
+                  'citas se ven rellenos y con el número de citas. «Por '
+                  'trabajos» muestra la próxima cita de cada trabajo activo. '
+                  'Tocar la cita de un trabajo abre su ficha; el lápiz, la '
+                  'propia cita.',
               'Al crear una cita puedes marcarla "Compartir con el cliente": '
                   'la verá en su REPARA Hogar y, poco antes de la hora '
                   'programada, los dos recibís un aviso. Siempre queda '
