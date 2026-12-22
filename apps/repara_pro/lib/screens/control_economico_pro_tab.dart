@@ -16,20 +16,21 @@
 // y cambiosAprobados/importePresupuestado aquí son solo para MOSTRAR el
 // desglose, nunca para recalcular cuánto se debe.
 //
-// Absorbe también la vista "todos mis presupuestos agrupados por estado"
-// que antes era su propia pestaña (presupuestos_pro_tab.dart, retirada al
-// añadir esta pantalla y Clientes -- Ajustes del CEO sobre la navegación
-// de 5 áreas, sin Agenda todavía).
+// Recortada a totales y gráficas (diseño Pro/Hogar homogéneo, CEO
+// 2026-12-22): las listas de «Trabajos con saldo pendiente» y de
+// «Presupuestos» viven ahora en sus pantallas (Pagos > Pendiente y
+// Presupuestos, desde Inicio), para que cada lista esté en un solo sitio y
+// no haya dos totales con filtros distintos que no cuadren. Las tarjetas de
+// cobrado y pendiente llevan a Pagos.
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
-import 'package:repara_core/presupuesto.dart';
 
 import 'package:repara_core/design_tokens.dart';
 import 'package:repara_ui/app_error.dart';
 import '../widgets/boton_ajustes_pro.dart';
 import 'package:repara_ui/ios_list.dart';
 import 'package:repara_ui/scroll_to_top_button.dart';
-import 'registro_pro_detail_screen.dart';
+import 'pagos_pro_screen.dart';
 import 'trabajo_pro_agregado.dart';
 
 enum _Periodo { esteMes, mesAnterior, ultimosTresMeses, esteAnio, todo }
@@ -58,30 +59,6 @@ String _nombrePeriodo(_Periodo p) => switch (p) {
   };
 }
 
-const _ordenGruposPresupuesto = [
-  EstadoPresupuesto.enviado,
-  EstadoPresupuesto.borrador,
-  EstadoPresupuesto.aceptado,
-  EstadoPresupuesto.rechazado,
-  EstadoPresupuesto.cancelado,
-];
-
-String _nombreGrupoPresupuesto(EstadoPresupuesto e) => switch (e) {
-  EstadoPresupuesto.enviado => 'Esperando respuesta',
-  EstadoPresupuesto.borrador => 'Borradores sin enviar',
-  EstadoPresupuesto.aceptado => 'Aceptados',
-  EstadoPresupuesto.rechazado => 'Rechazados',
-  EstadoPresupuesto.cancelado => 'Cancelados',
-};
-
-IconData _iconoGrupoPresupuesto(EstadoPresupuesto e) => switch (e) {
-  EstadoPresupuesto.enviado => Icons.hourglass_top_outlined,
-  EstadoPresupuesto.borrador => Icons.edit_note_outlined,
-  EstadoPresupuesto.aceptado => Icons.check_circle_outline,
-  EstadoPresupuesto.rechazado => Icons.cancel_outlined,
-  EstadoPresupuesto.cancelado => Icons.block_outlined,
-};
-
 class ControlEconomicoProTab extends StatefulWidget {
   const ControlEconomicoProTab({super.key});
 
@@ -98,6 +75,14 @@ class _ControlEconomicoProTabState extends State<ControlEconomicoProTab> {
     _scrollCtrl.dispose();
     super.dispose();
   }
+
+  void _abrirPagos(BuildContext context, {bool pendiente = false}) =>
+      Navigator.push<void>(
+        context,
+        MaterialPageRoute<void>(
+          builder: (_) => PagosProScreen(pendiente: pendiente),
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -207,6 +192,8 @@ class _ControlEconomicoProTabState extends State<ControlEconomicoProTab> {
                       const SizedBox(width: ReparaSpace.s3),
                       Expanded(
                         child: _TarjetaKpi(
+                          key: const ValueKey('economico-cobrado'),
+                          onTap: () => _abrirPagos(context),
                           icon: Icons.payments_outlined,
                           valor: '${totalCobradoPeriodo.euros} €',
                           etiqueta:
@@ -220,6 +207,8 @@ class _ControlEconomicoProTabState extends State<ControlEconomicoProTab> {
                     children: [
                       Expanded(
                         child: _TarjetaKpi(
+                          key: const ValueKey('economico-pendiente'),
+                          onTap: () => _abrirPagos(context, pendiente: true),
                           icon: Icons.hourglass_bottom_outlined,
                           valor: '${pendienteCobro.euros} €',
                           etiqueta: 'pendiente de cobro',
@@ -229,6 +218,7 @@ class _ControlEconomicoProTabState extends State<ControlEconomicoProTab> {
                       const SizedBox(width: ReparaSpace.s3),
                       Expanded(
                         child: _TarjetaKpi(
+                          onTap: () => _abrirPagos(context, pendiente: true),
                           icon: Icons.warning_amber_outlined,
                           valor: '${trabajosConSaldo.length}',
                           etiqueta: 'trabajos con saldo pendiente',
@@ -283,54 +273,6 @@ class _ControlEconomicoProTabState extends State<ControlEconomicoProTab> {
                   ),
                   const SizedBox(height: 8),
                   _DistribucionPorEstado(activos: activos),
-                  const SizedBox(height: ReparaSpace.s5),
-                  Text(
-                    'Trabajos con saldo pendiente',
-                    style: Theme.of(context).textTheme.headlineSmall,
-                  ),
-                  const SizedBox(height: 8),
-                  if (trabajosConSaldo.isEmpty)
-                    const EmptyHint(
-                      message: 'Nada pendiente de cobro ahora mismo.',
-                      icon: Icons.check_circle_outline,
-                    )
-                  else
-                    IosSection(
-                      rows: trabajosConSaldo
-                          .map(
-                            (t) => IosRow(
-                              icon: Icons.payments_outlined,
-                              iconColor: context.colors.warningText,
-                              imageUrl: t.ref.fotoUrl,
-                              title: t.ref.registroTitulo,
-                              subtitle: t.ref.casaNombre,
-                              trailing: Text(
-                                '${t.saldoPendiente!.euros} €',
-                                style: ReparaText.amount(context),
-                              ),
-                              onTap: () => Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) => RegistroProDetailScreen(
-                                    casaId: t.ref.casaId,
-                                    elementoId: t.ref.elementoId,
-                                    registroId: t.ref.registroId,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          )
-                          .toList(),
-                    ),
-                  const SizedBox(height: ReparaSpace.s5),
-                  Text(
-                    'Presupuestos',
-                    style: Theme.of(context).textTheme.headlineSmall,
-                  ),
-                  const SizedBox(height: 8),
-                  _PresupuestosPorEstado(
-                    activos: trabajos.where((t) => t.registro != null).toList(),
-                  ),
                 ],
               );
             },
@@ -348,34 +290,41 @@ class _TarjetaKpi extends StatelessWidget {
     required this.valor,
     required this.etiqueta,
     this.destacado = false,
+    this.onTap,
+    super.key,
   });
 
   final IconData icon;
   final String valor;
   final String etiqueta;
   final bool destacado;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final color = destacado ? context.colors.warningText : context.colors.brand;
     return Card(
       margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(ReparaSpace.s4),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(icon, size: 22, color: color),
-            const SizedBox(height: ReparaSpace.s2),
-            ReparaText.amountFit(
-              valor,
-              style: Theme.of(
-                context,
-              ).textTheme.displayMedium?.copyWith(fontSize: 22, color: color),
-            ),
-            const SizedBox(height: 2),
-            Text(etiqueta, style: Theme.of(context).textTheme.bodySmall),
-          ],
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(ReparaSpace.s4),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(icon, size: 22, color: color),
+              const SizedBox(height: ReparaSpace.s2),
+              ReparaText.amountFit(
+                valor,
+                style: Theme.of(
+                  context,
+                ).textTheme.displayMedium?.copyWith(fontSize: 22, color: color),
+              ),
+              const SizedBox(height: 2),
+              Text(etiqueta, style: Theme.of(context).textTheme.bodySmall),
+            ],
+          ),
         ),
       ),
     );
@@ -593,94 +542,6 @@ class _DistribucionPorEstado extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
-}
-
-class _PresupuestoConTrabajo {
-  const _PresupuestoConTrabajo({
-    required this.presupuesto,
-    required this.trabajo,
-  });
-  final Presupuesto presupuesto;
-  final TrabajoProAgregado trabajo;
-}
-
-/// Absorbe la vista que antes era la pestaña "Presupuestos" -- mismo
-/// agrupado por estado, misma fórmula de orden, ahora como sección dentro
-/// de Control económico en vez de pantalla propia.
-class _PresupuestosPorEstado extends StatelessWidget {
-  const _PresupuestosPorEstado({required this.activos});
-
-  final List<TrabajoProAgregado> activos;
-
-  @override
-  Widget build(BuildContext context) {
-    final todos = <_PresupuestoConTrabajo>[];
-    for (final t in activos) {
-      for (final p in t.presupuestos) {
-        todos.add(_PresupuestoConTrabajo(presupuesto: p, trabajo: t));
-      }
-    }
-    if (todos.isEmpty) {
-      return const EmptyHint(
-        message: 'Todavía no has creado ningún presupuesto.',
-        icon: Icons.request_quote_outlined,
-      );
-    }
-
-    final grupos = <EstadoPresupuesto, List<_PresupuestoConTrabajo>>{
-      for (final e in EstadoPresupuesto.values) e: [],
-    };
-    for (final item in todos) {
-      grupos[item.presupuesto.estado]!.add(item);
-    }
-
-    return Column(
-      children: [
-        for (final estado in _ordenGruposPresupuesto)
-          if (grupos[estado]!.isNotEmpty)
-            IosSection(
-              header:
-                  '${_nombreGrupoPresupuesto(estado)} (${grupos[estado]!.length})',
-              rows: grupos[estado]!
-                  .map(
-                    (item) {
-                      // Presupuesto + cambios aprobados (prueba del padre
-                      // del CEO, diciembre 2026), no solo el presupuesto.
-                      final cambios = item.trabajo.cambiosAprobadosDe(
-                        item.presupuesto,
-                      );
-                      return IosRow(
-                      icon: _iconoGrupoPresupuesto(item.presupuesto.estado),
-                      iconColor: context.colors.brand,
-                      title: item.trabajo.ref.registroTitulo,
-                      subtitle: [
-                        item.trabajo.ref.casaNombre,
-                        'Presupuesto nº${item.presupuesto.numero}${item.presupuesto.version > 1 ? ' (v${item.presupuesto.version})' : ''}',
-                        if (cambios != 0)
-                          '${item.presupuesto.total.euros} € + ${cambios.euros} € en cambios',
-                      ].join(' · '),
-                      trailing: Text(
-                        '${item.trabajo.totalConCambios(item.presupuesto).euros} €',
-                        style: ReparaText.amount(context),
-                      ),
-                      onTap: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => RegistroProDetailScreen(
-                            casaId: item.trabajo.ref.casaId,
-                            elementoId: item.trabajo.ref.elementoId,
-                            registroId: item.trabajo.ref.registroId,
-                          ),
-                        ),
-                      ),
-                    );
-                    },
-                  )
-                  .toList(),
-            ),
-      ],
     );
   }
 }

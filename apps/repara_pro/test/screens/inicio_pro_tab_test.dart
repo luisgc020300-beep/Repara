@@ -10,6 +10,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:repara_pro/screens/citas_pro_screen.dart';
 import 'package:repara_pro/screens/inicio_pro_tab.dart';
+import 'package:repara_pro/screens/documentos_pro_screen.dart';
+import 'package:repara_pro/screens/pagos_pro_screen.dart';
+import 'package:repara_pro/screens/presupuestos_pro_screen.dart';
 import 'package:repara_pro/screens/repara_pro_shell_screen.dart';
 import 'package:repara_core/pago_service.dart';
 import 'package:repara_core/registro_service.dart';
@@ -246,22 +249,27 @@ void main() {
     }
     expect(find.text('Hoy: 1'), findsOneWidget);
 
-    // Pagos y Presupuestos piden la pestaña Económico; Documentos, Trabajos.
-    await tester.tap(find.byKey(const ValueKey('inicio-pro-menu-pagos')));
-    expect(
-      ReparaProShellScreen.pestanaSolicitada.value,
-      ReparaProShellScreen.pestanaEconomico,
-    );
-    await tester.tap(find.byKey(const ValueKey('inicio-pro-menu-documentos')));
-    expect(
-      ReparaProShellScreen.pestanaSolicitada.value,
-      ReparaProShellScreen.pestanaTrabajos,
-    );
+    // Cada acceso abre su pantalla.
+    Future<void> abreYVuelve(String clave, Type pantalla) async {
+      await tester.tap(find.byKey(ValueKey(clave)));
+      await tester.pumpAndSettle();
+      expect(find.byType(pantalla), findsOneWidget, reason: clave);
+      Navigator.of(tester.element(find.byType(pantalla))).pop();
+      await tester.pumpAndSettle();
+    }
 
-    // Citas abre su pantalla.
-    await tester.tap(find.byKey(const ValueKey('inicio-pro-menu-citas')));
+    await abreYVuelve('inicio-pro-menu-citas', CitasProScreen);
+    await abreYVuelve('inicio-pro-menu-pagos', PagosProScreen);
+    await abreYVuelve('inicio-pro-menu-presupuestos', PresupuestosProScreen);
+    await abreYVuelve('inicio-pro-menu-documentos', DocumentosProScreen);
+
+    // «falta por cobrar» abre Pagos en la vista Pendiente.
+    await tester.tap(find.byKey(const ValueKey('inicio-pro-falta')));
     await tester.pumpAndSettle();
-    expect(find.byType(CitasProScreen), findsOneWidget);
+    expect(
+      tester.widget<PagosProScreen>(find.byType(PagosProScreen)).pendiente,
+      isTrue,
+    );
   });
 
   test('mensajeExitoCanjePro indica el trabajo y dónde aceptarlo', () {

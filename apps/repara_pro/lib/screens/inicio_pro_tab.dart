@@ -29,7 +29,9 @@ import 'package:repara_ui/ios_list.dart';
 import 'package:repara_ui/scroll_to_top_button.dart';
 import 'citas_pro_screen.dart';
 import 'registro_pro_detail_screen.dart';
-import 'repara_pro_shell_screen.dart';
+import 'documentos_pro_screen.dart';
+import 'pagos_pro_screen.dart';
+import 'presupuestos_pro_screen.dart';
 import 'trabajo_pro_agregado.dart';
 
 /// Mensaje tras canjear con éxito un código de invitación -- compartido con
@@ -184,10 +186,13 @@ class _KpisHero extends StatelessWidget {
   Widget build(BuildContext context) {
     final activos = trabajosActivosPro(trabajos);
     final resumen = ResumenEconomicoActivos.de(activos);
-    // «cobrado» y «falta por cobrar» llevan a los cobros. Mientras no exista
-    // la pantalla Pagos, a la pestaña Económico.
-    void irACobros() =>
-        ReparaProShellScreen.irAPestana(ReparaProShellScreen.pestanaEconomico);
+    // «cobrado» y «falta por cobrar» llevan a Pagos, con la vista puesta.
+    void irACobros({bool pendiente = false}) => Navigator.push<void>(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => PagosProScreen(pendiente: pendiente),
+      ),
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -230,7 +235,7 @@ class _KpisHero extends StatelessWidget {
                 valor: '${resumen.diferencia.euros} €',
                 etiqueta: 'falta por cobrar',
                 destacado: resumen.diferencia > 0.009,
-                onTap: irACobros,
+                onTap: () => irACobros(pendiente: true),
               ),
             ),
           ],
@@ -242,10 +247,7 @@ class _KpisHero extends StatelessWidget {
 
 /// Menú de accesos de Inicio (diseño Pro/Hogar homogéneo, CEO 2026-12-22):
 /// Citas, Pagos, Presupuestos y Documentos en una rejilla de 2×2 (una
-/// columna con el texto muy grande). Citas abre su pantalla; Pagos y
-/// Presupuestos llevan de momento a la pestaña Económico (donde están hoy
-/// los cobros y la lista de presupuestos) y Documentos a Trabajos, hasta que
-/// tengan pantalla propia.
+/// columna con el texto muy grande). Cada acceso abre su pantalla.
 class _MenuAccesos extends StatefulWidget {
   const _MenuAccesos({required this.trabajos});
 
@@ -302,8 +304,10 @@ class _MenuAccesosState extends State<_MenuAccesos> {
         detalle: resumen.diferencia > 0.009
             ? '${resumen.diferencia.euros} € pendiente'
             : 'Nada pendiente',
-        onTap: () =>
-            ReparaProShellScreen.irAPestana(ReparaProShellScreen.pestanaEconomico),
+        onTap: () => Navigator.push<void>(
+          context,
+          MaterialPageRoute<void>(builder: (_) => const PagosProScreen()),
+        ),
       ),
       _TarjetaAcceso(
         key: const ValueKey('inicio-pro-menu-presupuestos'),
@@ -312,16 +316,20 @@ class _MenuAccesosState extends State<_MenuAccesos> {
         detalle: esperando == 0
             ? 'Ninguno esperando'
             : '$esperando esperando respuesta',
-        onTap: () =>
-            ReparaProShellScreen.irAPestana(ReparaProShellScreen.pestanaEconomico),
+        onTap: () => Navigator.push<void>(
+          context,
+          MaterialPageRoute<void>(builder: (_) => const PresupuestosProScreen()),
+        ),
       ),
       _TarjetaAcceso(
         key: const ValueKey('inicio-pro-menu-documentos'),
         icon: Icons.folder_outlined,
         titulo: 'Documentos',
         detalle: 'De tus trabajos',
-        onTap: () =>
-            ReparaProShellScreen.irAPestana(ReparaProShellScreen.pestanaTrabajos),
+        onTap: () => Navigator.push<void>(
+          context,
+          MaterialPageRoute<void>(builder: (_) => const DocumentosProScreen()),
+        ),
       ),
     ];
 
