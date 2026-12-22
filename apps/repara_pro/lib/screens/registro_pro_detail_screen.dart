@@ -34,6 +34,7 @@ import 'package:repara_ui/estado_registro_chip.dart';
 import 'package:repara_ui/ios_list.dart';
 import 'package:repara_ui/pagos_section.dart';
 import 'package:repara_ui/progreso_pago.dart';
+import 'package:repara_ui/referencia_trabajo.dart';
 import 'package:repara_ui/nuevo_documento_flow.dart';
 import 'package:repara_ui/presupuestos_section.dart';
 import 'package:repara_ui/presupuesto_desde_documento.dart';
@@ -275,8 +276,11 @@ class RegistroProDetailScreen extends StatelessWidget {
                 children: [
                   EstadoRegistroChip(estado: registro.estado),
                   const SizedBox(width: 8),
+                  // Referencia corta del trabajo (diseño 2026-12-22): la
+                  // misma que en Pagos, Presupuestos y Documentos.
                   Text(
-                    '· ${DateFormat('d MMM yyyy', 'es_ES').format(registro.fecha)}',
+                    '· ${referenciaTrabajo(registroId)} · ${DateFormat('d MMM yyyy', 'es_ES').format(registro.fecha)}',
+                    key: const ValueKey('pro-referencia-trabajo'),
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ],
