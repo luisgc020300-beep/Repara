@@ -176,10 +176,25 @@ void main() {
     await tester.tap(find.byTooltip('Editar cita Revisar caldera'));
     await tester.pumpAndSettle();
     expect(find.text('Editar cita'), findsOneWidget);
-    await tester.tapAt(const Offset(400, 5));
+    expect(find.byType(RegistroProDetailScreen), findsNothing);
+    // Con trabajo vinculado la hoja es casi de pantalla completa: tocar
+    // arriba no la cierra. Se cierra como el botón atrás.
+    Navigator.of(tester.element(find.text('Editar cita'))).pop();
     await tester.pumpAndSettle();
+    expect(find.text('Editar cita'), findsNothing);
 
-    await tester.tap(find.text('Revisar caldera'));
+    // Tocar la tarjeta (no el lápiz) abre la ficha del trabajo.
+    await tester.tap(
+      find.descendant(
+        of: find.byWidgetPredicate(
+          (w) =>
+              w is Card &&
+              (w.key is ValueKey<String>) &&
+              (w.key! as ValueKey<String>).value.startsWith('citas-cita-'),
+        ),
+        matching: find.text('Revisar caldera'),
+      ),
+    );
     await tester.pumpAndSettle();
     expect(find.byType(RegistroProDetailScreen), findsOneWidget);
   });
