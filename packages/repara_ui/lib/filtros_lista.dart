@@ -1,8 +1,8 @@
 // packages/repara_ui/lib/filtros_lista.dart
 //
-// Filtros de las listas de Pagos y Documentos (diseño Pro/Hogar homogéneo,
-// CEO 2026-12-22, sección 4 «FiltrosLista»): un chip por filtro que abre
-// una hoja con las opciones, y un periodo que admite «Todo», «Este mes», un
+// Filtros de las listas de Pro (diseño Pro/Hogar homogéneo, CEO
+// 2026-12-22, sección 4 «FiltrosLista»): la hoja de opciones de cada filtro
+// (los botones están en barra_filtros.dart), y un periodo que admite «Todo», «Este mes», un
 // mes concreto o un trimestre (1.º-4.º, con año -- la profesora del CEO lo
 // pidió por el trimestral de autónomos). Todo se filtra en el cliente, sin
 // consultas ni índices nuevos.
@@ -113,42 +113,6 @@ List<PeriodoFiltro> opcionesPeriodo({DateTime? ahora}) {
         return PeriodoFiltro.mes(d.year, d.month);
       }(),
   ];
-}
-
-/// Chip de un filtro: muestra el valor elegido (o el nombre del filtro) y
-/// abre sus opciones al tocarlo. Resaltado cuando filtra algo.
-class ChipFiltro extends StatelessWidget {
-  const ChipFiltro({
-    required this.etiqueta,
-    required this.activo,
-    required this.onTap,
-    super.key,
-  });
-
-  final String etiqueta;
-  final bool activo;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return FilterChip(
-      showCheckmark: false,
-      selected: activo,
-      onSelected: (_) => onTap(),
-      materialTapTargetSize: MaterialTapTargetSize.padded,
-      label: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 180),
-            child: Text(etiqueta, overflow: TextOverflow.ellipsis),
-          ),
-          const SizedBox(width: 2),
-          const Icon(Icons.arrow_drop_down, size: 18),
-        ],
-      ),
-    );
-  }
 }
 
 /// Opción de una hoja de filtro. [valor] null es «Todos».
