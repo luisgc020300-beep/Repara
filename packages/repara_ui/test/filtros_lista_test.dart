@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:repara_core/design_tokens.dart';
+import 'package:repara_ui/barra_filtros.dart';
 import 'package:repara_ui/filtros_lista.dart';
 
 void main() {
@@ -49,9 +50,9 @@ void main() {
         theme: buildReparaLightTheme(),
         home: Builder(
           builder: (context) => Scaffold(
-            body: ChipFiltro(
+            body: BotonFiltro(
+              icono: Icons.calendar_month_outlined,
               etiqueta: 'Periodo',
-              activo: false,
               onTap: () async {
                 elegido = await elegirPeriodo(
                   context,
