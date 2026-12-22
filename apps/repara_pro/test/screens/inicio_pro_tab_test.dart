@@ -3,7 +3,7 @@
 // Dashboard profesional (ampliación REPARA Pro, Fase 1, noviembre 2026):
 // el estado vacío no debe mostrar listas fantasma, y con datos reales los
 // KPIs/"Necesita tu atención" deben reflejar lo que hay de verdad.
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_firestore/cloud_firestore.dart' hide Type;
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
