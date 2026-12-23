@@ -129,14 +129,13 @@ jobs:
     # Respaldo: duplica hogar+pro. Solo manual para que la escasez de
     # runners macOS no deje el run en rojo cuando hogar y pro van bien.
     if: github.event_name == 'workflow_dispatch'
-    needs: test
+    # Sin needs: test (2026-12-23): arranca a la vez que los tests.
     # Intel x86 (2026-12-22): GitHub avisa de falta de capacidad en los Mac
     # arm64 y ni Hogar conseguía runner. macos-15-intel ya se usó antes en
     # este repo (commit 7e5a87e). Ningún paso asume arm64.
     runs-on: macos-15-intel
-    # 180 min (2026-12-23): en macos-15-intel el build tarda más de 73 min
-    # (Flutter build iOS ~36 + xcodebuild ~37) y se cortaba a los 90.
-    timeout-minutes: 180
+    # 90 min: sin la compilación doble, en Intel debería quedar en ~40.
+    timeout-minutes: 90
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -151,9 +150,14 @@ jobs:
       - name: Flutter pub get
         working-directory: apps/repara_hogar
         run: flutter pub get
+      # Sin «flutter build ios» completo (2026-12-23): compilaba todo dos
+      # veces. --config-only --release deja Generated.xcconfig en release y
+      # el script de Flutter del archive de abajo compila el Dart en AOT.
       - name: Generate Flutter iOS config
         working-directory: apps/repara_hogar
-        run: flutter build ios --config-only --release --no-codesign
+        run: |
+          flutter build ios --config-only --release --no-codesign
+          grep -E "FLUTTER_BUILD_MODE|FLUTTER_TARGET|FLUTTER_BUILD_NAME" ios/Flutter/Generated.xcconfig || true
       - name: Setup Ruby
         uses: ruby/setup-ruby@v1
         with:
@@ -167,9 +171,6 @@ jobs:
           pod install --repo-update
         env:
           COCOAPODS_DISABLE_STATS: true
-      - name: Flutter build iOS
-        working-directory: apps/repara_hogar
-        run: flutter build ios --release --no-codesign
       - name: Build with xcodebuild
         run: |
           xcodebuild \
@@ -209,13 +210,13 @@ jobs:
     # En paralelo con build-ios otra vez (2026-12-23): en Intel sí hay
     # capacidad, la cola en fila solo hacía falta con los Mac arm64.
     if: github.event_name != 'push'
-    needs: test
+    # Sin needs: test (2026-12-23): arranca a la vez que los tests.
     # Intel x86, como build-ios (2026-12-22): falta de capacidad en los Mac
     # arm64 de GitHub. Los pasos no dependen de la arquitectura: Xcode por
     # defecto de la imagen, Flutter fijado, Ruby y CocoaPods instalados aquí.
     runs-on: macos-15-intel
-    # 180 min (2026-12-23): mismo motivo que build-ios, Intel es más lento.
-    timeout-minutes: 180
+    # 90 min: sin la compilación doble, en Intel debería quedar en ~40.
+    timeout-minutes: 90
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -230,9 +231,14 @@ jobs:
       - name: Flutter pub get
         working-directory: apps/repara_pro
         run: flutter pub get
+      # Sin «flutter build ios» completo (2026-12-23): compilaba todo dos
+      # veces. --config-only --release deja Generated.xcconfig en release y
+      # el script de Flutter del archive de abajo compila el Dart en AOT.
       - name: Generate Flutter iOS config
         working-directory: apps/repara_pro
-        run: flutter build ios --config-only --release --no-codesign
+        run: |
+          flutter build ios --config-only --release --no-codesign
+          grep -E "FLUTTER_BUILD_MODE|FLUTTER_TARGET|FLUTTER_BUILD_NAME" ios/Flutter/Generated.xcconfig || true
       - name: Setup Ruby
         uses: ruby/setup-ruby@v1
         with:
@@ -246,9 +252,6 @@ jobs:
           pod install --repo-update
         env:
           COCOAPODS_DISABLE_STATS: true
-      - name: Flutter build iOS
-        working-directory: apps/repara_pro
-        run: flutter build ios --release --no-codesign
       - name: Build with xcodebuild
         run: |
           xcodebuild \
