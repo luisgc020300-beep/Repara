@@ -51,16 +51,18 @@ class GuiaUsoProScreen extends StatelessWidget {
             GuiaApartado(
               titulo: 'Resumen de actividad',
               texto:
-                  'Lo presupuestado y lo cobrado en el periodo que elijas '
-                  '(este mes, mes anterior, últimos 3 meses o todo) y lo que '
-                  'tienes pendiente de cobro hoy. Toca «cobrado» o '
-                  '«pendiente» para ir a Pagos.',
+                  'Lo presupuestado, lo cobrado y lo pendiente de los '
+                  'trabajos del periodo que elijas (este mes, mes anterior, '
+                  'últimos 3 meses o todo). Toca «cobrado» o «pendiente» para '
+                  'ir a Pagos.',
             ),
             GuiaApartado(
               titulo: 'El menú',
               texto:
                   'Presupuestos, Citas, Pagos y Documentos: cada uno abre su '
-                  'pantalla.',
+                  'pantalla y te dice de un vistazo cómo va (citas de hoy, '
+                  'lo pendiente de cobro, presupuestos esperando y '
+                  'documentos).',
             ),
             GuiaApartado(
               titulo: 'Invitaciones y avisos',
