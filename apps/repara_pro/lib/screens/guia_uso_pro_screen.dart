@@ -49,16 +49,17 @@ class GuiaUsoProScreen extends StatelessWidget {
           titulo: 'Inicio',
           bloques: [
             GuiaApartado(
-              titulo: 'Las cifras',
+              titulo: 'Resumen de actividad',
               texto:
-                  'Lo presupuestado, lo cobrado y lo que falta por cobrar de '
-                  'tus trabajos activos. Toca «cobrado» o «falta por cobrar» '
-                  'para ir a Pagos.',
+                  'Lo presupuestado y lo cobrado en el periodo que elijas '
+                  '(este mes, mes anterior, últimos 3 meses o todo) y lo que '
+                  'tienes pendiente de cobro hoy. Toca «cobrado» o '
+                  '«pendiente» para ir a Pagos.',
             ),
             GuiaApartado(
               titulo: 'El menú',
               texto:
-                  'Citas, Pagos, Presupuestos y Documentos: cada uno abre su '
+                  'Presupuestos, Citas, Pagos y Documentos: cada uno abre su '
                   'pantalla.',
             ),
             GuiaApartado(
@@ -66,8 +67,9 @@ class GuiaUsoProScreen extends StatelessWidget {
               texto:
                   'Las invitaciones de clientes que tienes que aceptar, el '
                   'botón «¿Un cliente te ha dado un código?», lo que necesita '
-                  'tu atención y la actividad reciente. La campana abre tus '
-                  'avisos.',
+                  'tu atención (con «Pago pendiente» si te deben algo; «Ver '
+                  'todo» lleva a Trabajos) y la actividad reciente. La '
+                  'campana abre tus avisos.',
             ),
           ],
         ),
