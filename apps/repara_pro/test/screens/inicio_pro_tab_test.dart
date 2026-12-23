@@ -19,6 +19,7 @@ import 'package:repara_core/registro_service.dart';
 import 'package:repara_core/design_tokens.dart';
 import 'package:repara_core/cambio_alcance_service.dart';
 import 'package:repara_core/cita_service.dart';
+import 'package:repara_core/documento_service.dart';
 import 'package:repara_core/historial_service.dart';
 import 'package:repara_core/invitacion_service.dart';
 import 'package:repara_core/notificacion_service.dart';
@@ -41,6 +42,7 @@ void _limpiarOverrides() {
   NotificacionService.debugUidOverride = null;
   CitaService.debugFirestoreOverride = null;
   CitaService.debugUidOverride = null;
+  DocumentoService.debugFirestoreOverride = null;
   ReparaProShellScreen.pestanaSolicitada.value = null;
 }
 
@@ -58,6 +60,7 @@ void _aplicarOverrides(FakeFirebaseFirestore db) {
   NotificacionService.debugUidOverride = _uid;
   CitaService.debugFirestoreOverride = db;
   CitaService.debugUidOverride = _uid;
+  DocumentoService.debugFirestoreOverride = db;
 }
 
 void main() {
@@ -87,11 +90,12 @@ void main() {
       expect(find.text('Repara Pro'), findsOneWidget);
       expect(find.text('Resumen de actividad'), findsOneWidget);
       expect(find.text('Este mes'), findsOneWidget);
-      // Rejilla de accesos con sus subtítulos.
-      expect(find.text('Gestiona tus presupuestos'), findsOneWidget);
-      expect(find.text('Consulta y organiza tus citas'), findsOneWidget);
-      expect(find.text('Gestiona tus cobros y pagos'), findsOneWidget);
-      expect(find.text('Accede a tus documentos'), findsOneWidget);
+      expect(find.text('Trabajos de este mes'), findsOneWidget);
+      // Rejilla de accesos con sus datos vivos, en vacío.
+      expect(find.text('Ninguno esperando'), findsOneWidget);
+      expect(find.text('Sin citas hoy'), findsOneWidget);
+      expect(find.text('Todo cobrado'), findsOneWidget);
+      expect(find.text('0 documentos'), findsOneWidget);
       // Sin avisos: ni contador ni «Ver todo».
       await tester.scrollUntilVisible(
         find.text('Nada pendiente de tu atención ahora mismo.'),
@@ -185,6 +189,12 @@ void main() {
         'importe': 80,
       });
 
+      await db.collection('casas').doc('c2').collection('documentos').add({
+        'nombreArchivo': 'factura.pdf',
+        'tipo': 'factura',
+        'elementoId': 'e2',
+        'registroId': 'r2',
+      });
       _aplicarOverrides(db);
 
       await tester.pumpWidget(
@@ -192,8 +202,13 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Resumen de este mes: lo acordado (200), lo cobrado (80) y el
-      // pendiente de Pagos > Pendiente (120).
+      // Datos vivos de los botones.
+      expect(find.text('1 esperando respuesta'), findsOneWidget);
+      expect(find.text('120,00 € pendiente'), findsOneWidget);
+      expect(find.text('1 documento'), findsOneWidget);
+
+      // Resumen de este mes, sobre los trabajos del mes: lo acordado (200),
+      // lo cobrado (80) y la diferencia (120).
       Finder cifra(String clave, String texto) => find.descendant(
         of: find.byKey(ValueKey(clave)),
         matching: find.text(texto),
@@ -291,6 +306,8 @@ void main() {
     for (final titulo in ['Citas', 'Pagos', 'Presupuestos', 'Documentos']) {
       expect(find.text(titulo), findsOneWidget, reason: titulo);
     }
+    // «Hoy: 1», y «· próxima 09:00» si aún no son las 9.
+    expect(find.textContaining('Hoy: 1'), findsOneWidget);
 
     // Cada acceso abre su pantalla.
     Future<void> abreYVuelve(String clave, Type pantalla) async {
@@ -340,6 +357,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Mes anterior'), findsOneWidget);
     expect(find.text('Este mes'), findsNothing);
+    expect(find.text('Trabajos del mes anterior'), findsOneWidget);
   });
 
   testWidgets('en modo oscuro Inicio se pinta sin errores', (tester) async {

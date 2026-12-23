@@ -4,6 +4,7 @@
 // presupuestado (presupuesto + cambios), cobrado y diferencia, SOLO de los
 // trabajos activos.
 import 'package:flutter_test/flutter_test.dart';
+import 'package:repara_core/cita.dart';
 import 'package:repara_core/pago.dart';
 import 'package:repara_core/profesional.dart';
 import 'package:repara_core/registro.dart';
@@ -62,19 +63,19 @@ void main() {
     ];
     final ahora = DateTime(2026, 12, 15);
 
-    test('este mes: lo acordado y lo cobrado del mes, sin archivados', () {
+    test('este mes: las tres cifras cuadran sobre los trabajos del mes', () {
       final r = ResumenActividadPro.de(
         trabajos,
         PeriodoInicioPro.esteMes,
         ahora,
       );
+      // Sin el archivado: 1250 + 300 + 9999 y 500 + 100 + 9999.
       expect(r.presupuestado, 11549);
       expect(r.cobrado, 10599);
-      // Pendiente = Pagos > Pendiente (trabajosConSaldoPro).
-      expect(r.pendiente, 950);
+      expect(r.pendiente, r.presupuestado - r.cobrado);
     });
 
-    test('mes anterior: nada en el periodo, pero el pendiente es el de hoy', () {
+    test('mes anterior: ningún trabajo del periodo, todo a cero', () {
       final r = ResumenActividadPro.de(
         trabajos,
         PeriodoInicioPro.mesAnterior,
@@ -82,7 +83,16 @@ void main() {
       );
       expect(r.presupuestado, 0);
       expect(r.cobrado, 0);
-      expect(r.pendiente, 950);
+      expect(r.pendiente, 0);
+    });
+
+    test('el pendiente nunca es negativo', () {
+      final r = ResumenActividadPro.de(
+        [_t('demas', EstadoRegistro.terminado, 100, [150])],
+        PeriodoInicioPro.todo,
+        ahora,
+      );
+      expect(r.pendiente, 0);
     });
 
     test('rangos de periodo', () {
@@ -92,6 +102,53 @@ void main() {
       );
       expect(rangoPeriodoInicioPro(PeriodoInicioPro.todo, ahora), (null, null));
       expect(nombrePeriodoInicioPro(PeriodoInicioPro.esteMes), 'Este mes');
+    });
+  });
+
+  group('Subtítulos vivos de los botones', () {
+    final ahora = DateTime(2026, 12, 15, 10);
+    Cita cita(String id, DateTime fecha, {bool completada = false}) => Cita(
+      id: id,
+      titulo: 'Visita',
+      fecha: fecha,
+      todoElDia: false,
+      completada: completada,
+    );
+
+    test('Citas', () {
+      expect(subtituloCitasInicioPro(const [], ahora), 'Sin citas hoy');
+      expect(
+        subtituloCitasInicioPro([
+          cita('a', DateTime(2026, 12, 15, 9)),
+          cita('b', DateTime(2026, 12, 15, 16, 30)),
+          cita('c', DateTime(2026, 12, 15, 12)),
+          cita('d', DateTime(2026, 12, 15, 11), completada: true),
+          cita('e', DateTime(2026, 12, 16, 9)),
+        ], ahora),
+        'Hoy: 3 · próxima 12:00',
+      );
+      expect(
+        subtituloCitasInicioPro([cita('a', DateTime(2026, 12, 15, 9))], ahora),
+        'Hoy: 1',
+      );
+    });
+
+    test('Pagos, Presupuestos y Documentos', () {
+      expect(
+        subtituloPagosInicioPro([
+          _t('cobro', EstadoRegistro.pendientePago, 300, [100]),
+        ]),
+        '200,00 € pendiente',
+      );
+      expect(
+        subtituloPagosInicioPro([
+          _t('pagado', EstadoRegistro.terminado, 300, [300]),
+        ]),
+        'Todo cobrado',
+      );
+      expect(subtituloPresupuestosInicioPro(const []), 'Ninguno esperando');
+      expect(subtituloDocumentosInicioPro(1), '1 documento');
+      expect(subtituloDocumentosInicioPro(4), '4 documentos');
     });
   });
 }
