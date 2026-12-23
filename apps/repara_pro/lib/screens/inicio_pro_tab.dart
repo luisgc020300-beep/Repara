@@ -239,8 +239,12 @@ class _InicioProTabState extends State<InicioProTab> {
 
   @override
   Widget build(BuildContext context) {
-    const solapeTarjeta = 44.0;
-    final altoCabecera = 168.0 + MediaQuery.paddingOf(context).top;
+    // La foto ocupa toda la cabecera, barra de estado incluida; la tarjeta
+    // del resumen empieza dentro de la zona donde la foto ya se funde con el
+    // fondo (sin línea de corte).
+    final arriba = MediaQuery.paddingOf(context).top;
+    final altoCabecera = 250.0 + arriba;
+    final inicioTarjeta = 122.0 + arriba;
     // Iconos de la barra de estado en blanco sobre la foto.
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
@@ -265,7 +269,7 @@ class _InicioProTabState extends State<InicioProTab> {
                       Padding(
                         padding: EdgeInsets.fromLTRB(
                           16,
-                          altoCabecera - solapeTarjeta,
+                          inicioTarjeta,
                           16,
                           0,
                         ),
@@ -344,9 +348,14 @@ class _InicioProTabState extends State<InicioProTab> {
   }
 }
 
-/// Cabecera alta: foto de una casa a todo el ancho con un velo oscuro
-/// (más denso a la izquierda y arriba, donde va el texto), «Modo
-/// Profesional» / «Repara Pro» en blanco y notificaciones + ajustes.
+/// Si es false, la cabecera de Inicio no lleva foto: degradado azul
+/// marino de marca (con el mismo fundido al fondo).
+const usarFotoCabeceraInicioPro = true;
+
+/// Cabecera de Inicio como la referencia del CEO (2026-12-23): la foto de
+/// una casa a sangre (también bajo la barra de estado), un degradado
+/// oscuro arriba para que se lean el título, la campana y los ajustes, y
+/// abajo un fundido suave al color de fondo de la pantalla, sin línea.
 /// Si la foto no carga, degradado azul marino de marca.
 class _CabeceraInicioPro extends StatelessWidget {
   const _CabeceraInicioPro();
@@ -355,6 +364,7 @@ class _CabeceraInicioPro extends StatelessWidget {
   Widget build(BuildContext context) {
     final oscuro = Theme.of(context).brightness == Brightness.dark;
     final c = context.colors;
+    final fondo = Theme.of(context).scaffoldBackgroundColor;
     final fondoMarca = DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(
@@ -367,23 +377,26 @@ class _CabeceraInicioPro extends StatelessWidget {
     return Stack(
       fit: StackFit.expand,
       children: [
-        Image.asset(
-          oscuro ? fotoCabeceraInicioProNoche : fotoCabeceraInicioPro,
-          fit: BoxFit.cover,
-          alignment: Alignment.center,
-          gaplessPlayback: true,
-          filterQuality: FilterQuality.medium,
-          errorBuilder: (context, error, stackTrace) => fondoMarca,
-        ),
-        // Velo: garantiza el contraste del texto blanco sobre cualquier
-        // parte de la foto.
+        if (usarFotoCabeceraInicioPro)
+          Image.asset(
+            oscuro ? fotoCabeceraInicioProNoche : fotoCabeceraInicioPro,
+            fit: BoxFit.cover,
+            alignment: Alignment.center,
+            gaplessPlayback: true,
+            filterQuality: FilterQuality.medium,
+            errorBuilder: (context, error, stackTrace) => fondoMarca,
+          )
+        else
+          fondoMarca,
+        // Arriba: velo oscuro para el texto blanco (más denso a la
+        // izquierda, donde va el título).
         const DecoratedBox(
           decoration: BoxDecoration(
             gradient: LinearGradient(
               begin: Alignment.centerLeft,
               end: Alignment.centerRight,
-              colors: [Color(0xCC0B1A2B), Color(0x660B1A2B), Color(0x330B1A2B)],
-              stops: [0.0, 0.55, 1.0],
+              colors: [Color(0x590B1A2B), Color(0x000B1A2B)],
+              stops: [0.0, 0.7],
             ),
           ),
         ),
@@ -392,8 +405,24 @@ class _CabeceraInicioPro extends StatelessWidget {
             gradient: LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
-              colors: [Color(0x800B1A2B), Color(0x000B1A2B), Color(0x660B1A2B)],
-              stops: [0.0, 0.5, 1.0],
+              colors: [Color(0x990B1A2B), Color(0x4D0B1A2B), Color(0x000B1A2B)],
+              stops: [0.0, 0.3, 0.5],
+            ),
+          ),
+        ),
+        // Abajo: fundido suave al fondo de la pantalla.
+        DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                fondo.withValues(alpha: 0),
+                fondo.withValues(alpha: 0.55),
+                fondo.withValues(alpha: 0.9),
+                fondo,
+              ],
+              stops: const [0.42, 0.62, 0.82, 1.0],
             ),
           ),
         ),
@@ -410,12 +439,16 @@ class _CabeceraInicioPro extends StatelessWidget {
                     children: [
                       Text(
                         'Modo Profesional',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: Theme.of(context).textTheme.labelMedium
                             ?.copyWith(color: Colors.white, fontSize: 13),
                       ),
                       const SizedBox(height: 2),
                       Text(
                         'Repara Pro',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: Theme.of(context).textTheme.displayMedium
                             ?.copyWith(
                               color: Colors.white,
@@ -440,6 +473,29 @@ class _CabeceraInicioPro extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Texto en una sola línea que, si no cabe, se reduce en vez de partirse
+/// (títulos de botones, etiquetas y cabeceras de Inicio).
+class _UnaLinea extends StatelessWidget {
+  const _UnaLinea(
+    this.texto, {
+    this.style,
+    this.alignment = Alignment.centerLeft,
+  });
+
+  final String texto;
+  final TextStyle? style;
+  final AlignmentGeometry alignment;
+
+  @override
+  Widget build(BuildContext context) {
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: alignment,
+      child: Text(texto, maxLines: 1, softWrap: false, style: style),
     );
   }
 }
@@ -523,7 +579,7 @@ class _ResumenActividad extends StatelessWidget {
               Icon(Icons.trending_up, size: 20, color: c.brand),
               const SizedBox(width: ReparaSpace.s2),
               Expanded(
-                child: Text(
+                child: _UnaLinea(
                   'Resumen de actividad',
                   style: Theme.of(context).textTheme.titleSmall?.copyWith(
                     color: c.ink,
@@ -531,6 +587,7 @@ class _ResumenActividad extends StatelessWidget {
                   ),
                 ),
               ),
+              const SizedBox(width: ReparaSpace.s2),
               Material(
                 color: c.surfaceMuted,
                 borderRadius: BorderRadius.circular(ReparaRadius.pill),
@@ -545,6 +602,7 @@ class _ResumenActividad extends StatelessWidget {
                       children: [
                         Text(
                           nombrePeriodoInicioPro(periodo),
+                          maxLines: 1,
                           style: Theme.of(context).textTheme.labelMedium
                               ?.copyWith(color: c.ink),
                         ),
@@ -561,6 +619,8 @@ class _ResumenActividad extends StatelessWidget {
             child: Text(
               etiquetaPeriodoInicioPro(periodo),
               key: const ValueKey('inicio-pro-periodo-etiqueta'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: Theme.of(
                 context,
               ).textTheme.bodySmall?.copyWith(color: c.inkMuted),
@@ -643,9 +703,9 @@ class _CifraResumen extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 2),
-            Text(
+            _UnaLinea(
               etiqueta,
-              textAlign: TextAlign.center,
+              alignment: Alignment.center,
               style: Theme.of(
                 context,
               ).textTheme.bodySmall?.copyWith(color: context.colors.inkMuted),
@@ -883,17 +943,19 @@ class _BotonAcceso extends StatelessWidget {
             child: ConstrainedBox(
               constraints: const BoxConstraints(minHeight: 92),
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(14, 14, 8, 14),
+                padding: const EdgeInsets.fromLTRB(12, 12, 4, 12),
                 child: Row(
                   children: [
-                    Icon(icon, size: 28, color: c.brandOn),
-                    const SizedBox(width: 10),
+                    Icon(icon, size: 24, color: c.brandOn),
+                    const SizedBox(width: 8),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Text(
+                          // Nunca partir el título: una línea y, si no cabe,
+                          // se reduce (iPhone de 375 pt, texto grande).
+                          _UnaLinea(
                             titulo,
                             style: Theme.of(context).textTheme.titleMedium
                                 ?.copyWith(
@@ -904,6 +966,8 @@ class _BotonAcceso extends StatelessWidget {
                           const SizedBox(height: 2),
                           Text(
                             subtitulo,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
                             style: Theme.of(context).textTheme.bodySmall
                                 ?.copyWith(
                                   color: c.brandOn.withValues(alpha: 0.85),
@@ -912,7 +976,7 @@ class _BotonAcceso extends StatelessWidget {
                         ],
                       ),
                     ),
-                    Icon(Icons.chevron_right, color: c.brandOn),
+                    Icon(Icons.chevron_right, size: 20, color: c.brandOn),
                   ],
                 ),
               ),
@@ -1087,34 +1151,43 @@ class _NecesitaAtencion extends StatelessWidget {
           children: [
             Icon(Icons.notifications_none, color: c.ink, size: 24),
             const SizedBox(width: ReparaSpace.s2),
-            Flexible(
-              child: Text(
-                'Necesita tu atención',
-                style: Theme.of(context).textTheme.headlineSmall,
+            // Título en una línea (se reduce si no cabe); el contador va
+            // pegado a él y «Ver todo» a la derecha, sin empujarlo.
+            Expanded(
+              child: Row(
+                children: [
+                  Flexible(
+                    child: _UnaLinea(
+                      'Necesita tu atención',
+                      style: Theme.of(
+                        context,
+                      ).textTheme.headlineSmall?.copyWith(fontSize: 20),
+                    ),
+                  ),
+                if (total > 0) ...[
+                  const SizedBox(width: ReparaSpace.s2),
+                  Container(
+                    key: const ValueKey('inicio-pro-atencion-contador'),
+                    constraints: const BoxConstraints(minWidth: 22),
+                    height: 22,
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: oscuro ? c.brand : c.brandStrong,
+                      borderRadius: BorderRadius.circular(ReparaRadius.pill),
+                    ),
+                    child: Text(
+                      '$total',
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        color: oscuro ? c.background : c.brandOn,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+                ],
               ),
             ),
-            if (total > 0) ...[
-              const SizedBox(width: ReparaSpace.s2),
-              Container(
-                key: const ValueKey('inicio-pro-atencion-contador'),
-                constraints: const BoxConstraints(minWidth: 22),
-                height: 22,
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: oscuro ? c.brand : c.brandStrong,
-                  borderRadius: BorderRadius.circular(ReparaRadius.pill),
-                ),
-                child: Text(
-                  '$total',
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: oscuro ? c.background : c.brandOn,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ],
-            const Spacer(),
             if (total > 0)
               TextButton(
                 key: const ValueKey('inicio-pro-atencion-ver-todo'),
@@ -1127,7 +1200,10 @@ class _NecesitaAtencion extends StatelessWidget {
                 ),
                 child: const Row(
                   mainAxisSize: MainAxisSize.min,
-                  children: [Text('Ver todo'), Icon(Icons.chevron_right, size: 18)],
+                  children: [
+                    Text('Ver todo', maxLines: 1, softWrap: false),
+                    Icon(Icons.chevron_right, size: 18),
+                  ],
                 ),
               ),
           ],
