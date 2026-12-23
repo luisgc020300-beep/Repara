@@ -28,6 +28,8 @@ import '../services/trabajo_profesional_service.dart';
 import 'package:repara_core/design_tokens.dart';
 import 'package:repara_ui/app_error.dart';
 import 'package:repara_ui/ayuda_primer_uso.dart';
+import 'package:repara_ui/barra_filtros.dart';
+import 'package:repara_ui/filtros_lista.dart';
 import '../widgets/boton_ajustes_pro.dart';
 import 'package:repara_ui/ios_list.dart';
 import 'package:repara_ui/scroll_to_top_button.dart';
@@ -101,6 +103,17 @@ const _columnasTablero = [
   ColumnaTableroPro.pendienteCobro,
   ColumnaTableroPro.terminado,
 ];
+
+/// Fase del tablero de un trabajo privado (no lleva presupuesto formal ni
+/// pagos dentro de Repara): abierto = sin presupuestar, en curso y
+/// terminado tal cual.
+@visibleForTesting
+ColumnaTableroPro columnaTableroPrivado(TrabajoProfesional t) =>
+    switch (t.estado) {
+      EstadoTrabajoProfesional.abierto => ColumnaTableroPro.sinPresupuestar,
+      EstadoTrabajoProfesional.enCurso => ColumnaTableroPro.enCurso,
+      EstadoTrabajoProfesional.terminado => ColumnaTableroPro.terminado,
+    };
 
 class TrabajosProTab extends StatefulWidget {
   const TrabajosProTab({super.key});
@@ -275,6 +288,10 @@ class _TrabajosProTabState extends State<TrabajosProTab> {
                           // "Terminado" tiene su propia columna.
                           _VistaTrabajosPro.tablero => _Tablero(
                             trabajos: todos,
+                            // Los privados también, en la fase que les toca
+                            // (CEO, 2026-12-23: la lista y el tablero deben
+                            // contar lo mismo).
+                            privados: privados,
                             columnaSeleccionada: _columnaSeleccionada,
                             onColumnaSeleccionada: (c) =>
                                 setState(() => _columnaSeleccionada = c),
@@ -548,12 +565,14 @@ class _ListaPorTrabajo extends StatelessWidget {
 class _Tablero extends StatelessWidget {
   const _Tablero({
     required this.trabajos,
+    required this.privados,
     required this.columnaSeleccionada,
     required this.onColumnaSeleccionada,
     required this.scrollController,
   });
 
   final List<TrabajoProAgregado> trabajos;
+  final List<TrabajoProfesional> privados;
   final ColumnaTableroPro columnaSeleccionada;
   final ValueChanged<ColumnaTableroPro> onColumnaSeleccionada;
   final ScrollController scrollController;
@@ -567,34 +586,51 @@ class _Tablero extends StatelessWidget {
       if (t.columna == ColumnaTableroPro.archivado) continue;
       porColumna[t.columna]?.add(t);
     }
+    final privadosPorColumna = <ColumnaTableroPro, List<TrabajoProfesional>>{
+      for (final c in _columnasTablero) c: [],
+    };
+    for (final t in privados) {
+      privadosPorColumna[columnaTableroPrivado(t)]!.add(t);
+    }
+    int cuenta(ColumnaTableroPro c) =>
+        (porColumna[c]?.length ?? 0) + (privadosPorColumna[c]?.length ?? 0);
+    String etiqueta(ColumnaTableroPro c) =>
+        '${nombreColumnaTableroPro(c)} (${cuenta(c)})';
 
     return Column(
       children: [
-        SizedBox(
-          height: 44,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: ReparaSpace.s4),
-            children: [
-              for (final c in _columnasTablero) ...[
-                ChoiceChip(
-                  label: Text(
-                    '${nombreColumnaTableroPro(c)} (${porColumna[c]?.length ?? 0})',
-                  ),
-                  selected: columnaSeleccionada == c,
-                  onSelected: (_) => onColumnaSeleccionada(c),
-                ),
-                const SizedBox(width: ReparaSpace.s2),
-              ],
-            ],
+        // Fase con el mismo botón de filtro que el resto de Pro (CEO,
+        // 2026-12-23: nada de pastillas).
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: ReparaSpace.s4),
+          child: BotonFiltro(
+            key: const ValueKey('tablero-filtro-fase'),
+            icono: Icons.view_kanban_outlined,
+            etiqueta: 'Fase',
+            valor: etiqueta(columnaSeleccionada),
+            onTap: () async {
+              final o = await elegirOpcionFiltro<ColumnaTableroPro>(
+                context,
+                titulo: 'Fase',
+                actual: columnaSeleccionada,
+                opciones: [
+                  for (final c in _columnasTablero)
+                    OpcionFiltro(c, etiqueta(c)),
+                ],
+              );
+              final elegida = o?.valor;
+              if (elegida != null) onColumnaSeleccionada(elegida);
+            },
           ),
         ),
-        const SizedBox(height: ReparaSpace.s2),
+        const SizedBox(height: ReparaSpace.s3),
         Expanded(
           child: Builder(
             builder: (context) {
               final lista = porColumna[columnaSeleccionada] ?? [];
-              if (lista.isEmpty) {
+              final listaPrivados =
+                  privadosPorColumna[columnaSeleccionada] ?? const [];
+              if (lista.isEmpty && listaPrivados.isEmpty) {
                 return const EmptyHint(
                   message: 'Nada en esta fase ahora mismo.',
                   icon: Icons.inbox_outlined,
@@ -624,6 +660,20 @@ class _Tablero extends StatelessWidget {
                             onTap: () => _abrirTrabajo(context, t),
                           ),
                         )
+                        .followedBy([
+                          for (final t in listaPrivados)
+                            IosRow(
+                              icon: Icons.lock_outline,
+                              iconColor: context.colors.brand,
+                              title: t.titulo,
+                              subtitle: '${t.clienteNombre} · Privado',
+                              trailing: _ImporteFila.si(_importePrivado(t)),
+                              onTap: () => mostrarEditorTrabajoProfesional(
+                                context,
+                                existente: t,
+                              ),
+                            ),
+                        ])
                         .toList(),
                   ),
                 ],

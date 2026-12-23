@@ -237,4 +237,28 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Comprar material'), findsOneWidget);
   });
+
+  testWidgets('modo oscuro: segmento elegido y números de días con citas en blanco', (
+    tester,
+  ) async {
+    final db = await _db();
+    await _citaEn(db, 'Visita', DateTime(2027, 3, 10, 9));
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildReparaDarkTheme(),
+        home: CitasProScreen(diaInicial: DateTime(2027, 3, 10)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final calendario = tester.widget<Text>(find.text('Calendario'));
+    expect(calendario.style?.color, ReparaColors.dark.brandOn);
+    final num = tester.widget<Text>(
+      find.byKey(const ValueKey('citas-num-2027-3-10')),
+    );
+    expect(num.style?.color, ReparaColors.dark.brandOn);
+  });
 }

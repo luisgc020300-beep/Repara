@@ -61,6 +61,7 @@ class PresupuestosSection extends StatelessWidget {
     this.casaNombre,
     this.profesionalNombre,
     this.verificarAcceso,
+    this.accionEnCabecera = true,
     super.key,
   });
 
@@ -68,6 +69,11 @@ class PresupuestosSection extends StatelessWidget {
   final String elementoId;
   final String registroId;
   final RolEnTrabajo rol;
+
+  /// false en la ficha común de Pro (CEO, 2026-12-23): se crea desde el
+  /// botón fijo de abajo. Con la sección vacía queda un enlace «Crear el
+  /// primer presupuesto» dentro del estado vacío.
+  final bool accionEnCabecera;
 
   /// Gate antes de abrir un PDF adjunto al presupuesto (biometría en la app
   /// real, mismo que PagosSection). null: se abre sin gate.
@@ -108,7 +114,7 @@ class PresupuestosSection extends StatelessWidget {
                   'Presupuestos',
                   style: Theme.of(context).textTheme.headlineSmall,
                 ),
-                if (puedeCrearNuevo)
+                if (puedeCrearNuevo && accionEnCabecera)
                   TextButton.icon(
                     onPressed: () => _abrirEditor(
                       context,
@@ -124,12 +130,18 @@ class PresupuestosSection extends StatelessWidget {
                   ),
               ],
             ),
-            if (presupuestos.isEmpty)
+            if (presupuestos.isEmpty) ...[
               const EmptyHint(
                 message: 'Sin presupuestos todavía.',
                 icon: Icons.request_quote_outlined,
-              )
-            else
+              ),
+              if (puedeCrearNuevo && !accionEnCabecera)
+                TextButton(
+                  key: const ValueKey('presupuestos-crear-primero'),
+                  onPressed: () => _abrirEditor(context),
+                  child: const Text('Crear el primer presupuesto'),
+                ),
+            ] else
               ...presupuestos.map(
                 (p) => _PresupuestoCard(
                   casaId: casaId,

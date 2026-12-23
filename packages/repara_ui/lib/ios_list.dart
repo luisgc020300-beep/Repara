@@ -98,29 +98,32 @@ class IosValueRow extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
           child: Row(
             children: [
-              Text(label, style: Theme.of(context).textTheme.bodyLarge),
-              // Expanded (no Spacer + Flexible): con los dos a la vez, el
-              // espacio libre se repartía al 50% entre ambos, y el texto del
-              // valor -- al ser más corto que esa mitad -- quedaba pegado a
-              // la izquierda de SU propia caja en vez de al borde derecho
-              // real de la fila. Se notaba más cuanto más corta era la
-              // etiqueta (p.ej. "Coste") porque dejaba más hueco de sobra
-              // (CEO, octubre 2026: "120 € está más a la izquierda que el
-              // resto"). Expanded fuerza al valor a ocupar TODO el espacio
-              // restante, así textAlign.right sí alinea contra el borde real.
+              // Importes que nunca se parten (prueba del CEO, 2026-12-23:
+              // «4.950,23 €» salía en dos líneas). El valor va sin flex, así
+              // que se mide entero primero y queda pegado al borde derecho;
+              // la etiqueta ocupa el resto y es la que pasa a dos líneas.
               Expanded(
                 child: Text(
-                  value,
-                  textAlign: TextAlign.right,
-                  // warningText, no warning -- el ámbar base no llega a
-                  // 4.5:1 de contraste como texto (auditoría de
-                  // accesibilidad, octubre 2026).
-                  style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                    color: destacado
-                        ? context.colors.warningText
-                        : context.colors.inkMuted,
-                    fontWeight: destacado ? FontWeight.w600 : FontWeight.w400,
-                  ),
+                  label,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.bodyLarge,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Text(
+                value,
+                maxLines: 1,
+                softWrap: false,
+                textAlign: TextAlign.right,
+                // warningText, no warning -- el ámbar base no llega a 4.5:1
+                // de contraste como texto (auditoría de accesibilidad,
+                // octubre 2026).
+                style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                  color: destacado
+                      ? context.colors.warningText
+                      : context.colors.inkMuted,
+                  fontWeight: destacado ? FontWeight.w600 : FontWeight.w400,
                 ),
               ),
               if (onTap != null) ...[

@@ -524,8 +524,9 @@ String mensajeInvitacionAHogar({
     'presupuestos y fotos organizados en un solo sitio.\n\n'
     '1. Descárgate la app Repara Hogar (es gratis) y crea tu cuenta.\n'
     '2. Al entrar por primera vez, pulsa "Tengo un código" y escribe: $codigo\n\n'
-    'Si ya usas Repara Hogar: Ajustes > toca tu vivienda > '
-    '"¿Un profesional te ha invitado a un trabajo?" y escribe el mismo código.';
+    'Si ya usas Repara Hogar: abre Repara > Tus accesos rápidos > '
+    '"Código de un profesional" (o + > "Trabajo con código") y escribe el '
+    'mismo código.';
 
 /// Vincular un trabajo privado con una cuenta real de REPARA Hogar (Fase 2,
 /// noviembre 2026).

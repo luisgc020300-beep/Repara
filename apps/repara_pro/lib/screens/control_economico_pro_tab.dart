@@ -27,6 +27,8 @@ import 'package:flutter/material.dart';
 
 import 'package:repara_core/design_tokens.dart';
 import 'package:repara_ui/app_error.dart';
+import 'package:repara_ui/barra_filtros.dart';
+import 'package:repara_ui/filtros_lista.dart';
 import '../widgets/boton_ajustes_pro.dart';
 import 'package:repara_ui/ios_list.dart';
 import 'package:repara_ui/scroll_to_top_button.dart';
@@ -164,20 +166,36 @@ class _ControlEconomicoProTabState extends State<ControlEconomicoProTab> {
                 controller: _scrollCtrl,
                 padding: const EdgeInsets.fromLTRB(16, ReparaSpace.s4, 16, 24),
                 children: [
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        for (final p in _Periodo.values) ...[
-                          ChoiceChip(
-                            label: Text(_nombrePeriodo(p)),
-                            selected: _periodo == p,
-                            onSelected: (_) => setState(() => _periodo = p),
-                          ),
-                          const SizedBox(width: ReparaSpace.s2),
-                        ],
-                      ],
-                    ),
+                  // Periodo con la barra de filtros común (CEO, 2026-12-23:
+                  // nada de pastillas).
+                  BarraFiltros(
+                    hayFiltros: _periodo != _Periodo.esteMes,
+                    onLimpiar: () =>
+                        setState(() => _periodo = _Periodo.esteMes),
+                    claveLimpiar: const ValueKey('economico-limpiar'),
+                    filtros: [
+                      BotonFiltro(
+                        key: const ValueKey('economico-filtro-periodo'),
+                        icono: Icons.calendar_month_outlined,
+                        etiqueta: 'Periodo',
+                        valor: _nombrePeriodo(_periodo),
+                        onTap: () async {
+                          final o = await elegirOpcionFiltro<_Periodo>(
+                            context,
+                            titulo: 'Periodo',
+                            actual: _periodo,
+                            opciones: [
+                              for (final p in _Periodo.values)
+                                OpcionFiltro(p, _nombrePeriodo(p)),
+                            ],
+                          );
+                          final elegido = o?.valor;
+                          if (elegido != null) {
+                            setState(() => _periodo = elegido);
+                          }
+                        },
+                      ),
+                    ],
                   ),
                   const SizedBox(height: ReparaSpace.s4),
                   Row(

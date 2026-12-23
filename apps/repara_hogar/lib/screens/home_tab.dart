@@ -32,6 +32,7 @@ import 'citas_pendientes_screen.dart';
 import 'expediente_vivienda_screen.dart';
 import 'garantias_proximas_screen.dart';
 import 'gestionar_vivienda_screen.dart';
+import 'codigo_profesional_flow.dart';
 import 'menu_anadir.dart';
 import 'registro_detail_screen.dart' show RegistroDetailScreen;
 import 'revisiones_pendientes_screen.dart';
@@ -876,6 +877,21 @@ class _ResumenCasaState extends State<_ResumenCasa> {
               ),
               const SizedBox(height: ReparaSpace.s1),
               _TarjetaExpediente(casa: casa),
+              const SizedBox(height: ReparaSpace.s2),
+              // Acceso fijo al código de un profesional (decisión del CEO,
+              // 2026-12-23), en vez de tenerlo escondido en Ajustes.
+              IosSection(
+                rows: [
+                  IosRow(
+                    key: const ValueKey('inicio-codigo-profesional'),
+                    icon: Icons.vpn_key_outlined,
+                    iconColor: context.colors.brand,
+                    title: textoCodigoProfesional,
+                    subtitle: '¿Te ha mandado uno por WhatsApp? Escríbelo aquí',
+                    onTap: () => anadirTrabajoConCodigo(context, casa: casa),
+                  ),
+                ],
+              ),
               if (avisoMasUrgente != null) ...[
                 const SizedBox(height: ReparaSpace.s4),
                 _BannerAviso(casa: casa, aviso: avisoMasUrgente),
