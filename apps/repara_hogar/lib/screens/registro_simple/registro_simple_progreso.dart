@@ -33,7 +33,7 @@ class RegistroSimpleProgreso extends StatelessWidget {
         registro.estado == EstadoRegistro.archivado;
     final pasos = <(String, _PasoEstado)>[
       (
-        'Trabajo realizado',
+        'Realizado',
         trabajoHecho ? _PasoEstado.completado : _PasoEstado.actual,
       ),
       (
