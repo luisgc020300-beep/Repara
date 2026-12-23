@@ -82,18 +82,28 @@ void main() {
       expect(find.text('Invitaciones pendientes'), findsNothing);
       expect(find.text('No tienes invitaciones nuevas.'), findsNothing);
       expect(find.text('¿Un cliente te ha dado un código?'), findsOneWidget);
-      expect(
+      // Cabecera y resumen de actividad (diseño 2026-12-23).
+      expect(find.text('Modo Profesional'), findsOneWidget);
+      expect(find.text('Repara Pro'), findsOneWidget);
+      expect(find.text('Resumen de actividad'), findsOneWidget);
+      expect(find.text('Este mes'), findsOneWidget);
+      // Rejilla de accesos con sus subtítulos.
+      expect(find.text('Gestiona tus presupuestos'), findsOneWidget);
+      expect(find.text('Consulta y organiza tus citas'), findsOneWidget);
+      expect(find.text('Gestiona tus cobros y pagos'), findsOneWidget);
+      expect(find.text('Accede a tus documentos'), findsOneWidget);
+      // Sin avisos: ni contador ni «Ver todo».
+      await tester.scrollUntilVisible(
         find.text('Nada pendiente de tu atención ahora mismo.'),
-        findsOneWidget,
+        200,
+        scrollable: find.byType(Scrollable).first,
       );
-      // Menú de accesos con sus estados vacíos.
-      expect(find.text('Nada para hoy'), findsOneWidget);
-      expect(find.text('Nada pendiente'), findsOneWidget);
-      expect(find.text('Ninguno esperando'), findsOneWidget);
-      expect(find.text('De tus trabajos'), findsOneWidget);
-      // «Actividad reciente» sigue en Inicio (diseño 2.1), pero con el menú
-      // queda por debajo de la pantalla de 600 px del test y el ListView no
-      // la construye hasta acercarse: se baja hasta ella.
+      expect(
+        find.byKey(const ValueKey('inicio-pro-atencion-contador')),
+        findsNothing,
+      );
+      expect(find.text('Ver todo'), findsNothing);
+      // «Actividad reciente» va debajo de «Necesita tu atención».
       await tester.scrollUntilVisible(
         find.text('Todavía no hay actividad registrada.'),
         200,
@@ -182,13 +192,47 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('1 esperando respuesta'), findsOneWidget);
-      expect(find.text('120,00 € pendiente'), findsOneWidget);
+      // Resumen de este mes: lo acordado (200), lo cobrado (80) y el
+      // pendiente de Pagos > Pendiente (120).
+      Finder cifra(String clave, String texto) => find.descendant(
+        of: find.byKey(ValueKey(clave)),
+        matching: find.text(texto),
+      );
+      expect(cifra('inicio-pro-presupuestado', '200,00 €'), findsOneWidget);
+      expect(cifra('inicio-pro-cobrado', '80,00 €'), findsOneWidget);
+      expect(cifra('inicio-pro-falta', '120,00 €'), findsOneWidget);
+
+      final scroll = find.byType(Scrollable).first;
+      await tester.scrollUntilVisible(find.text('Revisión caldera'), 200,
+          scrollable: scroll);
       expect(find.text('Revisión caldera'), findsOneWidget);
+      // Dos trabajos + la tarjeta «Pago pendiente».
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('inicio-pro-atencion-contador')),
+          matching: find.text('3'),
+        ),
+        findsOneWidget,
+      );
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('inicio-pro-aviso-pago')),
+        200,
+        scrollable: scroll,
+      );
       expect(find.text('Gotera'), findsOneWidget);
       expect(
         find.textContaining('Pendiente de cobro: 120,00 €'),
         findsOneWidget,
+      );
+      expect(find.text('Pago pendiente'), findsOneWidget);
+      expect(find.textContaining('120,00 € · Desde el'), findsOneWidget);
+
+      // La tarjeta abre Pagos en la vista Pendiente.
+      await tester.tap(find.byKey(const ValueKey('inicio-pro-aviso-pago')));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<PagosProScreen>(find.byType(PagosProScreen)).pendiente,
+        isTrue,
       );
     },
   );
@@ -247,10 +291,11 @@ void main() {
     for (final titulo in ['Citas', 'Pagos', 'Presupuestos', 'Documentos']) {
       expect(find.text(titulo), findsOneWidget, reason: titulo);
     }
-    expect(find.text('Hoy: 1'), findsOneWidget);
 
     // Cada acceso abre su pantalla.
     Future<void> abreYVuelve(String clave, Type pantalla) async {
+      await tester.ensureVisible(find.byKey(ValueKey(clave)));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(ValueKey(clave)));
       await tester.pumpAndSettle();
       expect(find.byType(pantalla), findsOneWidget, reason: clave);
@@ -263,13 +308,53 @@ void main() {
     await abreYVuelve('inicio-pro-menu-presupuestos', PresupuestosProScreen);
     await abreYVuelve('inicio-pro-menu-documentos', DocumentosProScreen);
 
-    // «falta por cobrar» abre Pagos en la vista Pendiente.
+    // «pendiente» abre Pagos en la vista Pendiente.
+    await tester.ensureVisible(find.byKey(const ValueKey('inicio-pro-falta')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('inicio-pro-falta')));
     await tester.pumpAndSettle();
     expect(
       tester.widget<PagosProScreen>(find.byType(PagosProScreen)).pendiente,
       isTrue,
     );
+  });
+
+  testWidgets('el selector de periodo cambia el resumen de actividad', (
+    tester,
+  ) async {
+    final db = FakeFirebaseFirestore();
+    await db.collection('users').doc(_uid).set({'registrosProRefs': []});
+    _aplicarOverrides(db);
+
+    await tester.pumpWidget(
+      MaterialApp(theme: buildReparaLightTheme(), home: const InicioProTab()),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('inicio-pro-periodo')));
+    await tester.pumpAndSettle();
+    for (final o in ['Mes anterior', 'Últimos 3 meses', 'Todo']) {
+      expect(find.text(o), findsOneWidget, reason: o);
+    }
+    await tester.tap(find.text('Mes anterior'));
+    await tester.pumpAndSettle();
+    expect(find.text('Mes anterior'), findsOneWidget);
+    expect(find.text('Este mes'), findsNothing);
+  });
+
+  testWidgets('en modo oscuro Inicio se pinta sin errores', (tester) async {
+    final db = FakeFirebaseFirestore();
+    await db.collection('users').doc(_uid).set({'registrosProRefs': []});
+    _aplicarOverrides(db);
+
+    await tester.pumpWidget(
+      MaterialApp(theme: buildReparaDarkTheme(), home: const InicioProTab()),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('Repara Pro'), findsOneWidget);
+    expect(find.text('¿Un cliente te ha dado un código?'), findsOneWidget);
   });
 
   test('mensajeExitoCanjePro indica el trabajo y dónde aceptarlo', () {
