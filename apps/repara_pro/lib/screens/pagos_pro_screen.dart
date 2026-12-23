@@ -60,7 +60,6 @@ List<PagoConTrabajo> pagosDeTrabajos(List<TrabajoProAgregado> trabajos) {
 }
 
 /// Trabajos con saldo pendiente (no archivados), el mayor saldo primero.
-@visibleForTesting
 List<TrabajoProAgregado> trabajosConSaldoPro(
   List<TrabajoProAgregado> trabajos,
 ) =>
