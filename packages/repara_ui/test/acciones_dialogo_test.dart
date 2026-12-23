@@ -5,7 +5,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:repara_core/design_tokens.dart';
 import 'package:repara_ui/app_dialog.dart';
 
-Future<void> _abrir(WidgetTester tester, double ancho) async {
+// En los tests cada letra mide lo mismo que el tamaño de letra (fuente de
+// pruebas Ahem): «Vincular con Repara Hogar» ocupa ~350 px, mucho más que en
+// un móvil real. Por eso la prueba «con sitio» usa textos cortos.
+Future<void> _abrir(
+  WidgetTester tester,
+  double ancho, {
+  String cancelar = 'Ahora no',
+  String confirmar = 'Vincular con Repara Hogar',
+}) async {
   tester.view.physicalSize = Size(ancho, 800);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
@@ -19,8 +27,8 @@ Future<void> _abrir(WidgetTester tester, double ancho) async {
               context,
               title: 'Trabajo creado',
               message: 'Para enviar el presupuesto, tu cliente tiene que verlo.',
-              cancelLabel: 'Ahora no',
-              confirmLabel: 'Vincular con Repara Hogar',
+              cancelLabel: cancelar,
+              confirmLabel: confirmar,
             ),
             child: const Text('abrir'),
           ),
@@ -48,7 +56,7 @@ void main() {
   });
 
   testWidgets('con sitio, en una fila', (tester) async {
-    await _abrir(tester, 900);
+    await _abrir(tester, 900, cancelar: 'No', confirmar: 'Vincular');
     expect(tester.takeException(), isNull);
     expect(find.byKey(const ValueKey('dialogo-acciones-apiladas')), findsNothing);
   });
