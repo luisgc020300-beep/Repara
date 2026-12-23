@@ -10,9 +10,12 @@ import 'package:flutter/material.dart';
 import '../models/cliente_profesional.dart';
 import '../services/cliente_profesional_service.dart';
 import 'package:repara_core/design_tokens.dart';
+import 'package:repara_ui/app_dialog.dart';
 import 'package:repara_ui/app_error.dart';
 import 'package:repara_ui/aviso_en_linea.dart';
 import 'package:repara_ui/confirmar_salida_formulario.dart';
+
+import 'cliente_profesional_detail_screen.dart';
 
 Future<String?> mostrarEditorClienteProfesional(
   BuildContext context, {
@@ -112,6 +115,41 @@ class _EditorClienteProfesionalSheetState
       setState(() => _mostrarErrorNombre = true);
       return;
     }
+    // Duplicados (CEO, 2026-12-23): mismo correo (sin mayúsculas) o mismo
+    // teléfono que otro cliente. Solo avisa; nunca une clientes.
+    final telefono = _telefonoCtrl.text.trim();
+    final email = _emailCtrl.text.trim();
+    if (telefono.isNotEmpty || email.isNotEmpty) {
+      List<ClienteProfesional> otros = const [];
+      try {
+        otros = await ClienteProfesionalService.streamClientes().first;
+      } catch (e, st) {
+        AppError.registrar(e, st);
+      }
+      final dup = buscarClienteDuplicado(
+        otros,
+        email: email,
+        telefono: telefono,
+        excluirId: widget.existente?.id,
+      );
+      if (dup != null && mounted) {
+        final accion = await _avisoDuplicado(dup);
+        if (!mounted) return;
+        if (accion == _AccionDuplicado.verCliente) {
+          final navegador = Navigator.of(context);
+          _guardadoConExito = true; // salir sin «¿Salir sin guardar?»
+          navegador.pop();
+          await navegador.push(
+            MaterialPageRoute<void>(
+              builder: (_) => ClienteProfesionalDetailScreen(cliente: dup.cliente),
+            ),
+          );
+          return;
+        }
+        if (accion != _AccionDuplicado.crearIgualmente) return;
+      }
+    }
+    if (!mounted) return;
     setState(() {
       _guardando = true;
       _errorAccion = null;
@@ -149,6 +187,31 @@ class _EditorClienteProfesionalSheetState
     } finally {
       if (mounted) setState(() => _guardando = false);
     }
+  }
+
+  Future<_AccionDuplicado?> _avisoDuplicado(ClienteDuplicado dup) {
+    return showDialog<_AccionDuplicado>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: AppDialog.shape(),
+        title: Text(
+          'Ya tienes a ${dup.cliente.nombre} con ese '
+          '${dup.porCorreo ? 'correo' : 'teléfono'}',
+        ),
+        content: const Text('¿Es la misma persona?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, _AccionDuplicado.verCliente),
+            child: const Text('Ver cliente'),
+          ),
+          FilledButton(
+            onPressed: () =>
+                Navigator.pop(ctx, _AccionDuplicado.crearIgualmente),
+            child: Text(_esEdicion ? 'Guardar igualmente' : 'Crear igualmente'),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -246,4 +309,46 @@ class _EditorClienteProfesionalSheetState
       ),
     );
   }
+}
+
+enum _AccionDuplicado { verCliente, crearIgualmente }
+
+/// Otro cliente con el mismo correo o teléfono.
+class ClienteDuplicado {
+  const ClienteDuplicado(this.cliente, {required this.porCorreo});
+
+  final ClienteProfesional cliente;
+  final bool porCorreo;
+}
+
+/// Solo cifras y, si empieza por el prefijo de España, sin él: «+34 600
+/// 11 22 33» y «600112233» son el mismo teléfono.
+String normalizarTelefono(String t) {
+  var d = t.replaceAll(RegExp(r'[^0-9]'), '');
+  if (d.startsWith('0034')) d = d.substring(4);
+  if (d.length == 11 && d.startsWith('34')) d = d.substring(2);
+  return d;
+}
+
+/// El primer cliente (distinto de [excluirId]) con el mismo correo (sin
+/// distinguir mayúsculas) o el mismo teléfono normalizado.
+@visibleForTesting
+ClienteDuplicado? buscarClienteDuplicado(
+  List<ClienteProfesional> clientes, {
+  required String email,
+  required String telefono,
+  String? excluirId,
+}) {
+  final e = email.trim().toLowerCase();
+  final t = normalizarTelefono(telefono);
+  for (final c in clientes) {
+    if (c.id == excluirId) continue;
+    if (e.isNotEmpty && (c.email ?? '').trim().toLowerCase() == e) {
+      return ClienteDuplicado(c, porCorreo: true);
+    }
+    if (t.length >= 6 && normalizarTelefono(c.telefono ?? '') == t) {
+      return ClienteDuplicado(c, porCorreo: false);
+    }
+  }
+  return null;
 }
