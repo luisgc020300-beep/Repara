@@ -149,6 +149,22 @@ class ElementoService {
     });
   }
 
+  /// Garantía del elemento desde un documento de garantía de uno de sus
+  /// trabajos (CEO, 2026-12-23), solo tras confirmarlo el propietario. Las
+  /// reglas dejan a un miembro escribir estos campos (solo prohíben los de
+  /// archivado).
+  static Future<void> actualizarGarantia(
+    String casaId,
+    String elementoId, {
+    required DateTime hasta,
+    required Map<String, dynamic> declaradaPor,
+  }) async {
+    await _col(casaId).doc(elementoId).update({
+      'garantiaHasta': Timestamp.fromDate(hasta),
+      'garantiaDeclaradaPor': declaradaPor,
+    });
+  }
+
   /// Borrado real (CEO, octubre 2026, cierre de R6): la Cloud Function hace
   /// en servidor la limpieza completa -- subcolecciones (con
   /// recursiveDelete), foto en Storage y los documentos (con sus archivos)

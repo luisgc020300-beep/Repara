@@ -331,6 +331,7 @@ const tiposDocumentoPropietarioConProfesional = [
 ];
 
 const textoNoCambiaLoQueDebes = 'Guardarla no cambia lo que debes.';
+const textoValidaHasta = 'Válida hasta';
 const textoNoCambiaLoQueTeDeben = 'Guardarla no cambia lo que te deben.';
 
 /// true si [importe] de una factura supera el presupuesto del trabajo
@@ -1569,12 +1570,18 @@ class _RevisionDocumentoScreenState extends State<_RevisionDocumentoScreen> {
                     const SizedBox(width: ReparaSpace.s3),
                     Expanded(
                       child: OutlinedButton.icon(
+                        key: const ValueKey('documento-fecha-vencimiento'),
                         onPressed: () => _elegirFecha(vencimiento: true),
                         icon: const Icon(Icons.event_outlined, size: 16),
+                        // En una garantía, la fecha de fin es «Válida hasta»
+                        // (CEO, 2026-12-23); la IA la propone y se confirma
+                        // aquí antes de guardar.
                         label: Text(
                           _fechaVencimiento == null
-                              ? 'Vencimiento'
-                              : '${_fechaVencimiento!.day}/${_fechaVencimiento!.month}/${_fechaVencimiento!.year}',
+                              ? (_tipo == TipoDocumento.garantia
+                                    ? textoValidaHasta
+                                    : 'Vencimiento')
+                              : '${_tipo == TipoDocumento.garantia ? '$textoValidaHasta ' : ''}${_fechaVencimiento!.day}/${_fechaVencimiento!.month}/${_fechaVencimiento!.year}',
                         ),
                       ),
                     ),

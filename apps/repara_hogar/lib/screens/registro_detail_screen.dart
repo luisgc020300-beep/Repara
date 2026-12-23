@@ -42,6 +42,7 @@ import 'package:repara_core/design_tokens.dart';
 import 'package:repara_ui/app_dialog.dart';
 import 'package:repara_ui/app_error.dart';
 import '../widgets/documento_abrir.dart';
+import '../widgets/garantia_documento.dart';
 import '../widgets/garantia_profesional.dart';
 import 'package:repara_ui/cambio_alcance_section.dart';
 import 'package:repara_ui/cita_section.dart';
@@ -846,15 +847,11 @@ class _CuerpoConProfesionalState extends State<_CuerpoConProfesional> {
                 icono: Icons.document_scanner_outlined,
                 titulo: 'Escanear documento',
                 onTap: () => unawaited(
-                  iniciarNuevoDocumento(
+                  documentoEnTrabajoHogar(
                     context,
                     casaId: casa.id,
                     elementoId: elementoId,
-                    registroId: registro.id,
-                    importeDeReferencia: registro.presupuesto,
-                    cargarElementosDisponibles: _cargarElementosDisponibles,
-                    cargarProveedoresSugeridos: _cargarProveedoresSugeridos,
-                    cargarContactosDisponibles: _cargarContactosDisponibles,
+                    registro: registro,
                   ),
                 ),
               ),
@@ -1365,6 +1362,29 @@ class _ActividadTab extends StatelessWidget {
                 registro.estado == EstadoRegistro.pendientePago,
           ),
         ),
+        // «Garantía hasta X» del trabajo: del profesional o de un documento
+        // de garantía subido aquí, la que llegue más lejos (CEO, 2026-12-23).
+        StreamBuilder<List<Documento>>(
+          key: const ValueKey('resumen-garantia-hasta'),
+          stream: DocumentoService.streamDocumentos(
+            casa.id,
+            registroId: registro.id,
+          ),
+          builder: (context, snap) {
+            final g = garantiaVigenteDeTrabajo(
+              registro,
+              snap.data ?? const <Documento>[],
+            );
+            if (g == null) return const SizedBox.shrink();
+            return Padding(
+              padding: const EdgeInsets.only(top: 20),
+              child: FilaGarantiaTrabajo(
+                registro: registro,
+                documentos: snap.data ?? const <Documento>[],
+              ),
+            );
+          },
+        ),
         // Garantía, próxima revisión y fotos que declaró el profesional al
         // terminar en Pro (CEO, 2026-12-10).
         if (SeccionFinTrabajo.tieneContenido(registro)) ...[
@@ -1821,15 +1841,11 @@ class _DocumentosTab extends StatelessWidget {
               )
             else
               TextButton.icon(
-                onPressed: () => iniciarNuevoDocumento(
+                onPressed: () => documentoEnTrabajoHogar(
                   context,
                   casaId: casa.id,
                   elementoId: elementoId,
-                  registroId: registro.id,
-                  importeDeReferencia: registro.presupuesto,
-                  cargarElementosDisponibles: _cargarElementosDisponibles,
-                  cargarProveedoresSugeridos: _cargarProveedoresSugeridos,
-                  cargarContactosDisponibles: _cargarContactosDisponibles,
+                  registro: registro,
                 ),
                 icon: const Icon(Icons.document_scanner_outlined, size: 18),
                 label: const Text('Escanear documento'),
@@ -3097,17 +3113,43 @@ Future<void> iniciarOtroDocumentoMio(
   required String casaId,
   required String elementoId,
   required Registro registro,
+}) => documentoEnTrabajoHogar(
+  context,
+  casaId: casaId,
+  elementoId: elementoId,
+  registro: registro,
+  tiposPermitidos: tiposDocumentoPropietarioConProfesional,
+);
+
+/// Subir un documento a un trabajo desde Hogar. Si es una garantía con
+/// «válida hasta» posterior a la del elemento, ofrece actualizarla (CEO,
+/// 2026-12-23; ver garantia_documento.dart).
+Future<void> documentoEnTrabajoHogar(
+  BuildContext context, {
+  required String casaId,
+  required String elementoId,
+  required Registro registro,
+  List<TipoDocumento>? tiposPermitidos,
 }) async {
-  await iniciarNuevoDocumento(
+  final guardado = await iniciarNuevoDocumento(
     context,
     casaId: casaId,
     elementoId: elementoId,
     registroId: registro.id,
-    tiposPermitidos: tiposDocumentoPropietarioConProfesional,
+    tiposPermitidos: tiposPermitidos,
     importeDeReferencia: registro.presupuesto,
     cargarElementosDisponibles: _cargarElementosDisponibles,
     cargarProveedoresSugeridos: _cargarProveedoresSugeridos,
     cargarContactosDisponibles: _cargarContactosDisponibles,
+  );
+  if (guardado == null || !context.mounted) return;
+  await ofrecerActualizarGarantiaElemento(
+    context,
+    casaId: casaId,
+    elementoId: elementoId,
+    registro: registro,
+    documentoId: guardado.id,
+    documento: guardado.documento,
   );
 }
 

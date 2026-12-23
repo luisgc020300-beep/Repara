@@ -39,6 +39,7 @@ import 'package:repara_ui/app_dialog.dart';
 import 'package:repara_ui/app_error.dart';
 import 'package:repara_ui/ayuda_primer_uso.dart';
 import '../widgets/documento_abrir.dart';
+import '../widgets/garantia_documento.dart';
 import '../widgets/garantia_profesional.dart';
 import 'package:repara_ui/estado_registro_chip.dart' show nombreEstadoRegistro;
 import 'package:repara_ui/foto_ampliada_screen.dart';
@@ -584,6 +585,29 @@ class ElementoDetailScreen extends StatelessWidget {
                     texto: 'Garantía declarada por ${elemento.garantiaDeclaradaVigente!.nombre}',
                   ),
                 ),
+              // De qué trabajo viene la garantía y las anteriores (CEO,
+              // 2026-12-23).
+              StreamBuilder<List<Registro>>(
+                key: const ValueKey('elemento-historial-garantias'),
+                stream: RegistroService.streamRegistros(casa.id, elemento.id),
+                builder: (context, regSnap) => StreamBuilder<List<Documento>>(
+                  stream: DocumentoService.streamDocumentos(
+                    casa.id,
+                    elementoId: elemento.id,
+                  ),
+                  builder: (context, docSnap) {
+                    final historial = HistorialGarantiasElemento(
+                      elemento: elemento,
+                      registros: regSnap.data ?? const <Registro>[],
+                      documentos: docSnap.data ?? const <Documento>[],
+                    );
+                    return Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: historial,
+                    );
+                  },
+                ),
+              ),
               const SizedBox(height: 16),
               _TarjetaMantenimiento(
                 casaId: casa.id,
