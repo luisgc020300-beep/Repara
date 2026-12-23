@@ -125,6 +125,9 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      // Las casas vinculadas desde Hogar están en «Viviendas».
+      await tester.tap(find.text('Viviendas (2)'));
+      await tester.pumpAndSettle();
       expect(find.text('Casa Norte'), findsOneWidget);
       expect(find.text('Casa Sur'), findsOneWidget);
       expect(find.textContaining('2 trabajos'), findsOneWidget);
@@ -141,4 +144,43 @@ void main() {
       expect(find.byIcon(Icons.email_outlined), findsNothing);
     },
   );
+
+  testWidgets('Clientes y Viviendas por separado, con buscador y vacíos', (
+    tester,
+  ) async {
+    final db = FakeFirebaseFirestore();
+    await db.collection('users').doc(_uid).set({'registrosProRefs': []});
+    final col = db.collection('profesionales').doc(_uid).collection('clientesPro');
+    await col.doc('k1').set({
+      'nombre': 'Ana López',
+      'telefono': '600 11 22 33',
+      'email': 'ana@correo.es',
+    });
+    await col.doc('k2').set({'nombre': 'Bruno Pérez', 'telefono': '611223344'});
+    _aplicarOverrides(db);
+
+    await tester.pumpWidget(
+      MaterialApp(theme: buildReparaLightTheme(), home: const ClientesProTab()),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Clientes (2)'), findsOneWidget);
+    expect(find.text('Viviendas (0)'), findsOneWidget);
+    expect(find.text('Ana López'), findsOneWidget);
+    expect(find.text('PRIVADO'), findsNothing);
+
+    // Por teléfono, sin importar los espacios.
+    await tester.enterText(find.byKey(const ValueKey('clientes-buscar')), '6001122');
+    await tester.pumpAndSettle();
+    expect(find.text('Ana López'), findsOneWidget);
+    expect(find.text('Bruno Pérez'), findsNothing);
+
+    await tester.enterText(find.byKey(const ValueKey('clientes-buscar')), 'zzz');
+    await tester.pumpAndSettle();
+    expect(find.text('Ningún cliente con esa búsqueda.'), findsOneWidget);
+
+    await tester.tap(find.text('Viviendas (0)'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Aquí verás las viviendas'), findsOneWidget);
+  });
 }
