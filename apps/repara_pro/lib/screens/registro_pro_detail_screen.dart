@@ -804,11 +804,16 @@ class _FichaProState extends State<_FichaPro> {
         ),
         const SizedBox(height: 20),
         if (!_estadoControlado(registro.estado)) ...[
-          OutlinedButton.icon(
-            key: const ValueKey('pro-finalizar'),
-            onPressed: _finalizar,
-            icon: const Icon(Icons.check),
-            label: const Text('Finalizar trabajo'),
+          // Mismo botón relleno que «Compartir resumen» y «Descargar PDF»
+          // (CEO, 2026-12-23). La confirmación sigue en _finalizar.
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              key: const ValueKey('pro-finalizar'),
+              onPressed: _finalizar,
+              icon: const Icon(Icons.check, size: 18),
+              label: const Text('Finalizar trabajo'),
+            ),
           ),
           const SizedBox(height: 10),
         ],
