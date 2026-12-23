@@ -613,9 +613,10 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.byTooltip('Ver como tablero'));
         await tester.pumpAndSettle();
-        await tester.tap(
-          find.widgetWithText(ChoiceChip, 'Pendiente de cobro (1)'),
-        );
+        // La fase se elige con el botón «Fase» (ya no hay pastillas).
+        await tester.tap(find.byKey(const ValueKey('tablero-filtro-fase')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Pendiente de cobro (1)').last);
         await tester.pumpAndSettle();
         expect(find.text('Pendiente 320,00 €'), findsOneWidget);
         semantics.dispose();
