@@ -357,14 +357,15 @@ class _Segmento extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = seleccionado
-        ? context.colors.brandStrong
-        : context.colors.inkMuted;
+    // Seleccionado: relleno brandStrong con texto brandOn, como el resto de
+    // segmentados (en oscuro, brandStrong sobre surface no se leía; prueba
+    // del CEO 2026-12-23). Sin seleccionar: ink, que cumple AA en los dos.
+    final color = seleccionado ? context.colors.brandOn : context.colors.ink;
     return Semantics(
       selected: seleccionado,
       button: true,
       child: Material(
-        color: seleccionado ? context.colors.surface : Colors.transparent,
+        color: seleccionado ? context.colors.brandStrong : Colors.transparent,
         borderRadius: BorderRadius.circular(ReparaRadius.xs),
         elevation: seleccionado ? 1 : 0,
         child: InkWell(
@@ -635,12 +636,12 @@ class _CeldaMes extends StatelessWidget {
     final c = context.colors;
     final oscuro = Theme.of(context).brightness == Brightness.dark;
     final ocupado = numCitas > 0;
-    // En oscuro brandStrong casi no se distingue del fondo: relleno brand
-    // con el número en el color de fondo (diseño 2026-12-22, sección 5).
-    final relleno = ocupado
-        ? (oscuro ? c.brand : c.brandStrong)
-        : Colors.transparent;
-    final colorTexto = ocupado ? (oscuro ? c.background : c.brandOn) : c.ink;
+    // Relleno brandStrong con número brandOn en claro y en oscuro (blanco
+    // sobre marino ≈ 10:1). En oscuro el relleno se distingue poco del
+    // fondo, así que lleva además un borde brand (prueba del CEO,
+    // 2026-12-23: el número no se leía).
+    final relleno = ocupado ? c.brandStrong : Colors.transparent;
+    final colorTexto = ocupado ? c.brandOn : c.ink;
     final fecha = DateFormat("EEEE d 'de' MMMM", 'es_ES').format(dia);
     final etiqueta = [
       _capitalizar(fecha),
@@ -677,6 +678,9 @@ class _CeldaMes extends StatelessWidget {
               decoration: BoxDecoration(
                 color: relleno,
                 borderRadius: BorderRadius.circular(ReparaRadius.xs),
+                border: ocupado && oscuro
+                    ? Border.all(color: c.brand, width: 1.5)
+                    : null,
               ),
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
