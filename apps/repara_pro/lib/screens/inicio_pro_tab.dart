@@ -1,19 +1,20 @@
 // apps/repara_pro/lib/screens/inicio_pro_tab.dart
 //
-// Dashboard profesional (ampliación funcional REPARA Pro, Fase 1 -- CEO,
-// noviembre 2026): deja de ser solo "invitaciones pendientes" para
-// convertirse en un centro de control real -- KPIs con jerarquía visual,
-// "Necesita tu atención" (lo accionable de verdad), actividad reciente y
-// accesos rápidos. Todo calculado a partir de datos que ya existen (ver
+// Inicio de Repara Pro -- rediseño según la referencia del CEO
+// (2026-12-23): cabecera alta con la foto de una casa y un velo oscuro,
+// tarjeta «Resumen de actividad» montada sobre ella (presupuestado,
+// cobrado y pendiente, con selector de periodo), rejilla 2×2 de botones
+// azul marino (Presupuestos, Citas, Pagos, Documentos), la fila del código
+// de un cliente, invitaciones pendientes, «Necesita tu atención» y la
+// actividad reciente. Todo calculado con los datos que ya existen (ver
 // trabajo_pro_agregado.dart) -- sin tocar Cloud Functions, reglas ni
-// modelos en esta fase.
+// modelos.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:repara_core/analytics_service.dart';
-import 'package:repara_core/cita.dart';
-import 'package:repara_core/cita_service.dart';
 import 'package:repara_core/historial_evento.dart';
 import 'package:repara_core/historial_service.dart';
 import 'package:repara_core/invitacion.dart';
@@ -23,6 +24,7 @@ import 'package:repara_core/profesional.dart';
 import 'package:repara_core/design_tokens.dart';
 import 'package:repara_ui/app_error.dart';
 import 'package:repara_ui/canjear_codigo_trabajo.dart';
+import 'package:repara_ui/filtros_lista.dart';
 import '../widgets/boton_ajustes_pro.dart';
 import '../widgets/boton_notificaciones_pro.dart';
 import 'package:repara_ui/ios_list.dart';
@@ -32,6 +34,7 @@ import 'registro_pro_detail_screen.dart';
 import 'documentos_pro_screen.dart';
 import 'pagos_pro_screen.dart';
 import 'presupuestos_pro_screen.dart';
+import 'repara_pro_shell_screen.dart';
 import 'trabajo_pro_agregado.dart';
 
 /// Mensaje tras canjear con éxito un código de invitación -- compartido con
@@ -50,6 +53,98 @@ String mensajeExitoCanjePro(
       'Acéptalo en "Invitaciones pendientes", en Inicio.';
 }
 
+/// Foto de la cabecera de Inicio (claro / oscuro). Recortes de las fotos de
+/// la cabecera de Hogar: el profesional no puede leer la foto de las casas
+/// de sus clientes, así que se usa una casa genérica de la app.
+const fotoCabeceraInicioPro = 'assets/images/cabecera_inicio_pro.jpg';
+const fotoCabeceraInicioProNoche = 'assets/images/cabecera_inicio_pro_noche.jpg';
+
+/// Periodos del «Resumen de actividad» -- los mismos rangos que Económico
+/// (control_economico_pro_tab.dart), sin «Este año».
+enum PeriodoInicioPro { esteMes, mesAnterior, ultimosTresMeses, todo }
+
+String nombrePeriodoInicioPro(PeriodoInicioPro p) => switch (p) {
+  PeriodoInicioPro.esteMes => 'Este mes',
+  PeriodoInicioPro.mesAnterior => 'Mes anterior',
+  PeriodoInicioPro.ultimosTresMeses => 'Últimos 3 meses',
+  PeriodoInicioPro.todo => 'Todo',
+};
+
+/// Rango [desde, hasta) del periodo; null en los dos extremos = sin límite.
+(DateTime?, DateTime?) rangoPeriodoInicioPro(
+  PeriodoInicioPro p,
+  DateTime ahora,
+) {
+  final inicioMes = DateTime(ahora.year, ahora.month);
+  return switch (p) {
+    PeriodoInicioPro.esteMes => (
+      inicioMes,
+      DateTime(ahora.year, ahora.month + 1),
+    ),
+    PeriodoInicioPro.mesAnterior => (
+      DateTime(ahora.year, ahora.month - 1),
+      inicioMes,
+    ),
+    PeriodoInicioPro.ultimosTresMeses => (
+      DateTime(ahora.year, ahora.month - 2),
+      DateTime(ahora.year, ahora.month + 1),
+    ),
+    PeriodoInicioPro.todo => (null, null),
+  };
+}
+
+/// Cifras del «Resumen de actividad» de Inicio:
+/// - [presupuestado]: lo acordado (presupuesto aceptado + cambios
+///   aprobados, TrabajoProAgregado.montoDebido) de los trabajos con fecha
+///   dentro del periodo.
+/// - [cobrado]: los pagos con fecha dentro del periodo (como Económico).
+/// - [pendiente]: lo mismo que Pagos > Pendiente (trabajosConSaldoPro), sin
+///   periodo: es lo que se debe hoy, se apuntara cuando se apuntara.
+/// Sin trabajos archivados, como Económico.
+class ResumenActividadPro {
+  const ResumenActividadPro({
+    required this.presupuestado,
+    required this.cobrado,
+    required this.pendiente,
+  });
+
+  factory ResumenActividadPro.de(
+    List<TrabajoProAgregado> trabajos,
+    PeriodoInicioPro periodo,
+    DateTime ahora,
+  ) {
+    final (desde, hasta) = rangoPeriodoInicioPro(periodo, ahora);
+    bool dentro(DateTime f) =>
+        (desde == null || !f.isBefore(desde)) &&
+        (hasta == null || f.isBefore(hasta));
+    final vivos = trabajos
+        .where(
+          (t) => t.registro != null && t.columna != ColumnaTableroPro.archivado,
+        )
+        .toList();
+    return ResumenActividadPro(
+      presupuestado: vivos
+          .where((t) => dentro(t.registro!.fecha))
+          .fold<double>(0, (acc, t) => acc + (t.montoDebido ?? 0)),
+      cobrado: vivos.fold<double>(
+        0,
+        (acc, t) =>
+            acc +
+            t.pagos
+                .where((p) => dentro(p.fecha))
+                .fold<double>(0, (a, p) => a + p.importe),
+      ),
+      pendiente: trabajosConSaldoPro(
+        trabajos,
+      ).fold<double>(0, (acc, t) => acc + t.saldoPendiente!),
+    );
+  }
+
+  final double presupuestado;
+  final double cobrado;
+  final double pendiente;
+}
+
 class InicioProTab extends StatefulWidget {
   const InicioProTab({super.key});
 
@@ -59,6 +154,7 @@ class InicioProTab extends StatefulWidget {
 
 class _InicioProTabState extends State<InicioProTab> {
   final _scrollCtrl = ScrollController();
+  PeriodoInicioPro _periodo = PeriodoInicioPro.esteMes;
 
   @override
   void dispose() {
@@ -69,267 +165,475 @@ class _InicioProTabState extends State<InicioProTab> {
   // Canje del código que comparte el propietario cuando invita a un
   // profesional sin cuenta (diciembre 2026) -- antes solo existía en Hogar.
   // Canjear crea una invitación pendiente que aparece sola en la lista de
-  // justo encima (streamPendientesParaMi), lista para aceptar.
+  // justo debajo (streamPendientesParaMi), lista para aceptar.
   Future<void> _canjearCodigo() async {
     final resultado = await pedirYCanjearCodigoTrabajo(context);
     if (resultado == null || !mounted) return;
     AppError.showSuccess(context, mensajeExitoCanjePro(resultado));
   }
 
+  Future<void> _elegirPeriodo() async {
+    final o = await elegirOpcionFiltro<PeriodoInicioPro>(
+      context,
+      titulo: 'Periodo',
+      actual: _periodo,
+      opciones: [
+        for (final p in PeriodoInicioPro.values)
+          OpcionFiltro(p, nombrePeriodoInicioPro(p)),
+      ],
+    );
+    final elegido = o?.valor;
+    if (elegido == null || !mounted) return;
+    setState(() => _periodo = elegido);
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        toolbarHeight: 68,
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.center,
+    const solapeTarjeta = 44.0;
+    final altoCabecera = 168.0 + MediaQuery.paddingOf(context).top;
+    // Iconos de la barra de estado en blanco sobre la foto.
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: Scaffold(
+        body: Stack(
           children: [
-            Text(
-              'MODO PROFESIONAL',
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                fontSize: 11,
-                color: Colors.white70,
-              ),
-            ),
-            Text(
-              'Repara Pro',
-              style: Theme.of(context).textTheme.displayMedium?.copyWith(
-                fontSize: 26,
-                color: Colors.white,
-              ),
-            ),
-          ],
-        ),
-        actions: const [BotonNotificacionesPro(), BotonAjustesPro()],
-      ),
-      body: Stack(
-        children: [
-          TrabajosProAgregadosBuilder(
-            builder: (context, trabajos, cargando) => ListView(
-              controller: _scrollCtrl,
-              padding: const EdgeInsets.fromLTRB(16, ReparaSpace.s4, 16, 24),
-              children: [
-                _KpisHero(trabajos: trabajos),
-                const SizedBox(height: ReparaSpace.s4),
-                _MenuAccesos(trabajos: trabajos),
-                const SizedBox(height: ReparaSpace.s5),
-                // Sin invitaciones, la sección entera se oculta (antes
-                // ocupaba sitio para decir que no había); el acceso al
-                // código se queda siempre debajo.
-                StreamBuilder<List<Invitacion>>(
-                  stream: InvitacionService.streamPendientesParaMi(),
-                  builder: (context, snapshot) {
-                    final invitaciones = snapshot.data ?? [];
-                    if (invitaciones.isEmpty) return const SizedBox.shrink();
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+            TrabajosProAgregadosBuilder(
+              builder: (context, trabajos, cargando) => ListView(
+                controller: _scrollCtrl,
+                padding: const EdgeInsets.only(bottom: 24),
+                children: [
+                  Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      Positioned(
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        height: altoCabecera,
+                        child: const _CabeceraInicioPro(),
+                      ),
+                      Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          16,
+                          altoCabecera - solapeTarjeta,
+                          16,
+                          0,
+                        ),
+                        child: _ResumenActividad(
+                          resumen: ResumenActividadPro.de(
+                            trabajos,
+                            _periodo,
+                            DateTime.now(),
+                          ),
+                          periodo: _periodo,
+                          onElegirPeriodo: _elegirPeriodo,
+                        ),
+                      ),
+                    ],
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, ReparaSpace.s4, 16, 0),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
+                        const _MenuAccesos(),
+                        const SizedBox(height: ReparaSpace.s4),
+                        _FilaCodigoCliente(onTap: _canjearCodigo),
+                        // Sin invitaciones, la sección entera se oculta.
+                        StreamBuilder<List<Invitacion>>(
+                          stream: InvitacionService.streamPendientesParaMi(),
+                          builder: (context, snapshot) {
+                            final invitaciones = snapshot.data ?? [];
+                            if (invitaciones.isEmpty) {
+                              return const SizedBox.shrink();
+                            }
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const SizedBox(height: ReparaSpace.s5),
+                                Text(
+                                  'Invitaciones pendientes',
+                                  style: Theme.of(
+                                    context,
+                                  ).textTheme.headlineSmall,
+                                ),
+                                const SizedBox(height: 8),
+                                ...invitaciones.map(
+                                  (i) => _InvitacionCard(invitacion: i),
+                                ),
+                              ],
+                            );
+                          },
+                        ),
+                        const SizedBox(height: ReparaSpace.s5),
+                        _NecesitaAtencion(
+                          trabajos: trabajos,
+                          cargando: cargando,
+                        ),
+                        const SizedBox(height: ReparaSpace.s5),
                         Text(
-                          'Invitaciones pendientes',
+                          'Actividad reciente',
                           style: Theme.of(context).textTheme.headlineSmall,
                         ),
                         const SizedBox(height: 8),
-                        ...invitaciones.map(
-                          (i) => _InvitacionCard(invitacion: i),
-                        ),
+                        _ActividadReciente(trabajos: trabajos),
                       ],
-                    );
-                  },
-                ),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: TextButton.icon(
-                    onPressed: _canjearCodigo,
-                    icon: const Icon(Icons.vpn_key_outlined, size: 18),
-                    label: const Text('¿Un cliente te ha dado un código?'),
+                    ),
                   ),
-                ),
-                const SizedBox(height: ReparaSpace.s5),
-                Text(
-                  'Necesita tu atención',
-                  style: Theme.of(context).textTheme.headlineSmall,
-                ),
-                const SizedBox(height: 8),
-                _NecesitaAtencion(trabajos: trabajos, cargando: cargando),
-                const SizedBox(height: ReparaSpace.s5),
-                Text(
-                  'Actividad reciente',
-                  style: Theme.of(context).textTheme.headlineSmall,
-                ),
-                const SizedBox(height: 8),
-                _ActividadReciente(trabajos: trabajos),
-              ],
+                ],
+              ),
             ),
-          ),
-          ScrollToTopButton(scrollController: _scrollCtrl),
-        ],
+            ScrollToTopButton(scrollController: _scrollCtrl),
+          ],
+        ),
       ),
     );
   }
 }
 
-/// Cabecera económica de Inicio (prueba del padre del CEO, diciembre
-/// 2026): los datos son de los trabajos ACTIVOS (ni terminados ni
-/// archivados) -- total presupuestado (presupuesto aceptado + cambios de
-/// presupuesto aprobados, que es lo que el servidor guarda en
-/// registro.presupuesto, ver TrabajoProAgregado.montoDebido), total cobrado
-/// y la diferencia, lo que falta por cobrar. Las cifras pequeñas de
-/// actividad que iban debajo se quitaron (diseño 2026-12-22): su dato pasa
-/// al menú de accesos (_MenuAccesos) y a «Necesita tu atención».
-class _KpisHero extends StatelessWidget {
-  const _KpisHero({required this.trabajos});
-
-  final List<TrabajoProAgregado> trabajos;
+/// Cabecera alta: foto de una casa a todo el ancho con un velo oscuro
+/// (más denso a la izquierda y arriba, donde va el texto), «Modo
+/// Profesional» / «Repara Pro» en blanco y notificaciones + ajustes.
+/// Si la foto no carga, degradado azul marino de marca.
+class _CabeceraInicioPro extends StatelessWidget {
+  const _CabeceraInicioPro();
 
   @override
   Widget build(BuildContext context) {
-    final activos = trabajosActivosPro(trabajos);
-    final resumen = ResumenEconomicoActivos.de(activos);
-    // «cobrado» y «falta por cobrar» llevan a Pagos, con la vista puesta.
-    void irACobros({bool pendiente = false}) => Navigator.push<void>(
-      context,
-      MaterialPageRoute<void>(
-        builder: (_) => PagosProScreen(pendiente: pendiente),
+    final oscuro = Theme.of(context).brightness == Brightness.dark;
+    final c = context.colors;
+    final fondoMarca = DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [c.brandStrong, Color.lerp(c.brandStrong, c.brand, 0.45)!],
+        ),
       ),
     );
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    return Stack(
+      fit: StackFit.expand,
       children: [
-        Text(
-          activos.length == 1
-              ? '1 trabajo activo'
-              : '${activos.length} trabajos activos',
-          key: const ValueKey('inicio-pro-trabajos-activos'),
-          style: Theme.of(context).textTheme.labelSmall?.copyWith(
-            color: context.colors.inkMuted,
+        Image.asset(
+          oscuro ? fotoCabeceraInicioProNoche : fotoCabeceraInicioPro,
+          fit: BoxFit.cover,
+          alignment: Alignment.center,
+          gaplessPlayback: true,
+          filterQuality: FilterQuality.medium,
+          errorBuilder: (context, error, stackTrace) => fondoMarca,
+        ),
+        // Velo: garantiza el contraste del texto blanco sobre cualquier
+        // parte de la foto.
+        const DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.centerLeft,
+              end: Alignment.centerRight,
+              colors: [Color(0xCC0B1A2B), Color(0x660B1A2B), Color(0x330B1A2B)],
+              stops: [0.0, 0.55, 1.0],
+            ),
           ),
         ),
-        const SizedBox(height: ReparaSpace.s2),
-        Row(
-          children: [
-            Expanded(
-              child: _TarjetaEconomica(
-                key: const ValueKey('inicio-pro-presupuestado'),
-                icon: Icons.request_quote_outlined,
-                valor: '${resumen.presupuestado.euros} €',
-                etiqueta: 'presupuestado',
-              ),
+        const DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Color(0x800B1A2B), Color(0x000B1A2B), Color(0x660B1A2B)],
+              stops: [0.0, 0.5, 1.0],
             ),
-            const SizedBox(width: ReparaSpace.s2),
-            Expanded(
-              child: _TarjetaEconomica(
-                key: const ValueKey('inicio-pro-cobrado'),
-                icon: Icons.payments_outlined,
-                valor: '${resumen.cobrado.euros} €',
-                etiqueta: 'cobrado',
-                onTap: irACobros,
-              ),
+          ),
+        ),
+        SafeArea(
+          bottom: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, ReparaSpace.s3, 8, 0),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Modo Profesional',
+                        style: Theme.of(context).textTheme.labelMedium
+                            ?.copyWith(color: Colors.white, fontSize: 13),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Repara Pro',
+                        style: Theme.of(context).textTheme.displayMedium
+                            ?.copyWith(
+                              color: Colors.white,
+                              fontSize: 28,
+                              fontWeight: FontWeight.w700,
+                            ),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButtonTheme(
+                  data: IconButtonThemeData(
+                    style: IconButton.styleFrom(foregroundColor: Colors.white),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [BotonNotificacionesPro(), BotonAjustesPro()],
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(width: ReparaSpace.s2),
-            Expanded(
-              child: _TarjetaEconomica(
-                key: const ValueKey('inicio-pro-falta'),
-                icon: Icons.hourglass_bottom_outlined,
-                valor: '${resumen.diferencia.euros} €',
-                etiqueta: 'falta por cobrar',
-                destacado: resumen.diferencia > 0.009,
-                onTap: () => irACobros(pendiente: true),
-              ),
-            ),
-          ],
+          ),
         ),
       ],
     );
   }
 }
 
-/// Menú de accesos de Inicio (diseño Pro/Hogar homogéneo, CEO 2026-12-22):
-/// Citas, Pagos, Presupuestos y Documentos en una rejilla de 2×2 (una
-/// columna con el texto muy grande). Cada acceso abre su pantalla.
-class _MenuAccesos extends StatefulWidget {
-  const _MenuAccesos({required this.trabajos});
-
-  final List<TrabajoProAgregado> trabajos;
-
-  @override
-  State<_MenuAccesos> createState() => _MenuAccesosState();
+/// Decoración común de las tarjetas blancas de Inicio: sombra suave en
+/// claro; en oscuro la sombra no se ve, así que lleva un borde fino.
+BoxDecoration _decoracionTarjeta(BuildContext context) {
+  final oscuro = Theme.of(context).brightness == Brightness.dark;
+  return BoxDecoration(
+    color: context.colors.surface,
+    borderRadius: BorderRadius.circular(ReparaRadius.md),
+    border: oscuro ? Border.all(color: context.colors.border) : null,
+    boxShadow: oscuro
+        ? null
+        : const [
+            BoxShadow(
+              color: Color(0x14203044),
+              blurRadius: 16,
+              offset: Offset(0, 4),
+            ),
+          ],
+  );
 }
 
-class _MenuAccesosState extends State<_MenuAccesos> {
-  // Una sola suscripción, no una nueva cada vez que cambian los trabajos.
-  late final Stream<List<Cita>> _citas = CitaService.streamCitas();
+/// Icono dentro de un círculo tintado de azul (tarjetas de Inicio).
+class _IconoCirculo extends StatelessWidget {
+  const _IconoCirculo(this.icon, {this.size = 40});
+
+  final IconData icon;
+  final double size;
 
   @override
   Widget build(BuildContext context) {
-    final trabajos = widget.trabajos;
-    final resumen = ResumenEconomicoActivos.de(trabajosActivosPro(trabajos));
-    final esperando = trabajos
-        .where((t) => t.presupuestoEsperandoRespuesta)
-        .length;
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: context.colors.brandTint,
+        shape: BoxShape.circle,
+      ),
+      child: Icon(icon, size: size * 0.5, color: context.colors.brand),
+    );
+  }
+}
 
-    final tarjetas = <Widget>[
-      StreamBuilder<List<Cita>>(
-        stream: _citas,
-        builder: (context, snapshot) {
-          final hoy = DateTime.now();
-          final deHoy = (snapshot.data ?? const <Cita>[])
-              .where(
-                (c) =>
-                    !c.completada &&
-                    c.fecha.year == hoy.year &&
-                    c.fecha.month == hoy.month &&
-                    c.fecha.day == hoy.day,
-              )
-              .length;
-          return _TarjetaAcceso(
-            key: const ValueKey('inicio-pro-menu-citas'),
-            icon: Icons.calendar_month_outlined,
-            titulo: 'Citas',
-            detalle: !snapshot.hasData
-                ? ' '
-                : (deHoy == 0 ? 'Nada para hoy' : 'Hoy: $deHoy'),
-            onTap: () => Navigator.push<void>(
-              context,
-              MaterialPageRoute<void>(builder: (_) => const CitasProScreen()),
+class _ResumenActividad extends StatelessWidget {
+  const _ResumenActividad({
+    required this.resumen,
+    required this.periodo,
+    required this.onElegirPeriodo,
+  });
+
+  final ResumenActividadPro resumen;
+  final PeriodoInicioPro periodo;
+  final VoidCallback onElegirPeriodo;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    void irACobros({bool pendiente = false}) => Navigator.push<void>(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => PagosProScreen(pendiente: pendiente),
+      ),
+    );
+    final divisor = VerticalDivider(width: 1, thickness: 1, color: c.border);
+
+    return Container(
+      decoration: _decoracionTarjeta(context),
+      padding: const EdgeInsets.fromLTRB(
+        ReparaSpace.s4,
+        ReparaSpace.s3,
+        ReparaSpace.s3,
+        ReparaSpace.s3,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.trending_up, size: 20, color: c.brand),
+              const SizedBox(width: ReparaSpace.s2),
+              Expanded(
+                child: Text(
+                  'Resumen de actividad',
+                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                    color: c.ink,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              Material(
+                color: c.surfaceMuted,
+                borderRadius: BorderRadius.circular(ReparaRadius.pill),
+                child: InkWell(
+                  key: const ValueKey('inicio-pro-periodo'),
+                  borderRadius: BorderRadius.circular(ReparaRadius.pill),
+                  onTap: onElegirPeriodo,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 6, 6, 6),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          nombrePeriodoInicioPro(periodo),
+                          style: Theme.of(context).textTheme.labelMedium
+                              ?.copyWith(color: c.ink),
+                        ),
+                        Icon(Icons.expand_more, size: 18, color: c.ink),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: ReparaSpace.s3),
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: _CifraResumen(
+                    key: const ValueKey('inicio-pro-presupuestado'),
+                    icon: Icons.request_quote_outlined,
+                    valor: '${resumen.presupuestado.euros} €',
+                    etiqueta: 'presupuestado',
+                  ),
+                ),
+                divisor,
+                Expanded(
+                  child: _CifraResumen(
+                    key: const ValueKey('inicio-pro-cobrado'),
+                    icon: Icons.task_alt,
+                    valor: '${resumen.cobrado.euros} €',
+                    etiqueta: 'cobrado',
+                    onTap: irACobros,
+                  ),
+                ),
+                divisor,
+                Expanded(
+                  child: _CifraResumen(
+                    key: const ValueKey('inicio-pro-falta'),
+                    icon: Icons.schedule,
+                    valor: '${resumen.pendiente.euros} €',
+                    etiqueta: 'pendiente',
+                    onTap: () => irACobros(pendiente: true),
+                  ),
+                ),
+              ],
             ),
-          );
-        },
+          ),
+        ],
       ),
-      _TarjetaAcceso(
-        key: const ValueKey('inicio-pro-menu-pagos'),
-        icon: Icons.euro_outlined,
-        titulo: 'Pagos',
-        detalle: resumen.diferencia > 0.009
-            ? '${resumen.diferencia.euros} € pendiente'
-            : 'Nada pendiente',
-        onTap: () => Navigator.push<void>(
-          context,
-          MaterialPageRoute<void>(builder: (_) => const PagosProScreen()),
+    );
+  }
+}
+
+class _CifraResumen extends StatelessWidget {
+  const _CifraResumen({
+    required this.icon,
+    required this.valor,
+    required this.etiqueta,
+    this.onTap,
+    super.key,
+  });
+
+  final IconData icon;
+  final String valor;
+  final String etiqueta;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(ReparaRadius.md),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+        child: Column(
+          children: [
+            _IconoCirculo(icon, size: 36),
+            const SizedBox(height: ReparaSpace.s2),
+            ReparaText.amountFit(
+              valor,
+              alignment: Alignment.center,
+              style: Theme.of(context).textTheme.displayMedium?.copyWith(
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                color: context.colors.ink,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              etiqueta,
+              textAlign: TextAlign.center,
+              style: Theme.of(
+                context,
+              ).textTheme.bodySmall?.copyWith(color: context.colors.inkMuted),
+            ),
+          ],
         ),
       ),
-      _TarjetaAcceso(
+    );
+  }
+}
+
+/// Rejilla 2×2 de botones azul marino: Presupuestos, Citas, Pagos y
+/// Documentos (una columna con el texto muy grande). Cada uno abre su
+/// pantalla.
+class _MenuAccesos extends StatelessWidget {
+  const _MenuAccesos();
+
+  @override
+  Widget build(BuildContext context) {
+    void abrir(Widget pantalla) => Navigator.push<void>(
+      context,
+      MaterialPageRoute<void>(builder: (_) => pantalla),
+    );
+    final botones = <Widget>[
+      _BotonAcceso(
         key: const ValueKey('inicio-pro-menu-presupuestos'),
-        icon: Icons.request_quote_outlined,
+        icon: Icons.description_outlined,
         titulo: 'Presupuestos',
-        detalle: esperando == 0
-            ? 'Ninguno esperando'
-            : '$esperando esperando respuesta',
-        onTap: () => Navigator.push<void>(
-          context,
-          MaterialPageRoute<void>(builder: (_) => const PresupuestosProScreen()),
-        ),
+        subtitulo: 'Gestiona tus presupuestos',
+        onTap: () => abrir(const PresupuestosProScreen()),
       ),
-      _TarjetaAcceso(
+      _BotonAcceso(
+        key: const ValueKey('inicio-pro-menu-citas'),
+        icon: Icons.event_available_outlined,
+        titulo: 'Citas',
+        subtitulo: 'Consulta y organiza tus citas',
+        onTap: () => abrir(const CitasProScreen()),
+      ),
+      _BotonAcceso(
+        key: const ValueKey('inicio-pro-menu-pagos'),
+        icon: Icons.credit_card_outlined,
+        titulo: 'Pagos',
+        subtitulo: 'Gestiona tus cobros y pagos',
+        onTap: () => abrir(const PagosProScreen()),
+      ),
+      _BotonAcceso(
         key: const ValueKey('inicio-pro-menu-documentos'),
         icon: Icons.folder_outlined,
         titulo: 'Documentos',
-        detalle: 'De tus trabajos',
-        onTap: () => Navigator.push<void>(
-          context,
-          MaterialPageRoute<void>(builder: (_) => const DocumentosProScreen()),
-        ),
+        subtitulo: 'Accede a tus documentos',
+        onTap: () => abrir(const DocumentosProScreen()),
       ),
     ];
 
@@ -338,24 +642,24 @@ class _MenuAccesosState extends State<_MenuAccesos> {
     if (unaColumna) {
       return Column(
         children: [
-          for (final t in tarjetas) ...[
-            t,
-            const SizedBox(height: ReparaSpace.s2),
+          for (final b in botones) ...[
+            b,
+            const SizedBox(height: ReparaSpace.s3),
           ],
         ],
       );
     }
     return Column(
       children: [
-        for (var i = 0; i < tarjetas.length; i += 2) ...[
-          if (i > 0) const SizedBox(height: ReparaSpace.s2),
+        for (var i = 0; i < botones.length; i += 2) ...[
+          if (i > 0) const SizedBox(height: ReparaSpace.s3),
           IntrinsicHeight(
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(child: tarjetas[i]),
-                const SizedBox(width: ReparaSpace.s2),
-                Expanded(child: tarjetas[i + 1]),
+                Expanded(child: botones[i]),
+                const SizedBox(width: ReparaSpace.s3),
+                Expanded(child: botones[i + 1]),
               ],
             ),
           ),
@@ -365,60 +669,91 @@ class _MenuAccesosState extends State<_MenuAccesos> {
   }
 }
 
-class _TarjetaAcceso extends StatelessWidget {
-  const _TarjetaAcceso({
+class _BotonAcceso extends StatelessWidget {
+  const _BotonAcceso({
     required this.icon,
     required this.titulo,
-    required this.detalle,
+    required this.subtitulo,
     required this.onTap,
     super.key,
   });
 
   final IconData icon;
   final String titulo;
-  final String detalle;
+  final String subtitulo;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
+    final c = context.colors;
+    final oscuro = Theme.of(context).brightness == Brightness.dark;
+    // Navy con un degradado sutil; texto blanco por encima de 7:1 en los
+    // dos modos (brandStrong claro 183650, oscuro 22426A).
+    final claroDegradado = Color.lerp(c.brandStrong, c.brand, oscuro ? 0.2 : 0.3)!;
+    final radio = BorderRadius.circular(ReparaRadius.md);
     return Semantics(
       button: true,
-      label: '$titulo. $detalle',
+      label: '$titulo. $subtitulo',
       onTap: onTap,
       excludeSemantics: true,
-      child: Card(
-        margin: EdgeInsets.zero,
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 88),
-            child: Padding(
-              padding: const EdgeInsets.all(ReparaSpace.s3),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Row(
-                    children: [
-                      Icon(icon, size: 22, color: context.colors.brand),
-                      const SizedBox(width: ReparaSpace.s2),
-                      Expanded(
-                        child: Text(
-                          titulo,
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: ReparaSpace.s1),
-                  Text(
-                    detalle,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: context.colors.ink,
-                    ),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: radio,
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [c.brandStrong, claroDegradado],
+          ),
+          boxShadow: oscuro
+              ? null
+              : const [
+                  BoxShadow(
+                    color: Color(0x29183650),
+                    blurRadius: 12,
+                    offset: Offset(0, 4),
                   ),
                 ],
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: radio,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 92),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 14, 8, 14),
+                child: Row(
+                  children: [
+                    Icon(icon, size: 28, color: c.brandOn),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(
+                            titulo,
+                            style: Theme.of(context).textTheme.titleMedium
+                                ?.copyWith(
+                                  color: c.brandOn,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            subtitulo,
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(
+                                  color: c.brandOn.withValues(alpha: 0.85),
+                                ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Icon(Icons.chevron_right, color: c.brandOn),
+                  ],
+                ),
               ),
             ),
           ),
@@ -428,10 +763,291 @@ class _TarjetaAcceso extends StatelessWidget {
   }
 }
 
-/// Totales económicos de un conjunto de trabajos (Inicio de Pro).
-/// [presupuestado]: presupuesto aceptado + cambios aprobados de cada uno
-/// (TrabajoProAgregado.montoDebido; un trabajo sin presupuesto aceptado
-/// todavía no suma). [diferencia] = presupuestado − cobrado.
+/// Fila tintada de azul que abre el canje del código de un cliente.
+class _FilaCodigoCliente extends StatelessWidget {
+  const _FilaCodigoCliente({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final oscuro = Theme.of(context).brightness == Brightness.dark;
+    // Texto: navy profundo en claro (~11:1 sobre el tinte); en oscuro, el
+    // texto principal (el navy se perdería sobre el negro).
+    final colorTexto = oscuro ? c.ink : c.brandStrong;
+    final radio = BorderRadius.circular(ReparaRadius.md);
+    return Material(
+      color: c.brandTint,
+      borderRadius: radio,
+      child: InkWell(
+        key: const ValueKey('inicio-pro-codigo'),
+        onTap: onTap,
+        borderRadius: radio,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 14, 10, 14),
+          child: Row(
+            children: [
+              Icon(Icons.info_outline, size: 22, color: colorTexto),
+              const SizedBox(width: ReparaSpace.s3),
+              Expanded(
+                child: Text(
+                  '¿Un cliente te ha dado un código?',
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: colorTexto,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              Icon(Icons.chevron_right, color: colorTexto),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Un aviso de «Necesita tu atención».
+class _Aviso {
+  const _Aviso({
+    required this.icon,
+    required this.titulo,
+    required this.subtitulo,
+    required this.onTap,
+    this.clave,
+  });
+
+  final IconData icon;
+  final String titulo;
+  final String subtitulo;
+  final VoidCallback onTap;
+  final Key? clave;
+}
+
+/// Reúne lo que de verdad requiere una acción del profesional -- sin
+/// duplicar avisos: cada trabajo aparece como mucho una vez, con el motivo
+/// más urgente (ver el orden de comprobación abajo). Se ven los 3 primeros
+/// y, si hay saldo pendiente, la tarjeta «Pago pendiente» con el total de
+/// Pagos > Pendiente. «Ver todo» lleva a Trabajos.
+class _NecesitaAtencion extends StatelessWidget {
+  const _NecesitaAtencion({required this.trabajos, required this.cargando});
+
+  static const maxTrabajosVisibles = 3;
+
+  final List<TrabajoProAgregado> trabajos;
+  final bool cargando;
+
+  @override
+  Widget build(BuildContext context) {
+    final avisosTrabajo = <_Aviso>[];
+    _Aviso? avisoPago;
+    if (!cargando) {
+      for (final t in trabajos) {
+        final String? motivo;
+        final IconData icono;
+        if (t.presupuestoEsperandoRespuesta) {
+          motivo = 'Presupuesto esperando respuesta del cliente';
+          icono = Icons.hourglass_top_outlined;
+        } else if (t.columna == ColumnaTableroPro.aprobadoPorEmpezar) {
+          motivo = 'Aprobado, todavía sin empezar';
+          icono = Icons.build_outlined;
+        } else if (t.columna == ColumnaTableroPro.pendienteConfirmacion) {
+          motivo = 'Esperando que el propietario confirme el final';
+          icono = Icons.fact_check_outlined;
+        } else if (t.columna == ColumnaTableroPro.pendienteCobro) {
+          final saldo = t.saldoPendiente ?? 0;
+          motivo = 'Pendiente de cobro: ${saldo.euros} €';
+          icono = Icons.payments_outlined;
+        } else {
+          motivo = null;
+          icono = Icons.circle;
+        }
+        if (motivo == null) continue;
+        avisosTrabajo.add(
+          _Aviso(
+            icon: icono,
+            titulo: t.ref.registroTitulo,
+            subtitulo: '${t.ref.casaNombre} · $motivo',
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => RegistroProDetailScreen(
+                  casaId: t.ref.casaId,
+                  elementoId: t.ref.elementoId,
+                  registroId: t.ref.registroId,
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+
+      final conSaldo = trabajosConSaldoPro(trabajos);
+      if (conSaldo.isNotEmpty) {
+        final total = conSaldo.fold<double>(
+          0,
+          (acc, t) => acc + t.saldoPendiente!,
+        );
+        // «Desde»: el trabajo con saldo más antiguo (fecha en que se marcó
+        // como terminado o, si no, la fecha del trabajo).
+        final desde = conSaldo
+            .map((t) => t.registro!.fechaFinalizacionPro ?? t.registro!.fecha)
+            .reduce((a, b) => a.isBefore(b) ? a : b);
+        avisoPago = _Aviso(
+          clave: const ValueKey('inicio-pro-aviso-pago'),
+          icon: Icons.receipt_long_outlined,
+          titulo: 'Pago pendiente',
+          subtitulo:
+              '${total.euros} € · Desde el '
+              '${DateFormat('d MMM y', 'es_ES').format(desde)}',
+          onTap: () => Navigator.push<void>(
+            context,
+            MaterialPageRoute<void>(
+              builder: (_) => const PagosProScreen(pendiente: true),
+            ),
+          ),
+        );
+      }
+    }
+
+    final visibles = [
+      ...avisosTrabajo.take(maxTrabajosVisibles),
+      ?avisoPago,
+    ];
+    final total = avisosTrabajo.length + (avisoPago == null ? 0 : 1);
+    final c = context.colors;
+    final oscuro = Theme.of(context).brightness == Brightness.dark;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Icon(Icons.notifications_none, color: c.ink, size: 24),
+            const SizedBox(width: ReparaSpace.s2),
+            Flexible(
+              child: Text(
+                'Necesita tu atención',
+                style: Theme.of(context).textTheme.headlineSmall,
+              ),
+            ),
+            if (total > 0) ...[
+              const SizedBox(width: ReparaSpace.s2),
+              Container(
+                key: const ValueKey('inicio-pro-atencion-contador'),
+                constraints: const BoxConstraints(minWidth: 22),
+                height: 22,
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: oscuro ? c.brand : c.brandStrong,
+                  borderRadius: BorderRadius.circular(ReparaRadius.pill),
+                ),
+                child: Text(
+                  '$total',
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: oscuro ? c.background : c.brandOn,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+            const Spacer(),
+            if (total > 0)
+              TextButton(
+                key: const ValueKey('inicio-pro-atencion-ver-todo'),
+                onPressed: () => ReparaProShellScreen.irAPestana(
+                  ReparaProShellScreen.pestanaTrabajos,
+                ),
+                style: TextButton.styleFrom(
+                  foregroundColor: oscuro ? c.ink : c.brand,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [Text('Ver todo'), Icon(Icons.chevron_right, size: 18)],
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: ReparaSpace.s2),
+        if (cargando)
+          const SizedBox.shrink()
+        else if (visibles.isEmpty)
+          const EmptyHint(
+            message: 'Nada pendiente de tu atención ahora mismo.',
+            icon: Icons.check_circle_outline,
+          )
+        else
+          for (final a in visibles) ...[
+            _TarjetaAviso(aviso: a),
+            const SizedBox(height: ReparaSpace.s2),
+          ],
+      ],
+    );
+  }
+}
+
+class _TarjetaAviso extends StatelessWidget {
+  const _TarjetaAviso({required this.aviso});
+
+  final _Aviso aviso;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final radio = BorderRadius.circular(ReparaRadius.md);
+    return DecoratedBox(
+      key: aviso.clave,
+      decoration: _decoracionTarjeta(context),
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: aviso.onTap,
+          borderRadius: radio,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+            child: Row(
+              children: [
+                _IconoCirculo(aviso.icon, size: 44),
+                const SizedBox(width: ReparaSpace.s3),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        aviso.titulo,
+                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                          color: c.ink,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        aviso.subtitulo,
+                        style: Theme.of(
+                          context,
+                        ).textTheme.bodySmall?.copyWith(color: c.inkMuted),
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(Icons.chevron_right, color: c.inkMuted),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Totales económicos de un conjunto de trabajos (antiguo Inicio de Pro;
+/// lo conservan sus tests). [presupuestado]: presupuesto aceptado + cambios
+/// aprobados de cada uno (TrabajoProAgregado.montoDebido; un trabajo sin
+/// presupuesto aceptado todavía no suma). [diferencia] = presupuestado −
+/// cobrado.
 class ResumenEconomicoActivos {
   const ResumenEconomicoActivos({
     required this.presupuestado,
@@ -450,128 +1066,6 @@ class ResumenEconomicoActivos {
   final double presupuestado;
   final double cobrado;
   double get diferencia => presupuestado - cobrado;
-}
-
-class _TarjetaEconomica extends StatelessWidget {
-  const _TarjetaEconomica({
-    required this.icon,
-    required this.valor,
-    required this.etiqueta,
-    this.destacado = false,
-    this.onTap,
-    super.key,
-  });
-
-  final IconData icon;
-  final String valor;
-  final String etiqueta;
-  final bool destacado;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final color = destacado ? context.colors.warningText : context.colors.brand;
-    return Card(
-      margin: EdgeInsets.zero,
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            vertical: ReparaSpace.s3,
-            horizontal: ReparaSpace.s3,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(icon, size: 20, color: color),
-              const SizedBox(height: ReparaSpace.s2),
-              ReparaText.amountFit(
-                valor,
-                style: Theme.of(
-                  context,
-                ).textTheme.displayMedium?.copyWith(fontSize: 18, color: color),
-              ),
-              const SizedBox(height: 2),
-              Text(etiqueta, style: Theme.of(context).textTheme.bodySmall),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Reúne lo que de verdad requiere una acción del profesional -- sin
-/// duplicar avisos: cada trabajo aparece como mucho una vez, con el motivo
-/// más urgente (ver el orden de comprobación abajo).
-class _NecesitaAtencion extends StatelessWidget {
-  const _NecesitaAtencion({required this.trabajos, required this.cargando});
-
-  final List<TrabajoProAgregado> trabajos;
-  final bool cargando;
-
-  @override
-  Widget build(BuildContext context) {
-    if (cargando) return const SizedBox.shrink();
-
-    final filas = <IosRow>[];
-    for (final t in trabajos) {
-      final String? motivo;
-      final IconData icono;
-      final Color color;
-      if (t.presupuestoEsperandoRespuesta) {
-        motivo = 'Presupuesto esperando respuesta del cliente';
-        icono = Icons.hourglass_top_outlined;
-        color = context.colors.brand;
-      } else if (t.columna == ColumnaTableroPro.aprobadoPorEmpezar) {
-        motivo = 'Aprobado, todavía sin empezar';
-        icono = Icons.play_circle_outline;
-        color = context.colors.brand;
-      } else if (t.columna == ColumnaTableroPro.pendienteConfirmacion) {
-        motivo = 'Esperando que el propietario confirme el final';
-        icono = Icons.fact_check_outlined;
-        color = context.colors.warningText;
-      } else if (t.columna == ColumnaTableroPro.pendienteCobro) {
-        final saldo = t.saldoPendiente ?? 0;
-        motivo = 'Pendiente de cobro: ${saldo.euros} €';
-        icono = Icons.payments_outlined;
-        color = context.colors.warningText;
-      } else {
-        motivo = null;
-        icono = Icons.circle;
-        color = context.colors.inkMuted;
-      }
-      if (motivo == null) continue;
-      filas.add(
-        IosRow(
-          icon: icono,
-          iconColor: color,
-          title: t.ref.registroTitulo,
-          subtitle: '${t.ref.casaNombre} · $motivo',
-          imageUrl: t.ref.fotoUrl,
-          onTap: () => Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (_) => RegistroProDetailScreen(
-                casaId: t.ref.casaId,
-                elementoId: t.ref.elementoId,
-                registroId: t.ref.registroId,
-              ),
-            ),
-          ),
-        ),
-      );
-    }
-
-    if (filas.isEmpty) {
-      return const EmptyHint(
-        message: 'Nada pendiente de tu atención ahora mismo.',
-        icon: Icons.check_circle_outline,
-      );
-    }
-    return IosSection(rows: filas);
-  }
 }
 
 class _EventoActividad {

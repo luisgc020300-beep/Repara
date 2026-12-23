@@ -52,4 +52,46 @@ void main() {
     expect(r.cobrado, 600);
     expect(r.diferencia, 950);
   });
+
+  group('Resumen de actividad de Inicio', () {
+    final trabajos = [
+      _t('enCurso', EstadoRegistro.enCurso, 1250, [500]),
+      _t('cobro', EstadoRegistro.pendientePago, 300, [100]),
+      _t('terminado', EstadoRegistro.terminado, 9999, [9999]),
+      _t('archivado', EstadoRegistro.archivado, 5000, [5000]),
+    ];
+    final ahora = DateTime(2026, 12, 15);
+
+    test('este mes: lo acordado y lo cobrado del mes, sin archivados', () {
+      final r = ResumenActividadPro.de(
+        trabajos,
+        PeriodoInicioPro.esteMes,
+        ahora,
+      );
+      expect(r.presupuestado, 11549);
+      expect(r.cobrado, 10599);
+      // Pendiente = Pagos > Pendiente (trabajosConSaldoPro).
+      expect(r.pendiente, 950);
+    });
+
+    test('mes anterior: nada en el periodo, pero el pendiente es el de hoy', () {
+      final r = ResumenActividadPro.de(
+        trabajos,
+        PeriodoInicioPro.mesAnterior,
+        ahora,
+      );
+      expect(r.presupuestado, 0);
+      expect(r.cobrado, 0);
+      expect(r.pendiente, 950);
+    });
+
+    test('rangos de periodo', () {
+      expect(
+        rangoPeriodoInicioPro(PeriodoInicioPro.ultimosTresMeses, ahora),
+        (DateTime(2026, 10), DateTime(2027)),
+      );
+      expect(rangoPeriodoInicioPro(PeriodoInicioPro.todo, ahora), (null, null));
+      expect(nombrePeriodoInicioPro(PeriodoInicioPro.esteMes), 'Este mes');
+    });
+  });
 }
