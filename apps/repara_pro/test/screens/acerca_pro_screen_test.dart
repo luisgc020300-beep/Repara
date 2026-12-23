@@ -89,8 +89,9 @@ void main() {
         find.text('Presupuestos, cambios y pagos'),
         findsOneWidget,
       );
-      // Nada de "elementos"/"garantías" (dominio exclusivo de Hogar).
-      expect(find.textContaining('garantía'), findsNothing);
+      // Nada del dominio exclusivo de Hogar (elementos, accesos rápidos).
+      expect(find.textContaining('Tus elementos'), findsNothing);
+      expect(find.text('Las cuatro tarjetas'), findsNothing);
     },
   );
 }

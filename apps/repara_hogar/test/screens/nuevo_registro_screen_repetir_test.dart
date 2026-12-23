@@ -169,7 +169,7 @@ void main() {
       (tester) async {
         await _abrir(tester);
 
-        expect(find.text('Añadir trabajo'), findsWidgets);
+        expect(find.text('Añadir evento'), findsWidgets);
         expect(find.widgetWithText(TextField, 'Elegir de tus contactos'), findsNothing);
         expect(
           find.widgetWithText(TextField, 'Revisión anual caldera'),

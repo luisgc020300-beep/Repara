@@ -1,377 +1,369 @@
 // apps/repara_pro/lib/screens/guia_uso_pro_screen.dart
 //
-// Guía de uso de REPARA Pro (paridad con guia_uso_screen.dart de Hogar --
-// CEO, auditoría de calidad, noviembre 2026: "en ajustes de repara pro,
-// acerca de repara pro, no hay una guía de uso igual que la que sí hay en
-// repara hogar"). Mismo criterio que allí: texto nativo dentro de la app,
-// sin salir a ningún enlace externo. _Seccion/_Subseccion/_Punto/_Faq son
-// una copia manual de los widgets privados de guia_uso_screen.dart --
-// mismo motivo que el resto de duplicaciones de este repo (son privados a
-// su archivo, y Hogar/Pro no comparten pantallas entre sí).
+// Guía de uso de REPARA Pro, al día con todo lo que hace la app (CEO,
+// 2026-12-23). Mismo estilo que la de Hogar (repara_ui/guia_uso_widgets.dart):
+// apartados plegables con frases cortas y preguntas frecuentes. Solo
+// describe lo que existe; nada de lo que aún no está hecho.
 import 'package:flutter/material.dart';
-
-import 'package:repara_core/design_tokens.dart';
+import 'package:repara_ui/guia_uso_widgets.dart';
 
 class GuiaUsoProScreen extends StatelessWidget {
   const GuiaUsoProScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Guía de uso')),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-        children: [
-          Text(
-            'Todo lo que hace REPARA Pro',
-            style: Theme.of(context).textTheme.displaySmall,
-          ),
-          const SizedBox(height: ReparaSpace.s2),
-          Text(
-            'Gestiona tus trabajos y clientes desde un solo sitio. Esta guía '
-            'explica cada parte de la app y responde a las dudas más '
-            'habituales.',
-            style: TextStyle(color: context.colors.inkMuted),
-          ),
-          const SizedBox(height: ReparaSpace.s6),
-
-          const _Seccion(
-            icon: Icons.info_outline,
-            titulo: 'Qué es REPARA Pro',
-            parrafos: [
-              'REPARA Pro es la app hermana de REPARA Hogar, pensada para '
-                  'fontaneros, electricistas y demás profesionales. Cuando un '
-                  'cliente con REPARA Hogar te invita a un trabajo, puedes '
-                  'mandarle un presupuesto formal, llevar el seguimiento de '
-                  'los pagos y confirmar cuándo termina. Todo queda '
-                  'reflejado también en su cuenta.',
-              'No depende de que tus clientes usen la app: con los clientes '
-                  'privados llevas igual de organizado tu propio trabajo '
-                  'aunque nadie más tenga REPARA.',
-              'La primera vez que entras con una cuenta nueva (que nunca ha '
-                  'pasado por REPARA Hogar) hay que activar el perfil '
-                  'profesional antes de llegar a la app. Es un paso único, no '
-                  'hace falta repetirlo.',
-            ],
-          ),
-
-          const _Seccion(
-            icon: Icons.dashboard_outlined,
-            titulo: 'Las cuatro pestañas',
-            parrafos: [],
-            children: [
-              _Subseccion(
-                titulo: 'Inicio',
-                texto:
-                    'Centro de control: lo presupuestado, cobrado y por '
-                    'cobrar de tus trabajos activos, un menú con Citas, '
-                    'Pagos, Presupuestos y Documentos, "Necesita tu '
-                    'atención" (presupuestos esperando respuesta, trabajos '
-                    'sin empezar...), las invitaciones nuevas que te han '
-                    'llegado y la actividad reciente.',
-              ),
-              _Subseccion(
-                titulo: 'Trabajos',
-                texto:
-                    'Todos tus trabajos, en tres vistas: Lista (con una '
-                    'sección aparte para los privados), Tablero (columnas '
-                    'por fase, solo para los compartidos con un cliente de '
-                    'REPARA Hogar) y Por cliente (agrupados por vivienda). '
-                    'El filtro "Activos"/"Todos" oculta o muestra lo ya '
-                    'terminado.',
-              ),
-              _Subseccion(
-                titulo: 'Clientes',
-                texto:
-                    'Una fila por cliente, combinando los derivados de '
-                    'trabajos ya aceptados en REPARA Hogar con los privados '
-                    'que creas tú mismo con el botón "+".',
-              ),
-              _Subseccion(
-                titulo: 'Económico',
-                texto:
-                    'Cuánto has acordado cobrar, cuánto has cobrado de '
-                    'verdad y cuánto te queda pendiente, con desglose por '
-                    'período y por estado de presupuesto. No sustituye a un '
-                    'programa de facturación: es solo tu visión de '
-                    'conjunto.',
-              ),
-            ],
-          ),
-
-          const _Seccion(
-            icon: Icons.people_outline,
-            titulo: 'Clientes compartidos y clientes privados',
-            parrafos: [
-              'Un cliente "compartido" nace cuando aceptas una invitación '
-                  'real de REPARA Hogar: es la vivienda de esa persona, y '
-                  'aparece con su nombre. Por privacidad, nunca ves su '
-                  'teléfono ni su email desde la ficha: ese contacto sigue '
-                  'siendo el que ya tenías por fuera (WhatsApp, llamada...).',
-              'Un cliente "privado" lo creas tú con el botón "+" de la '
-                  'pestaña Clientes, para alguien que todavía no tiene '
-                  'REPARA Hogar. Aquí sí guardas sus datos de contacto, '
-                  'porque los has escrito tú mismo. Se distingue con la '
-                  'insignia "PRIVADO".',
-            ],
-            nota:
-                '¿Se puede pasar un cliente privado a compartido? Sí. '
-                'Desde un trabajo privado, "Vincular con REPARA Hogar" '
-                'genera un código para mandárselo por WhatsApp, y tu '
-                'cliente lo verá todo también desde su cuenta. Si ya usa '
-                'Repara, puedes enviárselo directamente a su correo.',
-          ),
-
-          const _Seccion(
-            icon: Icons.request_quote_outlined,
-            titulo: 'Presupuestos, cambios y pagos',
-            parrafos: [
-              'En un trabajo compartido, el flujo normal es: envías un '
-                  'presupuesto, el cliente lo acepta o lo rechaza desde su '
-                  'REPARA Hogar, y si durante la obra hace falta algo más '
-                  'que no estaba previsto, le propones un cambio de presupuesto '
-                  'que también tiene que aprobar.',
-              'Lo acordado para cobrar es el presupuesto aceptado más los '
-                  'cambios de presupuesto aprobados. Nunca se mezcla con lo ya '
-                  'cobrado. La pestaña Económico y el Tablero de Trabajos '
-                  'muestran ese reparto con cuidado: "pendiente de cobro" no '
-                  'es lo mismo que "pendiente de confirmación" por parte del '
-                  'cliente.',
-            ],
-          ),
-
-          const _Seccion(
-            icon: Icons.event_outlined,
-            titulo: 'Citas y recordatorios',
-            parrafos: [
-              'Desde Inicio, «Citas» te enseña el mes entero: los días con '
-                  'citas se ven rellenos y con el número de citas. «Por '
-                  'trabajos» muestra la próxima cita de cada trabajo activo. '
-                  'Tocar la cita de un trabajo abre su ficha; el lápiz, la '
-                  'propia cita.',
-              'Al crear una cita puedes marcarla "Compartir con el cliente": '
-                  'la verá en su REPARA Hogar y, poco antes de la hora '
-                  'programada, los dos recibís un aviso. Siempre queda '
-                  'guardado en tu lista de notificaciones, y además te '
-                  'llega como notificación push si tienes el dispositivo '
-                  'configurado para ello.',
-            ],
-          ),
-
-          const _Seccion(
-            icon: Icons.shield_outlined,
-            titulo: 'Seguridad y privacidad',
-            parrafos: [],
-            children: [
-              _Punto(
-                texto:
-                    'Puedes proteger el acceso a datos sensibles con Face ID o huella, desde Ajustes.',
-              ),
-              _Punto(
-                texto:
-                    'Nunca ves el teléfono ni el email de un cliente derivado de REPARA Hogar, solo su nombre y el historial del trabajo.',
-              ),
-              _Punto(
-                texto:
-                    '"Cercanos" nunca muestra tu ubicación exacta a los propietarios, solo una distancia aproximada, y solo si lo activas tú.',
-              ),
-              _Punto(
-                texto:
-                    'Puedes eliminar tu cuenta en cualquier momento desde Ajustes → Tu cuenta; se te explica qué se borra antes de confirmar.',
-              ),
-            ],
-          ),
-
-          const SizedBox(height: ReparaSpace.s4),
-          Text(
-            'Preguntas frecuentes',
-            style: Theme.of(context).textTheme.headlineSmall,
-          ),
-          const SizedBox(height: ReparaSpace.s2),
-          const _Faq(
-            pregunta:
-                '¿Qué diferencia hay entre un cliente privado y uno compartido?',
-            respuesta:
-                'El privado lo creas tú a mano para alguien sin REPARA '
-                'Hogar, y guardas sus datos de contacto. El compartido nace '
-                'de una invitación real ya aceptada, y por privacidad no '
-                'muestra teléfono ni email, solo el nombre y el historial '
-                'del trabajo.',
-          ),
-          const _Faq(
-            pregunta: '¿Por qué no veo un trabajo privado en el Tablero?',
-            respuesta:
-                'El Tablero agrupa por fases pensadas para el flujo con '
-                'presupuesto y pagos de REPARA Hogar (sin presupuestar, '
-                'enviado, en curso, pendiente de cobro...), que no aplican '
-                'a un trabajo privado. Lo encuentras en la vista Lista, en '
-                'su propia sección "Privados".',
-          ),
-          const _Faq(
-            pregunta:
-                '¿Cómo empiezo a trabajar con un cliente que ya tiene REPARA Hogar?',
-            respuesta:
-                'Esperas a que te invite a uno de sus trabajos desde su '
-                'app, o si ya llevas ese trabajo como privado, usas '
-                '"Vincular con REPARA Hogar" desde su ficha para '
-                'invitarlo tú.',
-          ),
-          const _Faq(
-            pregunta:
-                '¿Qué pasa si acabo de instalar solo REPARA Pro, sin haber usado REPARA Hogar antes?',
-            respuesta:
-                'Al entrar por primera vez se te pide activar tu perfil '
-                'profesional. Es un paso único. En cuanto lo activas, pasas '
-                'directamente a la app.',
-          ),
-          const _Faq(
-            pregunta: '¿Un cambio de presupuesto aprobado cuenta como un ingreso?',
-            respuesta:
-                'No. Se suma a lo acordado para cobrar, pero solo pasa a '
-                '"cobrado" cuando se registra el pago correspondiente, así que '
-                'nunca se cuenta dos veces.',
-          ),
-          const _Faq(
-            pregunta: '¿Puedo cambiar el tema de la app (claro/oscuro)?',
-            respuesta:
-                'Sí, desde Ajustes → Apariencia: claro, oscuro, o igual que '
-                'el sistema de tu móvil.',
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _Seccion extends StatelessWidget {
-  const _Seccion({
-    required this.icon,
-    required this.titulo,
-    required this.parrafos,
-    this.children = const [],
-    this.nota,
-  });
-
-  final IconData icon;
-  final String titulo;
-  final List<String> parrafos;
-  final List<Widget> children;
-  final String? nota;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: ReparaSpace.s6),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(icon, color: context.colors.brand, size: 20),
-              const SizedBox(width: ReparaSpace.s2),
-              Text(titulo, style: Theme.of(context).textTheme.headlineSmall),
-            ],
-          ),
-          const SizedBox(height: ReparaSpace.s3),
-          for (final p in parrafos) ...[
-            Text(p, style: Theme.of(context).textTheme.bodyMedium),
-            const SizedBox(height: ReparaSpace.s3),
-          ],
-          ...children,
-          if (nota != null) ...[
-            const SizedBox(height: ReparaSpace.s2),
-            Container(
-              padding: const EdgeInsets.all(ReparaSpace.s4),
-              decoration: BoxDecoration(
-                color: context.colors.surfaceSunken,
-                borderRadius: BorderRadius.circular(ReparaRadius.md),
-              ),
-              child: Text(
-                nota!,
-                style: Theme.of(
-                  context,
-                ).textTheme.bodySmall?.copyWith(color: context.colors.inkMuted),
-              ),
+    return const GuiaUsoVista(
+      titulo: 'Todo lo que hace REPARA Pro',
+      intro:
+          'Tus trabajos, presupuestos, citas y cobros en un solo sitio, '
+          'conectados con la app de tus clientes. Aquí tienes cada parte, '
+          'explicada en pocas palabras.',
+      secciones: [
+        GuiaSeccion(
+          icono: Icons.info_outline,
+          titulo: 'Qué es REPARA Pro',
+          abierta: true,
+          bloques: [
+            GuiaParrafo(
+              'REPARA Pro es la app hermana de REPARA Hogar, para '
+              'fontaneros, electricistas y demás profesionales.',
+            ),
+            GuiaParrafo(
+              'Con un cliente que usa REPARA Hogar, le mandas el '
+              'presupuesto, los cambios, las citas y los documentos, y él lo '
+              've todo en su app. Con un cliente que no la usa, llevas igual '
+              'de ordenado tu trabajo como trabajo privado.',
+            ),
+            GuiaParrafo(
+              'Abajo tienes cuatro pestañas: Inicio, Trabajos, Clientes y '
+              'Económico.',
+            ),
+            GuiaNota(
+              'La primera vez que entras con una cuenta nueva hay que '
+              'activar el perfil profesional. Es un paso único.',
             ),
           ],
-        ],
-      ),
-    );
-  }
-}
-
-class _Subseccion extends StatelessWidget {
-  const _Subseccion({required this.titulo, required this.texto});
-
-  final String titulo;
-  final String texto;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: ReparaSpace.s3),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(titulo, style: Theme.of(context).textTheme.titleSmall),
-          const SizedBox(height: 4),
-          Text(
-            texto,
-            style: Theme.of(
-              context,
-            ).textTheme.bodySmall?.copyWith(color: context.colors.inkMuted),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _Punto extends StatelessWidget {
-  const _Punto({required this.texto});
-
-  final String texto;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: ReparaSpace.s2),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(Icons.circle, size: 5, color: context.colors.inkMuted),
-          const SizedBox(width: ReparaSpace.s2),
-          Expanded(
-            child: Text(texto, style: Theme.of(context).textTheme.bodyMedium),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _Faq extends StatelessWidget {
-  const _Faq({required this.pregunta, required this.respuesta});
-
-  final String pregunta;
-  final String respuesta;
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      margin: const EdgeInsets.only(bottom: ReparaSpace.s2),
-      clipBehavior: Clip.antiAlias,
-      child: Theme(
-        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-        child: ExpansionTile(
-          title: Text(pregunta, style: Theme.of(context).textTheme.titleSmall),
-          childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-          expandedCrossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(respuesta, style: TextStyle(color: context.colors.inkMuted)),
+        ),
+        GuiaSeccion(
+          icono: Icons.dashboard_outlined,
+          titulo: 'Inicio',
+          bloques: [
+            GuiaApartado(
+              titulo: 'Las cifras',
+              texto:
+                  'Lo presupuestado, lo cobrado y lo que falta por cobrar de '
+                  'tus trabajos activos. Toca «cobrado» o «falta por cobrar» '
+                  'para ir a Pagos.',
+            ),
+            GuiaApartado(
+              titulo: 'El menú',
+              texto:
+                  'Citas, Pagos, Presupuestos y Documentos: cada uno abre su '
+                  'pantalla.',
+            ),
+            GuiaApartado(
+              titulo: 'Invitaciones y avisos',
+              texto:
+                  'Las invitaciones de clientes que tienes que aceptar, el '
+                  'botón «¿Un cliente te ha dado un código?», lo que necesita '
+                  'tu atención y la actividad reciente. La campana abre tus '
+                  'avisos.',
+            ),
           ],
         ),
-      ),
+        GuiaSeccion(
+          icono: Icons.build_outlined,
+          titulo: 'Trabajos',
+          bloques: [
+            GuiaParrafo(
+              'Todos tus trabajos en una lista: los compartidos con un '
+              'cliente de REPARA Hogar y los privados.',
+            ),
+            GuiaApartado(
+              titulo: 'Activos, Cobro pendiente y Finalizados',
+              texto:
+                  'El selector de arriba filtra la lista. «Cobro pendiente» '
+                  'enseña todo trabajo con dinero por cobrar, esté en curso o '
+                  'terminado; el mismo cálculo que Pagos → Pendiente.',
+            ),
+            GuiaApartado(
+              titulo: 'Tablero',
+              texto:
+                  'Con el icono de arriba ves los trabajos por fase (sin '
+                  'presupuestar, presupuesto enviado, en curso, terminado…). '
+                  'Elige la fase con el botón «Fase»; incluye también los '
+                  'privados.',
+            ),
+            GuiaParrafo('Con el botón + creas un trabajo privado nuevo.'),
+          ],
+        ),
+        GuiaSeccion(
+          icono: Icons.people_outline,
+          titulo: 'Clientes compartidos y clientes privados',
+          bloques: [
+            GuiaParrafo(
+              'Un cliente compartido nace cuando aceptas una invitación de '
+              'REPARA Hogar. Por privacidad, no ves su teléfono ni su correo: '
+              'el contacto sigue siendo el que ya teníais.',
+            ),
+            GuiaParrafo(
+              'Un cliente privado lo creas tú con el botón + de Clientes, '
+              'para alguien que aún no usa REPARA Hogar. Aquí sí guardas sus '
+              'datos de contacto.',
+            ),
+          ],
+        ),
+        GuiaSeccion(
+          icono: Icons.link,
+          titulo: 'Vincular un trabajo con REPARA Hogar',
+          bloques: [
+            GuiaParrafo(
+              'Desde un trabajo privado, «Vincular con REPARA Hogar» te da '
+              'dos caminos:',
+            ),
+            GuiaPunto(
+              'Por correo: si tu cliente ya usa Repara, le llega la '
+              'invitación directamente.',
+            ),
+            GuiaPunto(
+              'Por código: compártelo por WhatsApp. Si no tiene cuenta, al '
+              'registrarse pulsa «Tengo un código». Si ya la tiene, lo mete '
+              'en Inicio → Tus accesos rápidos → Código de un profesional.',
+            ),
+            GuiaParrafo(
+              'Cuando el cliente acepta, el trabajo pasa a ser compartido y '
+              'ya puedes mandarle el presupuesto.',
+            ),
+            GuiaNota(
+              'Si es un cliente el que te invita a ti y te da un código, '
+              'mételo en Inicio → «¿Un cliente te ha dado un código?» o en '
+              'Ajustes.',
+            ),
+          ],
+        ),
+        GuiaSeccion(
+          icono: Icons.description_outlined,
+          titulo: 'La ficha del trabajo',
+          bloques: [
+            GuiaParrafo(
+              'Es la misma ficha que ve tu cliente en REPARA Hogar.',
+            ),
+            GuiaApartado(
+              titulo: 'Arriba',
+              texto:
+                  'El elemento y el tipo, el título, el estado (se pone solo '
+                  'según lo que pasa: con el presupuesto aceptado pasa a «En '
+                  'curso»), la fecha y la referencia corta del trabajo, tipo '
+                  'T-7K3F.',
+            ),
+            GuiaApartado(
+              titulo: 'Presupuesto, Pagado y Pendiente',
+              texto:
+                  'Lo acordado, lo que ha apuntado tu cliente como pagado y lo '
+                  'que falta, con una barra de progreso.',
+            ),
+            GuiaApartado(
+              titulo: 'Pestañas',
+              texto:
+                  'Actividad (lo último, presupuestos, cambios, garantía, '
+                  'compartir y PDF), Citas, Pagos y Documentos.',
+            ),
+            GuiaApartado(
+              titulo: '«Añadir presupuesto, cita o foto»',
+              texto:
+                  'El botón de abajo abre «¿Qué quieres añadir?»: un '
+                  'presupuesto (o un cambio de presupuesto si ya hay uno '
+                  'aceptado), una cita, fotos o un documento. Tu cliente '
+                  'tiene que aceptar presupuestos y cambios, y puede '
+                  'confirmar las citas.',
+            ),
+            GuiaParrafo(
+              'Solo ves este trabajo, nunca el resto de la casa de tu '
+              'cliente.',
+            ),
+          ],
+        ),
+        GuiaSeccion(
+          icono: Icons.request_quote_outlined,
+          titulo: 'Presupuestos, cambios y pagos',
+          bloques: [
+            GuiaParrafo(
+              'Envías un presupuesto y tu cliente lo acepta o lo rechaza. Si '
+              'lo rechaza, puedes mandar una nueva versión.',
+            ),
+            GuiaParrafo(
+              'Si durante el trabajo hace falta algo que no estaba previsto, '
+              'propones un cambio de presupuesto. También lo tiene que '
+              'aceptar.',
+            ),
+            GuiaParrafo(
+              'Lo acordado es el presupuesto aceptado más los cambios '
+              'aceptados. Los pagos los apunta tu cliente desde REPARA Hogar; '
+              'tú los ves, pero no los marcas.',
+            ),
+            GuiaParrafo(
+              'Si ya tienes el presupuesto en PDF o en papel, súbelo como '
+              'documento: la app te ofrece enviarlo como presupuesto formal.',
+            ),
+            GuiaApartado(
+              titulo: 'La pantalla Presupuestos',
+              texto:
+                  'Desde Inicio: todos tus presupuestos con filtros de estado, '
+                  'cliente y trabajo. «Nuevo presupuesto» empieza eligiendo el '
+                  'trabajo (o creando uno), y «Cambiar / ampliar» sale en los '
+                  'aceptados.',
+            ),
+          ],
+        ),
+        GuiaSeccion(
+          icono: Icons.calendar_month_outlined,
+          titulo: 'Citas',
+          bloques: [
+            GuiaParrafo(
+              'Desde Inicio → Citas ves el mes entero. Los días con citas '
+              'salen rellenos y con el número de citas. Desliza para cambiar '
+              'de mes.',
+            ),
+            GuiaParrafo(
+              '«Por trabajos» enseña la próxima cita de cada trabajo activo, '
+              'y el botón «Trabajo» filtra el calendario.',
+            ),
+            GuiaParrafo(
+              'Toca la cita de un trabajo para abrir su ficha; el lápiz '
+              'edita la cita. Si marcas «Compartir con el cliente», la ve en '
+              'su app, puede confirmarla y os llega un recordatorio poco '
+              'antes.',
+            ),
+          ],
+        ),
+        GuiaSeccion(
+          icono: Icons.euro_outlined,
+          titulo: 'Pagos',
+          bloques: [
+            GuiaParrafo(
+              'Desde Inicio → Pagos. «Cobrado» lista cada pago con su total '
+              'arriba; «Pendiente», los trabajos con dinero por cobrar.',
+            ),
+            GuiaParrafo(
+              'Filtra por cliente, trabajo (por referencia o título) y '
+              'periodo: este mes, un mes o un trimestre. En «Filtros '
+              'avanzados» tienes importe, fechas y método de pago.',
+            ),
+          ],
+        ),
+        GuiaSeccion(
+          icono: Icons.folder_outlined,
+          titulo: 'Documentos',
+          bloques: [
+            GuiaParrafo(
+              'Desde Inicio → Documentos: los de todos tus trabajos, con '
+              'buscador, filtros de tipo, cliente, trabajo y periodo, y '
+              '«Ver todos» para quitarlos.',
+            ),
+            GuiaParrafo(
+              'Cada documento dice si lo subiste tú o tu cliente.',
+            ),
+            GuiaNota(
+              'Si subes una factura mayor que lo acordado, la app te '
+              'pregunta si es de otro gasto. Guardarla no cambia lo que te '
+              'deben.',
+            ),
+          ],
+        ),
+        GuiaSeccion(
+          icono: Icons.task_alt,
+          titulo: 'Finalizar un trabajo',
+          bloques: [
+            GuiaParrafo(
+              '«Finalizar trabajo» está en la pestaña Actividad y en el menú '
+              '⋮ de la ficha. Si falta por cobrar, te avisa antes.',
+            ),
+            GuiaParrafo(
+              'Al finalizar indicas los meses de garantía, la próxima '
+              'revisión y fotos de cómo quedó. Tu cliente lo confirma desde '
+              'su app.',
+            ),
+          ],
+        ),
+        GuiaSeccion(
+          icono: Icons.pie_chart_outline,
+          titulo: 'Económico',
+          bloques: [
+            GuiaParrafo(
+              'Totales y gráficas: importe acordado, cobrado en el periodo '
+              'que elijas, pendiente de cobro, desglose, evolución de cobros '
+              'y trabajos por estado.',
+            ),
+            GuiaParrafo(
+              'No sustituye a un programa de contabilidad: es tu visión de '
+              'conjunto. Las tarjetas de cobrado y pendiente llevan a '
+              'Pagos.',
+            ),
+          ],
+        ),
+        GuiaSeccion(
+          icono: Icons.star_outline,
+          titulo: 'Reputación y Cercanos',
+          bloques: [
+            GuiaParrafo(
+              'En Ajustes → Mi reputación ves tu nota media y los '
+              'comentarios. Solo valoran clientes con trabajos reales hechos '
+              'en Repara.',
+            ),
+            GuiaParrafo(
+              'Si activas «Visible cerca de ti», los propietarios que buscan '
+              'un profesional cerca pueden encontrarte. Nunca ven tu '
+              'ubicación exacta.',
+            ),
+          ],
+        ),
+        GuiaSeccion(
+          icono: Icons.shield_outlined,
+          titulo: 'Seguridad y ajustes',
+          bloques: [
+            GuiaPunto(
+              'Puedes proteger los documentos con Face ID o huella, desde '
+              'Ajustes.',
+            ),
+            GuiaPunto(
+              'Nunca ves el teléfono ni el correo de un cliente de REPARA '
+              'Hogar, solo su nombre y el trabajo.',
+            ),
+            GuiaPunto(
+              'En Ajustes editas tu perfil profesional, eliges qué avisos '
+              'recibir, el tema (claro, oscuro o como el móvil) e invitas a '
+              'un cliente a Repara.',
+            ),
+          ],
+        ),
+      ],
+      preguntas: [
+        GuiaPregunta(
+          pregunta: '¿Mis clientes tienen que usar REPARA Hogar?',
+          respuesta:
+              'No. Con los clientes privados llevas igual tu trabajo. Si '
+              'usan REPARA Hogar, todo queda conectado.',
+        ),
+        GuiaPregunta(
+          pregunta: '¿Un cambio de presupuesto aceptado es un cobro?',
+          respuesta:
+              'No. Suma a lo acordado, pero solo cuenta como cobrado cuando '
+              'tu cliente apunta el pago.',
+        ),
+        GuiaPregunta(
+          pregunta: '¿Por qué no puedo marcar un pago como recibido?',
+          respuesta:
+              'Hoy los pagos los apunta tu cliente desde REPARA Hogar. Por '
+              'eso en Pagos dice «Apuntado por el cliente».',
+        ),
+        GuiaPregunta(
+          pregunta: '¿Qué es la referencia T-7K3F?',
+          respuesta:
+              'Un identificador corto del trabajo, el mismo para ti y para '
+              'tu cliente. Sirve para buscarlo en Pagos, Presupuestos y '
+              'Documentos.',
+        ),
+      ],
     );
   }
 }

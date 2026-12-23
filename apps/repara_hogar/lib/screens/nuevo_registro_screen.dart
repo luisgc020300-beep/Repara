@@ -161,7 +161,7 @@ class _NuevoRegistroScreenState extends State<_NuevoRegistroScreen> {
     final titulo = _tituloCtrl.text.trim();
     if (titulo.isEmpty) {
       setState(() => _mostrarErrorTitulo = true);
-      AppError.show(context, 'Escribe un título para el trabajo.');
+      AppError.show(context, 'Escribe un título para el evento.');
       return;
     }
     setState(() => _guardando = true);
@@ -244,7 +244,7 @@ class _NuevoRegistroScreenState extends State<_NuevoRegistroScreen> {
       if (mounted) {
         AppError.show(
           context,
-          'No se pudo guardar el trabajo.',
+          'No se pudo guardar el evento.',
           error: e,
           stackTrace: st,
         );
@@ -285,7 +285,7 @@ class _NuevoRegistroScreenState extends State<_NuevoRegistroScreen> {
       child: Scaffold(
         appBar: AppBar(
           title: Text(
-            widget.plantilla == null ? 'Añadir trabajo' : 'Repetir mantenimiento',
+            widget.plantilla == null ? 'Añadir evento' : 'Repetir mantenimiento',
           ),
         ),
         body: SafeArea(
@@ -294,21 +294,21 @@ class _NuevoRegistroScreenState extends State<_NuevoRegistroScreen> {
             children: [
               Text(
                 widget.plantilla == null
-                    ? 'Añade un trabajo a mano'
+                    ? 'Añade un evento a mano'
                     : 'Repetir mantenimiento',
                 style: Theme.of(context).textTheme.displaySmall,
               ),
               const SizedBox(height: ReparaSpace.s1),
               Text(
                 widget.plantilla == null
-                    ? 'Rellena los datos del trabajo o incidencia.'
+                    ? 'Rellena los datos del evento o incidencia.'
                     : 'Revisa estos datos y completa la fecha y el importe '
                           'de este nuevo mantenimiento.',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
               const SizedBox(height: ReparaSpace.s4),
               SeccionFormulario(
-                titulo: 'Tipo de trabajo',
+                titulo: 'Tipo de evento',
                 children: [
                   Wrap(
                     spacing: ReparaSpace.s2,
@@ -328,7 +328,7 @@ class _NuevoRegistroScreenState extends State<_NuevoRegistroScreen> {
                       'Solo si vas a invitar a alguien con cuenta en Repara Pro: '
                       'podrá enviarte un presupuesto formal, cobrar y confirmar '
                       'cuando termine. Lo invitas justo después de guardar '
-                      'este trabajo, no en esta pantalla.',
+                      'este evento, no en esta pantalla.',
                     ),
                     value: _esConProfesional,
                     onChanged: (v) => setState(() => _esConProfesional = v),
@@ -337,7 +337,7 @@ class _NuevoRegistroScreenState extends State<_NuevoRegistroScreen> {
               ),
               const SizedBox(height: ReparaSpace.s4),
               SeccionFormulario(
-                titulo: 'Información del trabajo',
+                titulo: 'Información del evento',
                 children: [
                   TextField(
                     controller: _tituloCtrl,
@@ -375,7 +375,7 @@ class _NuevoRegistroScreenState extends State<_NuevoRegistroScreen> {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    'Cuándo ocurrió o se hizo el trabajo. No es la fecha de garantía.',
+                    'Cuándo ocurrió o se hizo el evento. No es la fecha de garantía.',
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: context.colors.inkMuted,
                     ),
@@ -384,7 +384,7 @@ class _NuevoRegistroScreenState extends State<_NuevoRegistroScreen> {
                     const SizedBox(height: ReparaSpace.s2),
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
-                      title: const Text('¿Ya se ha realizado el trabajo?'),
+                      title: const Text('¿Ya se ha realizado el evento?'),
                       subtitle: const Text(
                         'Desactívalo si todavía está pendiente de hacer',
                       ),
