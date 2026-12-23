@@ -64,7 +64,7 @@ void main() {
   });
 
   testWidgets(
-    'crear un cliente privado lo muestra en la lista con la insignia PRIVADO',
+    'crear un cliente lo muestra en la pestaña Clientes, sin insignia PRIVADO',
     (tester) async {
       await _crearDbVacia();
 
@@ -87,7 +87,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('María López'), findsOneWidget);
-      expect(find.text('PRIVADO'), findsOneWidget);
+      expect(find.text('Clientes (1)'), findsOneWidget);
+      expect(find.text('PRIVADO'), findsNothing);
     },
   );
 
