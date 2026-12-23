@@ -67,7 +67,7 @@ void main() {
   tearDown(_limpiarOverrides);
 
   testWidgets(
-    'el "+" de Clientes explica qué es un cliente privado solo la primera vez',
+    'el "+" de Clientes explica qué es un cliente solo la primera vez',
     (tester) async {
       await _crearDbVacia();
       await tester.pumpWidget(
@@ -80,7 +80,7 @@ void main() {
 
       await tester.tap(find.byIcon(Icons.add));
       await tester.pumpAndSettle();
-      expect(find.text('¿Qué es un cliente privado?'), findsOneWidget);
+      expect(find.text('¿Qué es un cliente?'), findsOneWidget);
       // La hoja de creación todavía no se ha abierto -- espera a "Entendido".
       expect(find.widgetWithText(TextField, 'Nombre'), findsNothing);
 
@@ -93,7 +93,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byIcon(Icons.add));
       await tester.pumpAndSettle();
-      expect(find.text('¿Qué es un cliente privado?'), findsNothing);
+      expect(find.text('¿Qué es un cliente?'), findsNothing);
       expect(find.widgetWithText(TextField, 'Nombre'), findsOneWidget);
     },
   );
