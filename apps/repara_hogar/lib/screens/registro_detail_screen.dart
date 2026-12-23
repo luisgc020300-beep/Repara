@@ -93,7 +93,7 @@ class RegistroDetailScreen extends StatelessWidget {
   Future<void> _finalizar(BuildContext context, Registro registro) async {
     final confirmar = await AppDialog.confirm(
       context,
-      title: 'Finalizar trabajo',
+      title: 'Finalizar ${palabraEvento(registro)}',
       message:
           'Se marcará como terminado y quedará guardado en el historial de la casa.',
       confirmLabel: 'Finalizar',
@@ -143,7 +143,10 @@ class RegistroDetailScreen extends StatelessWidget {
       await RegistroService.finalizar(casa.id, elementoId, registro.id);
       unawaited(AnalyticsService.workCompleted(pagadoDelTodo: pagadoDelTodo));
       if (context.mounted) {
-        AppError.showSuccess(context, 'Trabajo archivado en el historial.');
+        AppError.showSuccess(
+          context,
+          '${palabraEvento(registro, mayuscula: true)} archivado en el historial.',
+        );
       }
 
       // Bucle viral en UN solo momento (auditoría de producto, octubre
@@ -157,7 +160,7 @@ class RegistroDetailScreen extends StatelessWidget {
       if (context.mounted) {
         AppError.show(
           context,
-          'No se pudo finalizar el trabajo.',
+          'No se pudo finalizar el ${palabraEvento(registro)}.',
           error: e,
           stackTrace: st,
         );
@@ -235,7 +238,7 @@ class RegistroDetailScreen extends StatelessWidget {
   Future<void> _eliminar(BuildContext context, Registro registro) async {
     final confirmar = await AppDialog.confirm(
       context,
-      title: '¿Eliminar este trabajo?',
+      title: '¿Eliminar este ${palabraEvento(registro)}?',
       message:
           'Se eliminará para siempre, junto con su foto y los documentos '
           'que tenga asociados. Esto no se puede deshacer.',
@@ -250,7 +253,7 @@ class RegistroDetailScreen extends StatelessWidget {
       if (context.mounted) {
         AppError.show(
           context,
-          'No se pudo eliminar el trabajo.',
+          'No se pudo eliminar el ${palabraEvento(registro)}.',
           error: e,
           stackTrace: st,
         );
@@ -330,7 +333,7 @@ class RegistroDetailScreen extends StatelessWidget {
                 color: context.colors.inkMuted,
               ),
               const SizedBox(width: 10),
-              const Text('Editar trabajo'),
+              Text('Editar ${palabraEvento(registro)}'),
             ],
           ),
         ),
@@ -369,7 +372,7 @@ class RegistroDetailScreen extends StatelessWidget {
                   color: context.colors.inkMuted,
                 ),
                 const SizedBox(width: 10),
-                const Text('Eliminar trabajo'),
+                Text('Eliminar ${palabraEvento(registro)}'),
               ],
             ),
           ),
@@ -1617,8 +1620,8 @@ class _SeccionHistorial extends StatelessWidget {
                       registro.estado == EstadoRegistro.archivado))
                 TimelineItem(
                   titulo: registro.estado == EstadoRegistro.archivado
-                      ? 'Trabajo archivado'
-                      : 'Trabajo finalizado',
+                      ? '${palabraEvento(registro, mayuscula: true)} archivado'
+                      : '${palabraEvento(registro, mayuscula: true)} finalizado',
                   subtitulo: 'Marcado como terminado',
                   icono: Icons.task_alt,
                   color: context.colors.success,
@@ -1965,7 +1968,7 @@ class _CuerpoSimple extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
                     child: AvisoRegistro(
-                      mensaje: 'Todavía no se ha realizado este trabajo.',
+                      mensaje: 'Todavía no se ha realizado este evento.',
                       acciones: SizedBox(
                         width: double.infinity,
                         child: FilledButton(
@@ -1980,7 +1983,7 @@ class _CuerpoSimple extends StatelessWidget {
                     padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
                     child: AvisoRegistro(
                       mensaje:
-                          'El trabajo está hecho, pero todavía falta cobrarlo del todo. '
+                          'Ya está hecho, pero todavía falta cobrarlo del todo. '
                           'Apunta el pago más abajo para cerrarlo.',
                     ),
                   ),
@@ -3101,6 +3104,14 @@ const _estadosEditables = [
 /// factura del material que pagó él. Se archiva en el trabajo y no cambia
 /// importes; sin Presupuesto ni Justificante entre los tipos (el pago va por
 /// «Añadir pago»). Avisa, sin bloquear, si una factura supera el presupuesto.
+/// «evento» en un evento sin profesional conectado y «trabajo» con él
+/// (CEO, 2026-12-23): el historial de un elemento mezcla averías,
+/// revisiones, compras…; solo es un trabajo cuando hay un profesional.
+String palabraEvento(Registro r, {bool mayuscula = false}) {
+  final p = r.profesionalUid == null ? 'evento' : 'trabajo';
+  return mayuscula ? '${p[0].toUpperCase()}${p.substring(1)}' : p;
+}
+
 const textoOtroDocumentoMio = 'Otro documento mío';
 const textoAyudaOtroDocumentoMio =
     'Garantía o factura de algo que pagaste tú. Se archiva y no cambia importes.';
