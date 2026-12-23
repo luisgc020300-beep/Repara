@@ -17,8 +17,9 @@ void main() {
     expect(mensaje, contains('pulsa "Tengo un código" y escribe: AB12CD'));
   });
 
-  test('y dónde, si ya usa Repara Hogar', () {
-    expect(mensaje, contains('"¿Un profesional te ha invitado a un trabajo?"'));
+  test('y dónde, si ya usa Repara Hogar: accesos rápidos o +', () {
+    expect(mensaje, contains('Tus accesos rápidos > "Código de un profesional"'));
+    expect(mensaje, contains('+ > "Trabajo con código"'));
   });
 
   test('ya no habla de "cuando te pida un código de invitación"', () {
