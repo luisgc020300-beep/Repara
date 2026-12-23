@@ -109,27 +109,22 @@ class AppDialog {
     int? minLines,
     int? maxLines,
   }) async {
-    final ctrl = TextEditingController(text: initialValue);
+    // El controlador vive en un State del propio diálogo: se libera cuando
+    // la ruta se desmonta del todo, no al cerrar (antes se hacía dispose
+    // mientras el diálogo aún animaba el cierre y, en debug, fallaba si se
+    // abría otra pantalla justo después).
     final valor = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        shape: _shape(),
-        title: Text(title),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          textCapitalization: textCapitalization,
-          minLines: minLines,
-          maxLines: maxLines ?? minLines ?? 1,
-          decoration: InputDecoration(hintText: hint),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text.trim()), child: Text(confirmLabel)),
-        ],
+      builder: (ctx) => _DialogoTexto(
+        title: title,
+        hint: hint,
+        initialValue: initialValue,
+        confirmLabel: confirmLabel,
+        textCapitalization: textCapitalization,
+        minLines: minLines,
+        maxLines: maxLines,
       ),
     );
-    ctrl.dispose();
     return valor;
   }
 }
@@ -198,6 +193,65 @@ class AccionesDialogo extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [confirmar, const SizedBox(height: ReparaSpace.s1), cancelar],
       ),
+    );
+  }
+}
+
+class _DialogoTexto extends StatefulWidget {
+  const _DialogoTexto({
+    required this.title,
+    required this.hint,
+    required this.initialValue,
+    required this.confirmLabel,
+    required this.textCapitalization,
+    required this.minLines,
+    required this.maxLines,
+  });
+
+  final String title;
+  final String? hint;
+  final String initialValue;
+  final String confirmLabel;
+  final TextCapitalization textCapitalization;
+  final int? minLines;
+  final int? maxLines;
+
+  @override
+  State<_DialogoTexto> createState() => _DialogoTextoState();
+}
+
+class _DialogoTextoState extends State<_DialogoTexto> {
+  late final _ctrl = TextEditingController(text: widget.initialValue);
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      shape: AppDialog.shape(),
+      title: Text(widget.title),
+      content: TextField(
+        controller: _ctrl,
+        autofocus: true,
+        textCapitalization: widget.textCapitalization,
+        minLines: widget.minLines,
+        maxLines: widget.maxLines ?? widget.minLines ?? 1,
+        decoration: InputDecoration(hintText: widget.hint),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, _ctrl.text.trim()),
+          child: Text(widget.confirmLabel),
+        ),
+      ],
     );
   }
 }
