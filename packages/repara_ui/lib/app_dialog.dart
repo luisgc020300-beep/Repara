@@ -40,11 +40,24 @@ class AppDialog {
         title: Text(title),
         content: message != null ? Text(message) : null,
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(cancelLabel)),
-          FilledButton(
-            style: destructive ? FilledButton.styleFrom(backgroundColor: ctx.colors.errorText) : null,
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(confirmLabel),
+          AccionesDialogo(
+            cancelar: TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(cancelLabel),
+            ),
+            confirmar: FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: destructive ? ctx.colors.errorText : null,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: ReparaSpace.s5,
+                  vertical: ReparaSpace.s3,
+                ),
+              ),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(confirmLabel, textAlign: TextAlign.center),
+            ),
+            textoCancelar: cancelLabel,
+            textoConfirmar: confirmLabel,
           ),
         ],
       ),
@@ -118,5 +131,73 @@ class AppDialog {
     );
     ctrl.dispose();
     return valor;
+  }
+}
+
+/// Acciones de un diálogo (CEO, 2026-12-23: «Vincular con Repara Hogar»
+/// iba justo de espacio, sin margen a los lados). En una fila si caben las
+/// dos con su padding; si no, la principal a ancho completo y debajo la de
+/// cancelar, también a ancho completo.
+class AccionesDialogo extends StatelessWidget {
+  const AccionesDialogo({
+    required this.cancelar,
+    required this.confirmar,
+    required this.textoCancelar,
+    required this.textoConfirmar,
+    super.key,
+  });
+
+  final Widget cancelar;
+  final Widget confirmar;
+  final String textoCancelar;
+  final String textoConfirmar;
+
+  double _ancho(BuildContext context, String texto) {
+    final estilo =
+        Theme.of(context).textTheme.labelLarge ?? const TextStyle(fontSize: 14);
+    final painter = TextPainter(
+      text: TextSpan(text: texto, style: estilo),
+      textDirection: TextDirection.ltr,
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    return painter.width;
+  }
+
+  /// Ancho que deja AlertDialog a sus acciones: pantalla menos el margen
+  /// del diálogo (40 por lado) y el padding de las acciones (24 por lado).
+  /// Sin LayoutBuilder: AlertDialog mide su contenido con IntrinsicWidth y
+  /// LayoutBuilder no admite medidas intrínsecas.
+  static double anchoDisponible(BuildContext context) {
+    final pantalla = MediaQuery.sizeOf(context).width;
+    final dialogo = (pantalla - 80).clamp(0, 560).toDouble();
+    return (dialogo - 48).clamp(0, double.infinity).toDouble();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final disponible = anchoDisponible(context);
+    // Texto + padding de cada botón + hueco entre ellos.
+    final necesario =
+        _ancho(context, textoCancelar) +
+        24 +
+        _ancho(context, textoConfirmar) +
+        2 * ReparaSpace.s5 +
+        ReparaSpace.s2;
+    if (necesario <= disponible) {
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [cancelar, const SizedBox(width: ReparaSpace.s2), confirmar],
+      );
+    }
+    return SizedBox(
+      width: disponible,
+      child: Column(
+        key: const ValueKey('dialogo-acciones-apiladas'),
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [confirmar, const SizedBox(height: ReparaSpace.s1), cancelar],
+      ),
+    );
   }
 }
