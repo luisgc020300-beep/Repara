@@ -87,7 +87,7 @@ void main() {
       expect(find.text('No tienes invitaciones nuevas.'), findsNothing);
       expect(find.text('¿Un cliente te ha dado un código?'), findsOneWidget);
       // Cabecera y resumen de actividad (diseño 2026-12-23).
-      expect(find.text('Modo Profesional'), findsOneWidget);
+      expect(find.text('MODO PROFESIONAL'), findsOneWidget);
       expect(find.text('Repara Pro'), findsOneWidget);
       expect(find.text('Resumen de actividad'), findsOneWidget);
       expect(find.text('Este mes'), findsOneWidget);
@@ -453,6 +453,9 @@ void main() {
       }
 
       for (final t in [
+        // Cabecera azul marino compacta.
+        'MODO PROFESIONAL',
+        'Repara Pro',
         'Presupuestos',
         'Citas',
         'Pagos',
@@ -466,6 +469,8 @@ void main() {
       ]) {
         expectUnaLinea(t);
       }
+      // La cabecera es la franja baja de las demás pestañas (68 pt).
+      expect(tester.getSize(find.byType(AppBar)).height, lessThanOrEqualTo(68));
       // Con avisos: el contador sigue junto al título.
       expect(
         find.byKey(const ValueKey('inicio-pro-atencion-contador')),

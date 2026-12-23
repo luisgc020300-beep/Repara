@@ -12,7 +12,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:repara_core/analytics_service.dart';
 import 'package:repara_core/cita.dart';
@@ -56,12 +55,6 @@ String mensajeExitoCanjePro(
   return 'Código canjeado: $trabajo$casa. '
       'Acéptalo en "Invitaciones pendientes", en Inicio.';
 }
-
-/// Foto de la cabecera de Inicio (claro / oscuro). Recortes de las fotos de
-/// la cabecera de Hogar: el profesional no puede leer la foto de las casas
-/// de sus clientes, así que se usa una casa genérica de la app.
-const fotoCabeceraInicioPro = 'assets/images/cabecera_inicio_pro.jpg';
-const fotoCabeceraInicioProNoche = 'assets/images/cabecera_inicio_pro_noche.jpg';
 
 /// Periodos del «Resumen de actividad» -- los mismos rangos que Económico
 /// (control_economico_pro_tab.dart), sin «Este año».
@@ -239,52 +232,57 @@ class _InicioProTabState extends State<InicioProTab> {
 
   @override
   Widget build(BuildContext context) {
-    // La foto ocupa toda la cabecera, barra de estado incluida; la tarjeta
-    // del resumen empieza dentro de la zona donde la foto ya se funde con el
-    // fondo (sin línea de corte).
-    final arriba = MediaQuery.paddingOf(context).top;
-    final altoCabecera = 250.0 + arriba;
-    final inicioTarjeta = 122.0 + arriba;
-    // Iconos de la barra de estado en blanco sobre la foto.
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.light,
-      child: Scaffold(
-        body: Stack(
+    // Cabecera azul marino compacta, la misma que Trabajos, Clientes y
+    // Económico (CEO, 2026-12-24: sin foto).
+    return Scaffold(
+      appBar: AppBar(
+        toolbarHeight: 68,
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            TrabajosProAgregadosBuilder(
-              builder: (context, trabajos, cargando) => ListView(
-                controller: _scrollCtrl,
-                padding: const EdgeInsets.only(bottom: 24),
-                children: [
-                  Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      Positioned(
-                        top: 0,
-                        left: 0,
-                        right: 0,
-                        height: altoCabecera,
-                        child: const _CabeceraInicioPro(),
-                      ),
-                      Padding(
-                        padding: EdgeInsets.fromLTRB(
-                          16,
-                          inicioTarjeta,
-                          16,
-                          0,
-                        ),
-                        child: _ResumenActividad(
-                          resumen: ResumenActividadPro.de(
-                            trabajos,
-                            _periodo,
-                            DateTime.now(),
-                          ),
-                          periodo: _periodo,
-                          onElegirPeriodo: _elegirPeriodo,
-                        ),
-                      ),
-                    ],
+            Text(
+              'MODO PROFESIONAL',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                fontSize: 11,
+                color: Colors.white70,
+              ),
+            ),
+            Text(
+              'Repara Pro',
+              key: const ValueKey('inicio-pro-titulo'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.displayMedium?.copyWith(
+                fontSize: 26,
+                color: Colors.white,
+              ),
+            ),
+          ],
+        ),
+        actions: const [BotonNotificacionesPro(), BotonAjustesPro()],
+      ),
+      body: Stack(
+        children: [
+          TrabajosProAgregadosBuilder(
+            builder: (context, trabajos, cargando) => ListView(
+              controller: _scrollCtrl,
+              padding: const EdgeInsets.only(bottom: 24),
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, ReparaSpace.s4, 16, 0),
+                  child: _ResumenActividad(
+                    resumen: ResumenActividadPro.de(
+                      trabajos,
+                      _periodo,
+                      DateTime.now(),
+                    ),
+                    periodo: _periodo,
+                    onElegirPeriodo: _elegirPeriodo,
                   ),
+                ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, ReparaSpace.s4, 16, 0),
                     child: Column(
@@ -343,136 +341,6 @@ class _InicioProTabState extends State<InicioProTab> {
             ScrollToTopButton(scrollController: _scrollCtrl),
           ],
         ),
-      ),
-    );
-  }
-}
-
-/// Si es false, la cabecera de Inicio no lleva foto: degradado azul
-/// marino de marca (con el mismo fundido al fondo).
-const usarFotoCabeceraInicioPro = true;
-
-/// Cabecera de Inicio como la referencia del CEO (2026-12-23): la foto de
-/// una casa a sangre (también bajo la barra de estado), un degradado
-/// oscuro arriba para que se lean el título, la campana y los ajustes, y
-/// abajo un fundido suave al color de fondo de la pantalla, sin línea.
-/// Si la foto no carga, degradado azul marino de marca.
-class _CabeceraInicioPro extends StatelessWidget {
-  const _CabeceraInicioPro();
-
-  @override
-  Widget build(BuildContext context) {
-    final oscuro = Theme.of(context).brightness == Brightness.dark;
-    final c = context.colors;
-    final fondo = Theme.of(context).scaffoldBackgroundColor;
-    final fondoMarca = DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [c.brandStrong, Color.lerp(c.brandStrong, c.brand, 0.45)!],
-        ),
-      ),
-    );
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        if (usarFotoCabeceraInicioPro)
-          Image.asset(
-            oscuro ? fotoCabeceraInicioProNoche : fotoCabeceraInicioPro,
-            fit: BoxFit.cover,
-            alignment: Alignment.center,
-            gaplessPlayback: true,
-            filterQuality: FilterQuality.medium,
-            errorBuilder: (context, error, stackTrace) => fondoMarca,
-          )
-        else
-          fondoMarca,
-        // Arriba: velo oscuro para el texto blanco (más denso a la
-        // izquierda, donde va el título).
-        const DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.centerLeft,
-              end: Alignment.centerRight,
-              colors: [Color(0x590B1A2B), Color(0x000B1A2B)],
-              stops: [0.0, 0.7],
-            ),
-          ),
-        ),
-        const DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [Color(0x990B1A2B), Color(0x4D0B1A2B), Color(0x000B1A2B)],
-              stops: [0.0, 0.3, 0.5],
-            ),
-          ),
-        ),
-        // Abajo: fundido suave al fondo de la pantalla.
-        DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                fondo.withValues(alpha: 0),
-                fondo.withValues(alpha: 0.55),
-                fondo.withValues(alpha: 0.9),
-                fondo,
-              ],
-              stops: const [0.42, 0.62, 0.82, 1.0],
-            ),
-          ),
-        ),
-        SafeArea(
-          bottom: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, ReparaSpace.s3, 8, 0),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Modo Profesional',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.labelMedium
-                            ?.copyWith(color: Colors.white, fontSize: 13),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        'Repara Pro',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.displayMedium
-                            ?.copyWith(
-                              color: Colors.white,
-                              fontSize: 28,
-                              fontWeight: FontWeight.w700,
-                            ),
-                      ),
-                    ],
-                  ),
-                ),
-                IconButtonTheme(
-                  data: IconButtonThemeData(
-                    style: IconButton.styleFrom(foregroundColor: Colors.white),
-                  ),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [BotonNotificacionesPro(), BotonAjustesPro()],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ],
     );
   }
 }
