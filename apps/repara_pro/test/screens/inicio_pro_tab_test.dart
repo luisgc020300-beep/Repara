@@ -6,6 +6,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart' hide Type;
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:repara_pro/screens/citas_pro_screen.dart';
@@ -374,6 +375,105 @@ void main() {
     expect(find.text('Repara Pro'), findsOneWidget);
     expect(find.text('¿Un cliente te ha dado un código?'), findsOneWidget);
   });
+
+  // iPhone de 375 × 812 pt (CEO, 2026-12-24: «Presupuest os» partido): los
+  // títulos de los botones, de la sección y del resumen caben en una línea,
+  // con el texto normal y con el texto grande del sistema, y no hay
+  // desbordes. En los tests la fuente Ahem es más ancha que la real, así que
+  // si cabe aquí, cabe en el móvil.
+  for (final escala in [1.0, 1.3]) {
+    testWidgets('a 375 pt y texto ×$escala nada se parte ni se desborda', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(375 * 3, 812 * 3);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+
+      final db = FakeFirebaseFirestore();
+      final sufijo = 'ancho-${(escala * 10).round()}';
+      await db.collection('users').doc(_uid).set({
+        'registrosProRefs': [
+          {
+            'casaId': 'c-$sufijo',
+            'elementoId': 'e-$sufijo',
+            'elementoNombre': 'Tejado',
+            'registroId': 'r-$sufijo',
+            'registroTitulo': 'Gotera del tejado',
+            'casaNombre': 'Casa Granada',
+          },
+        ],
+      });
+      final r = db
+          .collection('casas')
+          .doc('c-$sufijo')
+          .collection('elementos')
+          .doc('e-$sufijo')
+          .collection('registros')
+          .doc('r-$sufijo');
+      await r.set({
+        'elementoNombre': 'Tejado',
+        'tipo': 'reparacion',
+        'esConProfesional': true,
+        'titulo': 'Gotera del tejado',
+        'estado': 'pendientePago',
+        'fecha': Timestamp.now(),
+        'presupuesto': 10145.67,
+      });
+      await r.collection('pagos').doc('pg').set({
+        'fecha': Timestamp.now(),
+        'importe': 3340,
+      });
+      _aplicarOverrides(db);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildReparaLightTheme(),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: TextScaler.linear(escala)),
+            child: child!,
+          ),
+          home: const InicioProTab(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      void expectUnaLinea(String texto) {
+        final p = tester.renderObject<RenderParagraph>(find.text(texto));
+        final unaLinea = TextPainter(
+          text: p.text,
+          textDirection: TextDirection.ltr,
+          textScaler: p.textScaler,
+          maxLines: 1,
+        )..layout();
+        expect(p.size.height, closeTo(unaLinea.height, 0.5), reason: texto);
+        unaLinea.dispose();
+      }
+
+      for (final t in [
+        'Presupuestos',
+        'Citas',
+        'Pagos',
+        'Documentos',
+        'Resumen de actividad',
+        'presupuestado',
+        'cobrado',
+        'pendiente',
+        'Necesita tu atención',
+        'Ver todo',
+      ]) {
+        expectUnaLinea(t);
+      }
+      // Con avisos: el contador sigue junto al título.
+      expect(
+        find.byKey(const ValueKey('inicio-pro-atencion-contador')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   test('mensajeExitoCanjePro indica el trabajo y dónde aceptarlo', () {
     expect(
