@@ -785,6 +785,8 @@ class _FichaProState extends State<_FichaPro> {
           registroId: registroId,
           rol: RolEnTrabajo.profesional,
           verificarAcceso: verificarAccesoDocumento,
+          // Se crea desde el botón fijo de abajo (CEO, 2026-12-23).
+          accionEnCabecera: false,
           registroTitulo: registro.titulo,
           elementoNombre: registro.elementoNombre,
           // El profesional no tiene acceso de lectura a la casa: casaNombre
@@ -801,6 +803,8 @@ class _FichaProState extends State<_FichaPro> {
           registroId: registroId,
           rol: RolEnTrabajo.profesional,
           registroCerrado: _cerrado,
+          accionEnCabecera: false,
+          hayPresupuestoAceptado: registro.presupuesto != null,
         ),
         const SizedBox(height: 20),
         if (!_estadoControlado(registro.estado)) ...[
