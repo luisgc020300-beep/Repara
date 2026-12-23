@@ -11,6 +11,7 @@ import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:repara_pro/models/trabajo_profesional.dart';
+import 'package:repara_pro/screens/trabajo_pro_agregado.dart';
 import 'package:repara_pro/screens/trabajos_pro_tab.dart';
 import 'package:repara_core/pago_service.dart';
 import 'package:repara_core/registro_service.dart';
@@ -178,17 +179,23 @@ void main() {
       expect(_segmentado, findsNothing);
       expect(find.text('Cobro pendiente'), findsNothing);
 
+      // Ya no hay pastillas de fase: un botón de filtro «Fase».
+      expect(find.byType(ChoiceChip), findsNothing);
       // Columna por defecto ("Sin presupuestar") ya está seleccionada.
       expect(find.text('Sin presupuestar aún'), findsOneWidget);
       expect(find.text('Obra en marcha'), findsNothing);
 
-      await tester.tap(find.widgetWithText(ChoiceChip, 'En curso (1)'));
+      await tester.tap(find.byKey(const ValueKey('tablero-filtro-fase')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('En curso (1)').last);
       await tester.pumpAndSettle();
       expect(find.text('Obra en marcha'), findsOneWidget);
       expect(find.text('Sin presupuestar aún'), findsNothing);
 
       // Lo terminado tiene su propia columna.
-      await tester.tap(find.widgetWithText(ChoiceChip, 'Terminado (1)'));
+      await tester.tap(find.byKey(const ValueKey('tablero-filtro-fase')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Terminado (1)').last);
       await tester.pumpAndSettle();
       expect(find.text('Reparación de tejas'), findsOneWidget);
 
@@ -231,6 +238,48 @@ void main() {
       expect(find.text('No tienes cobros pendientes.'), findsOneWidget);
     },
   );
+
+  // Prueba del CEO (2026-12-23): el tablero decía «Sin presupuestar (0)»
+  // con un privado abierto en la lista. Lista y tablero cuentan lo mismo.
+  testWidgets('el Tablero cuenta también los privados en su fase', (
+    tester,
+  ) async {
+    final db = await _seed();
+    _usar(db);
+    await TrabajoProfesionalService.crear(
+      const TrabajoProfesional(
+        id: '',
+        clienteId: 'cliente-1',
+        clienteNombre: 'Cliente privado',
+        titulo: 'Fregadero',
+        tipo: TipoRegistro.reparacion,
+        estado: EstadoTrabajoProfesional.abierto,
+      ),
+    );
+    await tester.pumpWidget(
+      MaterialApp(theme: buildReparaLightTheme(), home: const TrabajosProTab()),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Ver como tablero'));
+    await tester.pumpAndSettle();
+
+    // r1 (compartido, sin presupuestar) + el privado abierto.
+    expect(find.text('Sin presupuestar (2)'), findsOneWidget);
+    expect(find.text('Fregadero'), findsOneWidget);
+    expect(find.text('Sin presupuestar aún'), findsOneWidget);
+  });
+
+  test('fase de un privado: abierto → sin presupuestar', () {
+    const t = TrabajoProfesional(
+      id: 'p',
+      clienteId: 'c',
+      clienteNombre: 'C',
+      titulo: 'T',
+      tipo: TipoRegistro.reparacion,
+      estado: EstadoTrabajoProfesional.abierto,
+    );
+    expect(columnaTableroPrivado(t), ColumnaTableroPro.sinPresupuestar);
+  });
 
   testWidgets(
     'los privados van en la misma lista y respetan el filtro',
