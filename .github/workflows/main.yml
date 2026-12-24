@@ -164,11 +164,37 @@ jobs:
           ruby-version: '3.2'
       - name: Install CocoaPods
         run: gem install cocoapods --no-document
+      # Caché de CocoaPods (2026-12-24): «pod install» fallaba a menudo con
+      # «429 Too Many Requests» del CDN (raw.githubusercontent.com). No hay
+      # Podfile.lock en el repo (se regenera aquí), así que la clave usa el
+      # Podfile y el pubspec.lock, que deciden qué pods se instalan.
+      - name: Cache CocoaPods
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cocoapods/repos
+            ~/Library/Caches/CocoaPods
+            apps/repara_hogar/ios/Pods
+          key: ${{ runner.os }}-pods-repara_hogar-${{ hashFiles('apps/repara_hogar/ios/Podfile', 'apps/repara_hogar/ios/Podfile.lock', 'apps/repara_hogar/pubspec.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-pods-repara_hogar-
       - name: Pod install
         working-directory: apps/repara_hogar/ios
         run: |
-          rm -rf Pods Podfile.lock
-          pod install --repo-update
+          # Pods se conserva (viene de la caché); pod install lo ajusta.
+          rm -f Podfile.lock
+          # Hasta 3 intentos con 60 s de espera si el CDN devuelve 429.
+          for intento in 1 2 3; do
+            if pod install --repo-update; then
+              break
+            fi
+            if [ "$intento" -eq 3 ]; then
+              echo "pod install ha fallado 3 veces"
+              exit 1
+            fi
+            echo "pod install ha fallado (intento $intento); reintento en 60 s"
+            sleep 60
+          done
         env:
           COCOAPODS_DISABLE_STATS: true
       - name: Build with xcodebuild
@@ -245,11 +271,37 @@ jobs:
           ruby-version: '3.2'
       - name: Install CocoaPods
         run: gem install cocoapods --no-document
+      # Caché de CocoaPods (2026-12-24): «pod install» fallaba a menudo con
+      # «429 Too Many Requests» del CDN (raw.githubusercontent.com). No hay
+      # Podfile.lock en el repo (se regenera aquí), así que la clave usa el
+      # Podfile y el pubspec.lock, que deciden qué pods se instalan.
+      - name: Cache CocoaPods
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cocoapods/repos
+            ~/Library/Caches/CocoaPods
+            apps/repara_pro/ios/Pods
+          key: ${{ runner.os }}-pods-repara_pro-${{ hashFiles('apps/repara_pro/ios/Podfile', 'apps/repara_pro/ios/Podfile.lock', 'apps/repara_pro/pubspec.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-pods-repara_pro-
       - name: Pod install
         working-directory: apps/repara_pro/ios
         run: |
-          rm -rf Pods Podfile.lock
-          pod install --repo-update
+          # Pods se conserva (viene de la caché); pod install lo ajusta.
+          rm -f Podfile.lock
+          # Hasta 3 intentos con 60 s de espera si el CDN devuelve 429.
+          for intento in 1 2 3; do
+            if pod install --repo-update; then
+              break
+            fi
+            if [ "$intento" -eq 3 ]; then
+              echo "pod install ha fallado 3 veces"
+              exit 1
+            fi
+            echo "pod install ha fallado (intento $intento); reintento en 60 s"
+            sleep 60
+          done
         env:
           COCOAPODS_DISABLE_STATS: true
       - name: Build with xcodebuild
