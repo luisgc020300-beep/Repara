@@ -105,11 +105,17 @@ class FiltrosDocumentosPro {
       trabajoId == null &&
       periodo.esTodo;
 
-  bool acepta(DocumentoConTrabajo x, {DateTime? ahora}) {
+  /// [nombres]: registroId → nombre del cliente (filtro por personas, ver
+  /// filtros_trabajo_pro.dart).
+  bool acepta(
+    DocumentoConTrabajo x, {
+    DateTime? ahora,
+    Map<String, String> nombres = const {},
+  }) {
     final d = x.documento;
     final t = x.trabajo;
     if (tipo != null && tipoDocumentoPro(d) != tipo) return false;
-    if (cliente != null && t.ref.casaNombre.trim() != cliente) return false;
+    if (!clienteAceptaPro(cliente, t, nombres)) return false;
     if (trabajoId != null && t.ref.registroId != trabajoId) return false;
     if (!periodo.esTodo) {
       final f = fechaFiltroDocumento(d);
@@ -141,24 +147,28 @@ class _DocumentosProScreenState extends State<DocumentosProScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Documentos')),
-      body: TrabajosProAgregadosBuilder(
-        builder: (context, todos, cargando) {
-          if (cargando) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          return _ListaDocumentos(
-            trabajos: todos.where((t) => t.registro != null).toList(),
-          );
-        },
+      body: NombresClienteProBuilder(
+        builder: (context, nombres) => TrabajosProAgregadosBuilder(
+          builder: (context, todos, cargando) {
+            if (cargando) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            return _ListaDocumentos(
+              trabajos: todos.where((t) => t.registro != null).toList(),
+              nombres: nombres,
+            );
+          },
+        ),
       ),
     );
   }
 }
 
 class _ListaDocumentos extends StatefulWidget {
-  const _ListaDocumentos({required this.trabajos});
+  const _ListaDocumentos({required this.trabajos, required this.nombres});
 
   final List<TrabajoProAgregado> trabajos;
+  final Map<String, String> nombres;
 
   @override
   State<_ListaDocumentos> createState() => _ListaDocumentosState();
@@ -271,7 +281,7 @@ class _ListaDocumentosState extends State<_ListaDocumentos> {
     final visibles = todos
         .where(
           (x) =>
-              _filtros.acepta(x) &&
+              _filtros.acepta(x, nombres: widget.nombres) &&
               _avanzados.aceptaImporte(x.documento.importe) &&
               _avanzados.aceptaFecha(fechaFiltroDocumento(x.documento)),
         )
@@ -338,15 +348,33 @@ class _ListaDocumentosState extends State<_ListaDocumentos> {
               key: const ValueKey('documentos-filtro-cliente'),
               icono: Icons.person_outline,
               etiqueta: 'Cliente',
-              valor: _filtros.cliente,
+              valor: etiquetaClientePro(
+                _filtros.cliente,
+                trabajos,
+                widget.nombres,
+              ),
               onTap: () async {
                 final o = await elegirOpcionFiltro<String>(
                   context,
                   titulo: 'Cliente',
-                  opciones: opcionesClientePro(trabajos),
+                  opciones: opcionesClientePro(
+                    trabajos,
+                    nombres: widget.nombres,
+                  ),
                   actual: _filtros.cliente,
                 );
-                if (o != null) setState(() => _filtros = _con(cliente: o.valor));
+                if (o == null) return;
+                setState(
+                  () => _filtros = _con(
+                    cliente: o.valor,
+                    trabajoId: trabajoTrasElegirClientePro(
+                      cliente: o.valor,
+                      trabajoId: _filtros.trabajoId,
+                      trabajos: trabajos,
+                      nombres: widget.nombres,
+                    ),
+                  ),
+                );
               },
             ),
             BotonFiltro(
@@ -360,13 +388,26 @@ class _ListaDocumentosState extends State<_ListaDocumentos> {
                 final o = await elegirOpcionFiltro<String>(
                   context,
                   titulo: 'Trabajo',
-                  opciones: opcionesTrabajoPro(trabajos),
+                  opciones: opcionesTrabajoPro(
+                    trabajos,
+                    cliente: _filtros.cliente,
+                    nombres: widget.nombres,
+                  ),
                   actual: _filtros.trabajoId,
                   textoBuscar: 'Buscar por referencia o título',
                 );
-                if (o != null) {
-                  setState(() => _filtros = _con(trabajoId: o.valor));
-                }
+                if (o == null) return;
+                setState(
+                  () => _filtros = _con(
+                    trabajoId: o.valor,
+                    cliente: clienteTrasElegirTrabajoPro(
+                      cliente: _filtros.cliente,
+                      trabajoId: o.valor,
+                      trabajos: trabajos,
+                      nombres: widget.nombres,
+                    ),
+                  ),
+                );
               },
             ),
             BotonFiltro(

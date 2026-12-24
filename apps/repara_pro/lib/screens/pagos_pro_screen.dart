@@ -88,6 +88,9 @@ class _PagosProScreenState extends State<PagosProScreen> {
   String? _trabajoId;
   PeriodoFiltro _periodo = PeriodoFiltro.todo;
   FiltrosAvanzados _avanzados = FiltrosAvanzados.vacio;
+  // registroId → nombre del cliente (filtro por personas); se refresca en
+  // cada build desde NombresClienteProBuilder.
+  Map<String, String> _nombres = const {};
 
   bool get _hayFiltros =>
       _cliente != null ||
@@ -103,7 +106,7 @@ class _PagosProScreenState extends State<PagosProScreen> {
   });
 
   bool _pasaFiltroTrabajo(TrabajoProAgregado t) =>
-      (_cliente == null || t.ref.casaNombre.trim() == _cliente) &&
+      clienteAceptaPro(_cliente, t, _nombres) &&
       (_trabajoId == null || t.ref.registroId == _trabajoId);
 
   void _irAEconomico() {
@@ -147,8 +150,10 @@ class _PagosProScreenState extends State<PagosProScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Pagos')),
-      body: TrabajosProAgregadosBuilder(
+      body: NombresClienteProBuilder(
+        builder: (context, nombres) => TrabajosProAgregadosBuilder(
         builder: (context, todos, cargando) {
+          _nombres = nombres;
           if (cargando) {
             return const Center(child: CircularProgressIndicator());
           }
@@ -188,6 +193,7 @@ class _PagosProScreenState extends State<PagosProScreen> {
           );
         },
       ),
+      ),
     );
   }
 
@@ -218,15 +224,24 @@ class _PagosProScreenState extends State<PagosProScreen> {
           key: const ValueKey('pagos-filtro-cliente'),
           icono: Icons.person_outline,
           etiqueta: 'Cliente',
-          valor: _cliente,
+          valor: etiquetaClientePro(_cliente, trabajos, _nombres),
           onTap: () async {
             final o = await elegirOpcionFiltro<String>(
               context,
               titulo: 'Cliente',
-              opciones: opcionesClientePro(trabajos),
+              opciones: opcionesClientePro(trabajos, nombres: _nombres),
               actual: _cliente,
             );
-            if (o != null) setState(() => _cliente = o.valor);
+            if (o == null) return;
+            setState(() {
+              _cliente = o.valor;
+              _trabajoId = trabajoTrasElegirClientePro(
+                cliente: _cliente,
+                trabajoId: _trabajoId,
+                trabajos: trabajos,
+                nombres: _nombres,
+              );
+            });
           },
         ),
         BotonFiltro(
@@ -240,11 +255,24 @@ class _PagosProScreenState extends State<PagosProScreen> {
             final o = await elegirOpcionFiltro<String>(
               context,
               titulo: 'Trabajo',
-              opciones: opcionesTrabajoPro(trabajos),
+              opciones: opcionesTrabajoPro(
+                trabajos,
+                cliente: _cliente,
+                nombres: _nombres,
+              ),
               actual: _trabajoId,
               textoBuscar: 'Buscar por referencia o título',
             );
-            if (o != null) setState(() => _trabajoId = o.valor);
+            if (o == null) return;
+            setState(() {
+              _trabajoId = o.valor;
+              _cliente = clienteTrasElegirTrabajoPro(
+                cliente: _cliente,
+                trabajoId: _trabajoId,
+                trabajos: trabajos,
+                nombres: _nombres,
+              );
+            });
           },
         ),
         if (!_pendiente)

@@ -113,6 +113,34 @@ void main() {
     expect(_texto(tester, boton), contains('Cliente | Casa Pérez'));
   });
 
+  testWidgets('elegir un trabajo rellena el cliente; Trabajo solo ofrece '
+      'los del cliente', (tester) async {
+    aplicarOverridesPro(await crearTrabajosPro(sufijo: 'enc'));
+    await montar(tester);
+    // Primero el trabajo: el cliente se rellena (sin nombre de cliente: el
+    // trabajo no viene de un cliente privado vinculado).
+    await tester.tap(find.byKey(const ValueKey('pagos-filtro-trabajo')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('T-7K3F · Caldera').last);
+    await tester.pumpAndSettle();
+    expect(
+      _texto(tester, find.byKey(const ValueKey('pagos-filtro-cliente'))),
+      contains('Sin nombre de cliente'),
+    );
+    // Con la vivienda Casa Ruiz elegida, Caldera (Casa Pérez) se limpia y
+    // Trabajo solo ofrece Baño.
+    await tester.tap(find.byKey(const ValueKey('pagos-filtro-cliente')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Casa Ruiz').last);
+    await tester.pumpAndSettle();
+    final trabajo = find.byKey(const ValueKey('pagos-filtro-trabajo'));
+    expect(_texto(tester, trabajo), isNot(contains('Caldera')));
+    await tester.tap(trabajo);
+    await tester.pumpAndSettle();
+    expect(find.text('T-9QD2 · Baño'), findsOneWidget);
+    expect(find.text('T-7K3F · Caldera'), findsNothing);
+  });
+
   testWidgets('Pendiente: trabajos con saldo, sin filtro de periodo', (
     tester,
   ) async {
