@@ -243,9 +243,16 @@ void main() {
       expect(find.text('Pago pendiente'), findsOneWidget);
       expect(find.textContaining('120,00 € · Desde el'), findsOneWidget);
 
-      // La tarjeta abre Pagos en la vista Pendiente.
-      await tester.tap(find.byKey(const ValueKey('inicio-pro-aviso-pago')));
+      // La tarjeta abre Pagos en la vista Pendiente. scrollUntilVisible
+      // para en cuanto la tarjeta se construye (puede estar aún bajo el
+      // borde de la pantalla, en la zona de caché): hay que traerla a la
+      // vista antes de tocarla.
+      final avisoPago = find.byKey(const ValueKey('inicio-pro-aviso-pago'));
+      await tester.ensureVisible(avisoPago);
       await tester.pumpAndSettle();
+      await tester.tap(avisoPago);
+      await tester.pumpAndSettle();
+      expect(find.byType(PagosProScreen), findsOneWidget);
       expect(
         tester.widget<PagosProScreen>(find.byType(PagosProScreen)).pendiente,
         isTrue,
