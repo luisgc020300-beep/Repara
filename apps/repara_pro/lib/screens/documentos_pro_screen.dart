@@ -605,10 +605,16 @@ class _FilaDocumento extends StatelessWidget {
                   ),
                   if (d.importe != null) ...[
                     const SizedBox(width: ReparaSpace.s2),
-                    Text(
-                      '${d.importe!.euros} €',
-                      maxLines: 1,
-                      style: ReparaText.amount(context),
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerRight,
+                        child: Text(
+                          '${d.importe!.euros} €',
+                          maxLines: 1,
+                          style: ReparaText.amount(context),
+                        ),
+                      ),
                     ),
                   ],
                 ],

@@ -265,7 +265,14 @@ class _BarraFiltrosState extends State<BarraFiltros> {
           },
         ),
         const SizedBox(height: ReparaSpace.s1),
-        Row(
+        // Wrap y no Row: con el texto grande en un móvil de 375 pt
+        // «Filtros avanzados» y «Limpiar» no caben en una línea y la Row se
+        // desbordaba (CI 2026-12-24); así el segundo baja a otra línea.
+        Wrap(
+          alignment: hayAvanzados
+              ? WrapAlignment.spaceBetween
+              : WrapAlignment.end,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             if (hayAvanzados)
               TextButton.icon(
@@ -276,10 +283,14 @@ class _BarraFiltrosState extends State<BarraFiltros> {
                 label: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(
-                      cuantos == 0
-                          ? 'Filtros avanzados'
-                          : 'Filtros avanzados ($cuantos)',
+                    Flexible(
+                      child: Text(
+                        cuantos == 0
+                            ? 'Filtros avanzados'
+                            : 'Filtros avanzados ($cuantos)',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                     Icon(
                       _abierto ? Icons.expand_less : Icons.expand_more,
@@ -288,7 +299,6 @@ class _BarraFiltrosState extends State<BarraFiltros> {
                   ],
                 ),
               ),
-            const Spacer(),
             TextButton.icon(
               key: widget.claveLimpiar ?? const ValueKey('filtros-limpiar'),
               onPressed: widget.hayFiltros
@@ -299,7 +309,11 @@ class _BarraFiltrosState extends State<BarraFiltros> {
                   : null,
               style: TextButton.styleFrom(foregroundColor: c.brand),
               icon: const Icon(Icons.refresh, size: 18),
-              label: Text(widget.textoLimpiar),
+              label: Text(
+                widget.textoLimpiar,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
           ],
         ),
