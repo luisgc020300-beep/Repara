@@ -1,10 +1,14 @@
 // Presupuestos de Pro (diseño 2026-12-22, sección 2.4).
+import 'package:cloud_firestore/cloud_firestore.dart' hide Type;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:repara_core/design_tokens.dart';
 import 'package:repara_core/presupuesto.dart';
 import 'package:repara_core/profesional.dart';
+import 'package:repara_core/registro.dart';
+import 'package:repara_pro/models/trabajo_profesional.dart';
+import 'package:repara_pro/screens/trabajo_profesional_sheet.dart';
 import 'package:repara_pro/screens/presupuesto_pro_detail_screen.dart';
 import 'package:repara_pro/screens/presupuestos_pro_screen.dart';
 import 'package:repara_pro/screens/registro_pro_detail_screen.dart';
@@ -142,7 +146,127 @@ void main() {
         find.byKey(const ValueKey('presupuestos-elegir-reg-calderac-7k3f')),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Ya hay un presupuesto aceptado'), findsOneWidget);
+      // Aceptado: abre directamente el formulario de cambio.
+      expect(find.text('Ya hay un presupuesto aceptado'), findsNothing);
+      expect(find.byType(BottomSheet), findsOneWidget);
     },
   );
+
+  test('la hoja ordena: sin presupuesto, aceptados, esperando', () {
+    TrabajoProAgregado t(String id, List<Presupuesto> ps) => TrabajoProAgregado(
+      ref: RegistroProRef(
+        casaId: 'c',
+        elementoId: 'e',
+        elementoNombre: '',
+        registroId: id,
+        registroTitulo: id,
+        casaNombre: 'C',
+      ),
+      presupuestos: ps,
+    );
+    final orden = ordenarParaNuevoPresupuesto([
+      t('esperando', [_p('a', EstadoPresupuesto.enviado)]),
+      t('aceptado', [_p('b', EstadoPresupuesto.aceptado)]),
+      t('sin', []),
+    ]);
+    expect(orden.map((x) => x.ref.registroId), ['sin', 'aceptado', 'esperando']);
+    expect(
+      estadoEnHojaNuevoPresupuesto(AccionNuevoPresupuesto.cambiar),
+      'Aceptado · crear cambio',
+    );
+  });
+
+  test('privados en la hoja: sin vincular y sin terminar', () {
+    TrabajoProfesional p(String id, EstadoTrabajoProfesional e, {bool vinculado = false}) =>
+        TrabajoProfesional(
+          id: id,
+          clienteId: 'cli',
+          clienteNombre: 'Ana',
+          titulo: id,
+          tipo: TipoRegistro.reparacion,
+          estado: e,
+          vinculo: vinculado
+              ? const RegistroProRef(
+                  casaId: 'c',
+                  elementoId: 'e',
+                  elementoNombre: '',
+                  registroId: 'r',
+                  registroTitulo: '',
+                  casaNombre: '',
+                )
+              : null,
+        );
+    expect(
+      privadosParaPresupuesto([
+        p('abierto', EstadoTrabajoProfesional.abierto),
+        p('terminado', EstadoTrabajoProfesional.terminado),
+        p('vinculado', EstadoTrabajoProfesional.enCurso, vinculado: true),
+      ]).map((x) => x.id),
+      ['abierto'],
+    );
+  });
+
+  Future<void> montarConPrivado(
+    WidgetTester tester,
+    String sufijo, {
+    double escala = 1,
+  }) async {
+    tester.view.physicalSize = const Size(375 * 3, 812 * 3);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final db = await crearTrabajosPro(sufijo: sufijo);
+    await db
+        .collection('profesionales')
+        .doc(uidPro)
+        .collection('trabajosPro')
+        .doc('priv-1')
+        .set({
+          'clienteId': 'cli-1',
+          'clienteNombre': 'Antonio',
+          'titulo': 'Persiana',
+          'tipo': 'reparacion',
+          'estado': 'abierto',
+          'createdAt': Timestamp.now(),
+        });
+    aplicarOverridesPro(db);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildReparaLightTheme(),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: TextScaler.linear(escala)),
+          child: child!,
+        ),
+        home: const PresupuestosProScreen(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('presupuestos-nuevo')));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('la hoja muestra el estado de cada trabajo y los privados', (
+    tester,
+  ) async {
+    await montarConPrivado(tester, 'hoja');
+    expect(find.text('Aceptado · crear cambio'), findsOneWidget);
+    expect(find.text('Esperando respuesta'), findsOneWidget);
+    expect(find.text('Clientes sin Repara Hogar'), findsOneWidget);
+    expect(find.text('Vincúlalo para enviarle el presupuesto'), findsOneWidget);
+
+    final privado = find.byKey(const ValueKey('presupuestos-privado-priv-1'));
+    await tester.ensureVisible(privado);
+    await tester.pumpAndSettle();
+    await tester.tap(privado);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byType(VincularHogarSheet), findsOneWidget);
+  });
+
+  testWidgets('la hoja a 375 pt y texto ×1,3 no se desborda', (tester) async {
+    await montarConPrivado(tester, 'hoja13', escala: 1.3);
+    expect(tester.takeException(), isNull);
+    expect(find.text('¿Para qué trabajo?'), findsOneWidget);
+  });
 }

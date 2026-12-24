@@ -537,7 +537,6 @@ String mensajeInvitacionAHogar({
 /// pendiente, ver invitarClienteAHogar) con el botón de compartir a la
 /// vista; el correo queda como opción para quien ya usa Repara, que recibe
 /// la invitación directamente en su app.
-@visibleForTesting
 class VincularHogarSheet extends StatefulWidget {
   const VincularHogarSheet({required this.trabajo, super.key});
 

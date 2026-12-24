@@ -14,6 +14,8 @@
 // presupuesto formal, los cambios y los pagos solo existen en trabajos
 // vinculados con Repara Hogar, así que se ofrece vincularlo. Presupuesto
 // formal sin vincular: segunda tanda (necesita servidor).
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:repara_core/design_tokens.dart';
 import 'package:repara_core/presupuesto.dart';
@@ -27,6 +29,8 @@ import 'package:repara_ui/ios_list.dart';
 import 'package:repara_ui/presupuestos_section.dart';
 import 'package:repara_ui/referencia_trabajo.dart';
 
+import '../models/trabajo_profesional.dart';
+import '../services/trabajo_profesional_service.dart';
 import 'filtros_trabajo_pro.dart';
 import 'presupuesto_pro_detail_screen.dart';
 import 'registro_pro_detail_screen.dart';
@@ -75,6 +79,49 @@ AccionNuevoPresupuesto accionNuevoPresupuesto(TrabajoProAgregado t) {
   };
 }
 
+/// Estado de un trabajo en la hoja «¿Para qué trabajo?» y su orden: sin
+/// presupuesto primero, luego aceptados (crear cambio), luego esperando
+/// respuesta (CEO, 2026-12-24).
+String estadoEnHojaNuevoPresupuesto(AccionNuevoPresupuesto a) => switch (a) {
+  AccionNuevoPresupuesto.crear => 'Sin presupuesto',
+  AccionNuevoPresupuesto.nuevaVersion => 'Rechazado · nueva versión',
+  AccionNuevoPresupuesto.cambiar => 'Aceptado · crear cambio',
+  AccionNuevoPresupuesto.esperando => 'Esperando respuesta',
+  AccionNuevoPresupuesto.abrirFicha => 'Borrador',
+};
+
+int _ordenEnHoja(AccionNuevoPresupuesto a) => switch (a) {
+  AccionNuevoPresupuesto.crear => 0,
+  AccionNuevoPresupuesto.nuevaVersion => 1,
+  AccionNuevoPresupuesto.cambiar => 2,
+  AccionNuevoPresupuesto.esperando => 3,
+  AccionNuevoPresupuesto.abrirFicha => 4,
+};
+
+/// Trabajos de la hoja, en su orden (estable dentro de cada estado).
+List<TrabajoProAgregado> ordenarParaNuevoPresupuesto(
+  List<TrabajoProAgregado> trabajos,
+) {
+  final indexados = [for (var i = 0; i < trabajos.length; i++) (i, trabajos[i])]
+    ..sort((a, b) {
+      final c = _ordenEnHoja(
+        accionNuevoPresupuesto(a.$2),
+      ).compareTo(_ordenEnHoja(accionNuevoPresupuesto(b.$2)));
+      return c != 0 ? c : a.$1.compareTo(b.$1);
+    });
+  return [for (final x in indexados) x.$2];
+}
+
+/// Trabajos privados que se pueden vincular para enviarles presupuesto:
+/// sin vincular todavía y sin terminar.
+List<TrabajoProfesional> privadosParaPresupuesto(
+  List<TrabajoProfesional> privados,
+) => privados
+    .where(
+      (p) => !p.estaVinculado && p.estado != EstadoTrabajoProfesional.terminado,
+    )
+    .toList();
+
 bool _activo(TrabajoProAgregado t) =>
     t.registro != null && RegistroService.esTrabajoActivo(t.registro!);
 
@@ -112,6 +159,26 @@ class _PresupuestosProScreenState extends State<PresupuestosProScreen> {
   FiltrosAvanzados _avanzados = FiltrosAvanzados.vacio;
   IndiceClientesPro _indice = IndiceClientesPro.vacio;
 
+  // Trabajos privados (clientes sin Repara Hogar) para la hoja de «Nuevo
+  // presupuesto».
+  StreamSubscription<List<TrabajoProfesional>>? _privadosSub;
+  List<TrabajoProfesional> _privados = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _privadosSub = TrabajoProfesionalService.streamTrabajos().listen(
+      (lista) => _privados = lista,
+      onError: (Object _) {},
+    );
+  }
+
+  @override
+  void dispose() {
+    _privadosSub?.cancel();
+    super.dispose();
+  }
+
   bool get _hayFiltros =>
       _filtro != _FiltroEstado.todos ||
       _cliente != null ||
@@ -126,7 +193,9 @@ class _PresupuestosProScreenState extends State<PresupuestosProScreen> {
   });
 
   Future<void> _nuevoPresupuesto(List<TrabajoProAgregado> trabajos) async {
-    final activos = trabajos.where(_activo).toList();
+    final activos = ordenarParaNuevoPresupuesto(
+      trabajos.where(_activo).toList(),
+    );
     final elegido = await showModalBottomSheet<_Eleccion>(
       context: context,
       isScrollControlled: true,
@@ -135,9 +204,17 @@ class _PresupuestosProScreenState extends State<PresupuestosProScreen> {
           top: Radius.circular(ReparaRadius.lg),
         ),
       ),
-      builder: (_) => _ElegirTrabajoSheet(trabajos: activos),
+      builder: (_) => _ElegirTrabajoSheet(
+        trabajos: activos,
+        privados: privadosParaPresupuesto(_privados),
+      ),
     );
     if (elegido == null || !mounted) return;
+    final privado = elegido.privado;
+    if (privado != null) {
+      await _vincular(privado);
+      return;
+    }
     final t = elegido.trabajo;
     if (t == null) {
       await _trabajoNuevo();
@@ -160,30 +237,49 @@ class _PresupuestosProScreenState extends State<PresupuestosProScreen> {
           presupuestoAnteriorId: t.presupuestos.first.id,
         );
       case AccionNuevoPresupuesto.esperando:
-        final abrir = await AppDialog.confirm(
+        final ver = await AppDialog.confirm(
           context,
           title: 'Esperando respuesta',
           message:
               'Este trabajo ya tiene un presupuesto enviado. Tu cliente '
               'tiene que aceptarlo o rechazarlo antes de mandar otro.',
           cancelLabel: 'Cerrar',
-          confirmLabel: 'Abrir trabajo',
+          confirmLabel: 'Ver presupuesto',
         );
-        if (abrir && mounted) _abrirFicha(context, t);
+        final enviado = t.presupuestos
+            .where((p) => p.estado == EstadoPresupuesto.enviado)
+            .firstOrNull;
+        if (ver && mounted && enviado != null) {
+          await Navigator.push<void>(
+            context,
+            MaterialPageRoute<void>(
+              builder: (_) => PresupuestoProDetailScreen(
+                registroId: t.ref.registroId,
+                presupuestoId: enviado.id,
+              ),
+            ),
+          );
+        }
       case AccionNuevoPresupuesto.cambiar:
-        final cambiar = await AppDialog.confirm(
-          context,
-          title: 'Ya hay un presupuesto aceptado',
-          message:
-              'Para añadir algo que no estaba previsto, propón un cambio '
-              'de presupuesto. Tu cliente tiene que aceptarlo.',
-          confirmLabel: 'Cambiar / ampliar',
-        );
-        if (cambiar && mounted) await _cambiarAmpliar(context, t);
+        // Ya aceptado: directamente el formulario de cambio (CEO,
+        // 2026-12-24); la hoja ya decía «Aceptado · crear cambio».
+        await _cambiarAmpliar(context, t);
       case AccionNuevoPresupuesto.abrirFicha:
         _abrirFicha(context, t);
     }
   }
+
+  Future<void> _vincular(TrabajoProfesional trabajo) =>
+      showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(ReparaRadius.lg),
+          ),
+        ),
+        builder: (_) => VincularHogarSheet(trabajo: trabajo),
+      );
 
   Future<void> _trabajoNuevo() async {
     final creado = await mostrarEditorTrabajoProfesional(context);
@@ -198,16 +294,7 @@ class _PresupuestosProScreenState extends State<PresupuestosProScreen> {
       confirmLabel: 'Vincular con Repara Hogar',
     );
     if (!vincular || !mounted) return;
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(ReparaRadius.lg),
-        ),
-      ),
-      builder: (_) => VincularHogarSheet(trabajo: creado),
-    );
+    await _vincular(creado);
   }
 
   @override
@@ -460,16 +547,19 @@ class _FilaPresupuesto extends StatelessWidget {
   }
 }
 
-/// Resultado de elegir trabajo: [trabajo] null = «+ Trabajo nuevo».
+/// Resultado de elegir en la hoja: un trabajo con Repara Hogar, uno
+/// privado (para vincularlo) o, sin ninguno, «+ Trabajo nuevo».
 class _Eleccion {
-  const _Eleccion(this.trabajo);
+  const _Eleccion({this.trabajo, this.privado});
   final TrabajoProAgregado? trabajo;
+  final TrabajoProfesional? privado;
 }
 
 class _ElegirTrabajoSheet extends StatefulWidget {
-  const _ElegirTrabajoSheet({required this.trabajos});
+  const _ElegirTrabajoSheet({required this.trabajos, required this.privados});
 
   final List<TrabajoProAgregado> trabajos;
+  final List<TrabajoProfesional> privados;
 
   @override
   State<_ElegirTrabajoSheet> createState() => _ElegirTrabajoSheetState();
@@ -478,17 +568,35 @@ class _ElegirTrabajoSheet extends StatefulWidget {
 class _ElegirTrabajoSheetState extends State<_ElegirTrabajoSheet> {
   String _busqueda = '';
 
+  bool _coincide(List<String> campos) {
+    final q = _busqueda.trim().toLowerCase();
+    return q.isEmpty || campos.any((s) => s.toLowerCase().contains(q));
+  }
+
   @override
   Widget build(BuildContext context) {
-    final q = _busqueda.trim().toLowerCase();
-    final visibles = widget.trabajos.where((t) {
-      if (q.isEmpty) return true;
-      return [
-        referenciaTrabajo(t.ref.registroId),
-        t.ref.registroTitulo,
-        t.ref.casaNombre,
-      ].any((s) => s.toLowerCase().contains(q));
-    }).toList();
+    final c = context.colors;
+    final textos = Theme.of(context).textTheme;
+    final visibles = widget.trabajos
+        .where(
+          (t) => _coincide([
+            referenciaTrabajo(t.ref.registroId),
+            t.ref.registroTitulo,
+            t.ref.casaNombre,
+          ]),
+        )
+        .toList();
+    final privados = widget.privados
+        .where((p) => _coincide([p.titulo, p.clienteNombre]))
+        .toList();
+    Widget seccion(String texto) => Padding(
+      padding: const EdgeInsets.fromLTRB(4, ReparaSpace.s4, 4, ReparaSpace.s2),
+      child: Text(
+        texto,
+        style: textos.titleSmall?.copyWith(color: c.ink),
+      ),
+    );
+
     return SafeArea(
       child: Padding(
         padding: EdgeInsets.only(
@@ -496,7 +604,7 @@ class _ElegirTrabajoSheetState extends State<_ElegirTrabajoSheet> {
         ),
         child: ConstrainedBox(
           constraints: BoxConstraints(
-            maxHeight: MediaQuery.of(context).size.height * 0.8,
+            maxHeight: MediaQuery.of(context).size.height * 0.85,
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -509,10 +617,7 @@ class _ElegirTrabajoSheetState extends State<_ElegirTrabajoSheet> {
                   ReparaSpace.s5,
                   ReparaSpace.s2,
                 ),
-                child: Text(
-                  '¿Para qué trabajo?',
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
+                child: Text('¿Para qué trabajo?', style: textos.titleLarge),
               ),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: ReparaSpace.s5),
@@ -534,38 +639,185 @@ class _ElegirTrabajoSheetState extends State<_ElegirTrabajoSheet> {
                         IosRow(
                           key: const ValueKey('presupuestos-trabajo-nuevo'),
                           icon: Icons.add,
-                          iconColor: context.colors.brand,
+                          iconColor: c.brand,
                           title: '+ Trabajo nuevo',
                           subtitle: 'Cliente y título',
                           onTap: () =>
-                              Navigator.pop(context, const _Eleccion(null)),
+                              Navigator.pop(context, const _Eleccion()),
                         ),
-                        for (final t in visibles)
-                          IosRow(
-                            key: ValueKey(
-                              'presupuestos-elegir-${t.ref.registroId}',
-                            ),
-                            icon: Icons.build_outlined,
-                            iconColor: context.colors.brand,
-                            title:
-                                '${referenciaTrabajo(t.ref.registroId)} · ${t.ref.registroTitulo}',
-                            subtitle: t.ref.casaNombre,
-                            onTap: () => Navigator.pop(context, _Eleccion(t)),
-                          ),
                       ],
                     ),
-                    if (widget.trabajos.isEmpty)
+                    if (visibles.isNotEmpty) ...[
+                      seccion('Con Repara Hogar'),
+                      _Grupo(
+                        children: [
+                          for (final t in visibles)
+                            _FilaTrabajoHoja(
+                              key: ValueKey(
+                                'presupuestos-elegir-${t.ref.registroId}',
+                              ),
+                              icono: Icons.build_outlined,
+                              titulo:
+                                  '${referenciaTrabajo(t.ref.registroId)} · ${t.ref.registroTitulo}',
+                              subtitulo: t.ref.casaNombre,
+                              estado: estadoEnHojaNuevoPresupuesto(
+                                accionNuevoPresupuesto(t),
+                              ),
+                              onTap: () =>
+                                  Navigator.pop(context, _Eleccion(trabajo: t)),
+                            ),
+                        ],
+                      ),
+                    ],
+                    if (privados.isNotEmpty) ...[
+                      seccion('Clientes sin Repara Hogar'),
+                      _Grupo(
+                        children: [
+                          for (final p in privados)
+                            _FilaTrabajoHoja(
+                              key: ValueKey('presupuestos-privado-${p.id}'),
+                              icono: Icons.person_outline,
+                              titulo: '${p.titulo} · ${p.clienteNombre}',
+                              subtitulo: 'Vincúlalo para enviarle el presupuesto',
+                              estado: 'Vincular',
+                              onTap: () =>
+                                  Navigator.pop(context, _Eleccion(privado: p)),
+                            ),
+                        ],
+                      ),
+                    ],
+                    if (widget.trabajos.isEmpty && widget.privados.isEmpty)
                       const EmptyHint(
                         message:
-                            'No tienes trabajos activos con Repara Hogar. '
-                            'Crea uno nuevo.',
+                            'No tienes trabajos activos. Crea uno nuevo.',
                         icon: Icons.info_outline,
+                      )
+                    else if (visibles.isEmpty && privados.isEmpty)
+                      const EmptyHint(
+                        message: 'Ningún trabajo con esa búsqueda.',
+                        icon: Icons.search_off,
                       ),
                   ],
                 ),
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Grupo extends StatelessWidget {
+  const _Grupo({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Material(
+      color: c.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(ReparaRadius.md),
+        side: BorderSide(color: c.border),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < children.length; i++) ...[
+            if (i > 0) Divider(height: 1, color: c.border),
+            children[i],
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Fila de la hoja: título y subtítulo a la izquierda y, a la derecha, una
+/// pastilla con el estado (qué pasará al elegirlo).
+class _FilaTrabajoHoja extends StatelessWidget {
+  const _FilaTrabajoHoja({
+    required this.icono,
+    required this.titulo,
+    required this.subtitulo,
+    required this.estado,
+    required this.onTap,
+    super.key,
+  });
+
+  final IconData icono;
+  final String titulo;
+  final String subtitulo;
+  final String estado;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final textos = Theme.of(context).textTheme;
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: ReparaSpace.s3,
+          vertical: 10,
+        ),
+        child: Row(
+          children: [
+            Icon(icono, size: 20, color: c.brand),
+            const SizedBox(width: ReparaSpace.s3),
+            Expanded(
+              flex: 3,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    titulo,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: textos.bodyLarge?.copyWith(color: c.ink),
+                  ),
+                  if (subtitulo.isNotEmpty)
+                    Text(
+                      subtitulo,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: textos.bodySmall?.copyWith(color: c.inkMuted),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(width: ReparaSpace.s2),
+            Flexible(
+              flex: 2,
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: c.brandTint,
+                    borderRadius: BorderRadius.circular(ReparaRadius.pill),
+                  ),
+                  child: Text(
+                    estado,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: textos.labelSmall?.copyWith(
+                      color: c.ink,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
