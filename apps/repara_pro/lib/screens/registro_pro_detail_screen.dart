@@ -804,7 +804,6 @@ class _FichaProState extends State<_FichaPro> {
           rol: RolEnTrabajo.profesional,
           registroCerrado: _cerrado,
           accionEnCabecera: false,
-          hayPresupuestoAceptado: registro.presupuesto != null,
         ),
         const SizedBox(height: 20),
         if (!_estadoControlado(registro.estado)) ...[
