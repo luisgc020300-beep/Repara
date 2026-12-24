@@ -34,7 +34,7 @@ void main() {
     );
     expect(
       tipoDocumentoPro(_d(origen: OrigenDocumento.finTrabajo)),
-      TipoDocumentoPro.fotosInformes,
+      TipoDocumentoPro.finTrabajo,
     );
     expect(
       tipoDocumentoPro(_d(tipo: TipoDocumento.factura)),
@@ -42,7 +42,24 @@ void main() {
     );
     expect(
       tipoDocumentoPro(_d(tipo: TipoDocumento.garantia)),
+      TipoDocumentoPro.garantia,
+    );
+    expect(
+      tipoDocumentoPro(_d(tipo: TipoDocumento.contrato)),
       TipoDocumentoPro.otro,
+    );
+    // Cada tipo tiene su etiqueta fija.
+    expect(
+      TipoDocumentoPro.values.map(etiquetaTipoDocumentoPro).toList(),
+      [
+        'FACTURA',
+        'JUSTIFICANTE',
+        'PRESUPUESTO',
+        'CAMBIO',
+        'GARANTÍA',
+        'FIN DE TRABAJO',
+        'OTRO',
+      ],
     );
   });
 
@@ -70,6 +87,10 @@ void main() {
     await montar(tester, 'a');
     expect(cuenta(tester), '2 documentos');
     expect(find.textContaining('T-7K3F · Casa Pérez'), findsOneWidget);
+    // Etiqueta de tipo + proveedor debajo, sin repetir el tipo.
+    expect(find.text('FACTURA'), findsOneWidget);
+    expect(find.text('Ferretería Sol'), findsOneWidget);
+    expect(find.text('PRESUPUESTO'), findsOneWidget);
     expect(find.textContaining('Subido por el cliente'), findsOneWidget);
     // Sin filtros, «Ver todos» está deshabilitado.
     final verTodos = tester.widget<TextButton>(
@@ -100,5 +121,29 @@ void main() {
     await tester.pumpAndSettle();
     expect(cuenta(tester), '1 documento');
     expect(find.textContaining('T-9QD2'), findsNothing);
+  });
+
+  testWidgets('a 375 pt y texto ×1,3 las filas no se desbordan', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(375 * 3, 812 * 3);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    aplicarOverridesPro(await crearTrabajosPro(sufijo: 'ancho'));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildReparaLightTheme(),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: const TextScaler.linear(1.3)),
+          child: child!,
+        ),
+        home: const DocumentosProScreen(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text('FACTURA'), findsOneWidget);
   });
 }

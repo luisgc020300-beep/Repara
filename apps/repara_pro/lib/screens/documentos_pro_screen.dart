@@ -21,33 +21,47 @@ import 'package:repara_ui/app_error.dart';
 import 'package:repara_ui/barra_filtros.dart';
 import 'package:repara_ui/documento_ficha.dart';
 import 'package:repara_ui/filtros_lista.dart';
-import 'package:repara_ui/ios_list.dart';
 import 'package:repara_ui/referencia_trabajo.dart';
 
 import 'filtros_trabajo_pro.dart';
 import 'trabajo_pro_agregado.dart';
 
-/// Tipos del filtro (diseño 2.5). «Factura de material» es una Factura
-/// subida por el cliente: no tiene tipo propio.
+/// Tipos del filtro y de la etiqueta de cada fila (CEO, 2026-12-24).
+/// «Factura de material» es una Factura subida por el cliente: no tiene
+/// tipo propio.
 enum TipoDocumentoPro {
+  factura,
+  justificante,
   presupuesto,
   cambio,
-  justificante,
-  factura,
-  fotosInformes,
+  garantia,
+  finTrabajo,
   otro,
 }
 
 String nombreTipoDocumentoPro(TipoDocumentoPro t) => switch (t) {
+  TipoDocumentoPro.factura => 'Factura',
+  TipoDocumentoPro.justificante => 'Justificante de pago',
   TipoDocumentoPro.presupuesto => 'Presupuesto',
   TipoDocumentoPro.cambio => 'Cambio',
-  TipoDocumentoPro.justificante => 'Justificante de pago',
-  TipoDocumentoPro.factura => 'Factura',
-  TipoDocumentoPro.fotosInformes => 'Fotos e informes',
+  TipoDocumentoPro.garantia => 'Garantía',
+  TipoDocumentoPro.finTrabajo => 'Fin de trabajo',
   TipoDocumentoPro.otro => 'Otro',
 };
 
-/// Tipo de filtro de un documento: primero por su origen (cambio, pago,
+/// Etiqueta fija en mayúsculas de cada fila: siempre la hay, también para
+/// los documentos manuales sin tipo («OTRO»).
+String etiquetaTipoDocumentoPro(TipoDocumentoPro t) => switch (t) {
+  TipoDocumentoPro.factura => 'FACTURA',
+  TipoDocumentoPro.justificante => 'JUSTIFICANTE',
+  TipoDocumentoPro.presupuesto => 'PRESUPUESTO',
+  TipoDocumentoPro.cambio => 'CAMBIO',
+  TipoDocumentoPro.garantia => 'GARANTÍA',
+  TipoDocumentoPro.finTrabajo => 'FIN DE TRABAJO',
+  TipoDocumentoPro.otro => 'OTRO',
+};
+
+/// Tipo de un documento: primero por su origen (cambio, pago,
 /// presupuesto, fin de trabajo) y, si es manual, por su tipo.
 TipoDocumentoPro tipoDocumentoPro(Documento d) {
   switch (d.origen) {
@@ -58,7 +72,9 @@ TipoDocumentoPro tipoDocumentoPro(Documento d) {
     case OrigenDocumento.presupuesto:
       return TipoDocumentoPro.presupuesto;
     case OrigenDocumento.finTrabajo:
-      return TipoDocumentoPro.fotosInformes;
+      return d.tipo == TipoDocumento.garantia
+          ? TipoDocumentoPro.garantia
+          : TipoDocumentoPro.finTrabajo;
     case OrigenDocumento.manual:
       break;
   }
@@ -66,8 +82,29 @@ TipoDocumentoPro tipoDocumentoPro(Documento d) {
     TipoDocumento.presupuesto => TipoDocumentoPro.presupuesto,
     TipoDocumento.justificante => TipoDocumentoPro.justificante,
     TipoDocumento.factura => TipoDocumentoPro.factura,
+    TipoDocumento.garantia => TipoDocumentoPro.garantia,
     _ => TipoDocumentoPro.otro,
   };
+}
+
+/// Lo que va debajo de la etiqueta: el proveedor o el concepto, sin
+/// repetir el tipo (que ya dice la etiqueta). null si no hay nada que
+/// añadir.
+String? conceptoDocumentoPro(Documento d) {
+  final proveedor = d.proveedor?.trim() ?? '';
+  if (proveedor.isNotEmpty) return proveedor;
+  final detalle = detalleDeOrigenDocumento(d);
+  if (detalle.isNotEmpty) return detalle;
+  final descripcion = d.descripcionTrabajo?.trim() ?? '';
+  if (d.origen == OrigenDocumento.manual && descripcion.isNotEmpty) {
+    return descripcion;
+  }
+  if (!esNombreArchivoTecnico(d.nombreArchivo)) {
+    final nombre = d.nombreArchivo.trim();
+    final punto = nombre.lastIndexOf('.');
+    return punto > 0 ? nombre.substring(0, punto) : nombre;
+  }
+  return null;
 }
 
 /// Fecha con la que se filtra por periodo: la del documento y, si no
@@ -466,37 +503,21 @@ class _ListaDocumentosState extends State<_ListaDocumentos> {
             ),
           ),
           const SizedBox(height: ReparaSpace.s2),
-          IosSection(
-            rows: [
-              for (final x in visibles)
-                _fila(context, x, textoSubidoPor(x.documento, miUid: miUid)),
-            ],
-          ),
+          for (final x in visibles)
+            _fila(context, x, textoSubidoPor(x.documento, miUid: miUid)),
         ],
       ],
     );
   }
 
-  IosRow _fila(BuildContext context, DocumentoConTrabajo x, String? subidoPor) {
+  Widget _fila(BuildContext context, DocumentoConTrabajo x, String? subidoPor) {
     final d = x.documento;
     final t = x.trabajo;
-    final fecha = fechaFiltroDocumento(d);
-    return IosRow(
+    return _FilaDocumento(
       key: ValueKey('documentos-doc-${d.id}'),
-      icon: Icons.insert_drive_file_outlined,
-      iconColor: context.colors.brand,
-      title: tituloVisibleDocumento(d),
-      subtitle: [
-        [
-          referenciaTrabajo(t.ref.registroId),
-          if (t.ref.casaNombre.isNotEmpty) t.ref.casaNombre,
-          if (fecha != null) fechaCortaEs(fecha),
-        ].join(' · '),
-        if (subidoPor != null) subidoPor,
-      ].join('\n'),
-      trailing: d.importe != null
-          ? Text('${d.importe!.euros} €', style: ReparaText.amount(context))
-          : null,
+      documento: d,
+      trabajo: t,
+      subidoPor: subidoPor,
       onTap: () => Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => DocumentoFichaScreen(
@@ -504,6 +525,107 @@ class _ListaDocumentosState extends State<_ListaDocumentos> {
             casaId: t.ref.casaId,
             subidoPor: subidoPor,
             verificarAcceso: verificarAccesoDocumento,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Fila de Documentos (CEO, 2026-12-24): etiqueta fija del tipo e importe
+/// a la derecha; debajo, el proveedor o concepto; abajo, en pequeño,
+/// «T-xxxx · casa · fecha» y quién lo subió.
+class _FilaDocumento extends StatelessWidget {
+  const _FilaDocumento({
+    required this.documento,
+    required this.trabajo,
+    required this.subidoPor,
+    required this.onTap,
+    super.key,
+  });
+
+  final Documento documento;
+  final TrabajoProAgregado trabajo;
+  final String? subidoPor;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final d = documento;
+    final t = trabajo;
+    final fecha = fechaFiltroDocumento(d);
+    final concepto = conceptoDocumentoPro(d);
+    final pie = [
+      referenciaTrabajo(t.ref.registroId),
+      if (t.ref.casaNombre.isNotEmpty) t.ref.casaNombre,
+      if (fecha != null) fechaCortaEs(fecha),
+    ].join(' · ');
+    final pequeno = Theme.of(
+      context,
+    ).textTheme.bodySmall?.copyWith(color: c.inkMuted);
+    return Card(
+      margin: const EdgeInsets.only(bottom: ReparaSpace.s2),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(ReparaSpace.s3),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: c.brandTint,
+                        borderRadius: BorderRadius.circular(ReparaRadius.pill),
+                      ),
+                      child: Text(
+                        etiquetaTipoDocumentoPro(tipoDocumentoPro(d)),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: c.ink,
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.4,
+                        ),
+                      ),
+                    ),
+                    ),
+                  ),
+                  if (d.importe != null) ...[
+                    const SizedBox(width: ReparaSpace.s2),
+                    Text(
+                      '${d.importe!.euros} €',
+                      maxLines: 1,
+                      style: ReparaText.amount(context),
+                    ),
+                  ],
+                ],
+              ),
+              if (concepto != null) ...[
+                const SizedBox(height: ReparaSpace.s1),
+                Text(
+                  concepto,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+              ],
+              const SizedBox(height: ReparaSpace.s1),
+              Text(pie, style: pequeno),
+              if (subidoPor != null) Text(subidoPor!, style: pequeno),
+            ],
           ),
         ),
       ),
