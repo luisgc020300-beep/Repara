@@ -94,7 +94,7 @@ class _PagosProScreenState extends State<PagosProScreen> {
   FiltrosAvanzados _avanzados = FiltrosAvanzados.vacio;
   // registroId → nombre del cliente (filtro por personas); se refresca en
   // cada build desde NombresClienteProBuilder.
-  Map<String, String> _nombres = const {};
+  IndiceClientesPro _indice = IndiceClientesPro.vacio;
 
   bool get _hayFiltros =>
       _cliente != null ||
@@ -110,7 +110,7 @@ class _PagosProScreenState extends State<PagosProScreen> {
   });
 
   bool _pasaFiltroTrabajo(TrabajoProAgregado t) =>
-      clienteAceptaPro(_cliente, t, _nombres) &&
+      _indice.acepta(_cliente, t) &&
       (_trabajoId == null || t.ref.registroId == _trabajoId);
 
   void _irAEconomico() {
@@ -157,11 +157,11 @@ class _PagosProScreenState extends State<PagosProScreen> {
       body: NombresClienteProBuilder(
         builder: (context, nombres) => TrabajosProAgregadosBuilder(
         builder: (context, todos, cargando) {
-          _nombres = nombres;
           if (cargando) {
             return const Center(child: CircularProgressIndicator());
           }
           final trabajos = todos.where((t) => t.registro != null).toList();
+          _indice = IndiceClientesPro(trabajos, nombres);
           return ListView(
             padding: const EdgeInsets.fromLTRB(16, ReparaSpace.s3, 16, 32),
             children: [
@@ -228,12 +228,11 @@ class _PagosProScreenState extends State<PagosProScreen> {
           key: const ValueKey('pagos-filtro-cliente'),
           icono: Icons.person_outline,
           etiqueta: 'Cliente',
-          valor: etiquetaClientePro(_cliente, trabajos, _nombres),
+          valor: _indice.etiqueta(_cliente),
           onTap: () async {
-            final o = await elegirOpcionFiltro<String>(
+            final o = await elegirClientePro(
               context,
-              titulo: 'Cliente',
-              opciones: opcionesClientePro(trabajos, nombres: _nombres),
+              indice: _indice,
               actual: _cliente,
             );
             if (o == null) return;
@@ -243,7 +242,7 @@ class _PagosProScreenState extends State<PagosProScreen> {
                 cliente: _cliente,
                 trabajoId: _trabajoId,
                 trabajos: trabajos,
-                nombres: _nombres,
+                indice: _indice,
               );
             });
           },
@@ -262,7 +261,7 @@ class _PagosProScreenState extends State<PagosProScreen> {
               opciones: opcionesTrabajoPro(
                 trabajos,
                 cliente: _cliente,
-                nombres: _nombres,
+                indice: _indice,
               ),
               actual: _trabajoId,
               textoBuscar: 'Buscar por referencia o título',
@@ -274,7 +273,7 @@ class _PagosProScreenState extends State<PagosProScreen> {
                 cliente: _cliente,
                 trabajoId: _trabajoId,
                 trabajos: trabajos,
-                nombres: _nombres,
+                indice: _indice,
               );
             });
           },
