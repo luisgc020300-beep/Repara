@@ -28,6 +28,7 @@ import 'package:repara_ui/presupuestos_section.dart';
 import 'package:repara_ui/referencia_trabajo.dart';
 
 import 'filtros_trabajo_pro.dart';
+import 'presupuesto_pro_detail_screen.dart';
 import 'registro_pro_detail_screen.dart';
 import 'trabajo_pro_agregado.dart';
 import 'trabajo_profesional_sheet.dart';
@@ -368,7 +369,17 @@ class _FilaPresupuesto extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: ReparaSpace.s2),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: () => _abrirFicha(context, trabajo),
+        // Abre el detalle del presupuesto; desde ahí, «Ver trabajo» lleva a
+        // la ficha (CEO, 2026-12-24).
+        onTap: () => Navigator.push<void>(
+          context,
+          MaterialPageRoute<void>(
+            builder: (_) => PresupuestoProDetailScreen(
+              registroId: trabajo.ref.registroId,
+              presupuestoId: p.id,
+            ),
+          ),
+        ),
         child: Padding(
           padding: const EdgeInsets.all(ReparaSpace.s3),
           child: Column(

@@ -21,6 +21,7 @@ import 'package:repara_core/documento_gate.dart';
 import 'package:repara_core/pago.dart';
 import 'package:repara_ui/app_error.dart';
 import 'package:repara_ui/barra_filtros.dart';
+import 'package:repara_ui/enlace_ver_trabajo.dart';
 import 'package:repara_ui/filtros_lista.dart';
 import 'package:repara_ui/ios_list.dart';
 import 'package:repara_ui/pago_detail_screen.dart';
@@ -133,6 +134,11 @@ class _PagosProScreenState extends State<PagosProScreen> {
         editable: false,
         pago: p.pago,
         verificarAcceso: verificarAccesoDocumento,
+        encabezado: EnlaceVerTrabajo(
+          registroId: p.trabajo.ref.registroId,
+          titulo: p.trabajo.ref.registroTitulo,
+          onTap: () => _abrirTrabajo(p.trabajo),
+        ),
       ),
     ),
   );

@@ -10,7 +10,7 @@
 // Professional" que pagos_section.dart/cambio_alcance_section.dart (la
 // pantalla hermana recién revisada): espaciados y radio de la hoja
 // tokenizados, mismo padding de tarjeta (ReparaSpace.s4) que _CambioCard.
-// _PresupuestoCard se mantiene como Card (no IosRow): título+estado,
+// PresupuestoCard se mantiene como Card (no IosRow): título+estado,
 // líneas de detalle, divisor, subtotal/IVA/total y botones de enviar o
 // aceptar/rechazar -- mucho más contenido del que un IosRow (icono+título+
 // subtítulo+trailing) puede representar; mismo criterio ya aplicado a
@@ -137,7 +137,7 @@ class PresupuestosSection extends StatelessWidget {
               )
             else
               ...presupuestos.map(
-                (p) => _PresupuestoCard(
+                (p) => PresupuestoCard(
                   casaId: casaId,
                   elementoId: elementoId,
                   registroId: registroId,
@@ -200,8 +200,11 @@ Future<void> mostrarEditorPresupuesto(
   );
 }
 
-class _PresupuestoCard extends StatefulWidget {
-  const _PresupuestoCard({
+/// Tarjeta de un presupuesto (estado, líneas, subtotal, IVA, total,
+/// observaciones, adjuntos y acciones según el rol). La usa la sección de
+/// la ficha y el detalle de presupuesto de Pro.
+class PresupuestoCard extends StatefulWidget {
+  const PresupuestoCard({
     required this.casaId,
     required this.elementoId,
     required this.registroId,
@@ -212,6 +215,7 @@ class _PresupuestoCard extends StatefulWidget {
     this.casaNombre,
     this.profesionalNombre,
     this.verificarAcceso,
+    super.key,
   });
 
   final String casaId;
@@ -226,10 +230,10 @@ class _PresupuestoCard extends StatefulWidget {
   final VerificarAccesoDocumento? verificarAcceso;
 
   @override
-  State<_PresupuestoCard> createState() => _PresupuestoCardState();
+  State<PresupuestoCard> createState() => PresupuestoCardState();
 }
 
-class _PresupuestoCardState extends State<_PresupuestoCard> {
+class PresupuestoCardState extends State<PresupuestoCard> {
   // Sin esto, un doble toque en una conexión lenta podía disparar dos
   // llamadas a responderPresupuesto/enviarPresupuesto antes de que el
   // StreamBuilder de arriba repintara con el nuevo estado y ocultara estos
