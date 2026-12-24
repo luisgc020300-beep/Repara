@@ -142,17 +142,17 @@ class FiltrosDocumentosPro {
       trabajoId == null &&
       periodo.esTodo;
 
-  /// [nombres]: registroId → nombre del cliente (filtro por personas, ver
-  /// filtros_trabajo_pro.dart).
+  /// [indice]: personas y viviendas para el filtro de cliente (ver
+  /// filtros_trabajo_pro.dart); sin él, el filtro de cliente no se aplica.
   bool acepta(
     DocumentoConTrabajo x, {
     DateTime? ahora,
-    Map<String, String> nombres = const {},
+    IndiceClientesPro? indice,
   }) {
     final d = x.documento;
     final t = x.trabajo;
     if (tipo != null && tipoDocumentoPro(d) != tipo) return false;
-    if (!clienteAceptaPro(cliente, t, nombres)) return false;
+    if (indice != null && !indice.acepta(cliente, t)) return false;
     if (trabajoId != null && t.ref.registroId != trabajoId) return false;
     if (!periodo.esTodo) {
       final f = fechaFiltroDocumento(d);
@@ -190,9 +190,10 @@ class _DocumentosProScreenState extends State<DocumentosProScreen> {
             if (cargando) {
               return const Center(child: CircularProgressIndicator());
             }
+            final trabajos = todos.where((t) => t.registro != null).toList();
             return _ListaDocumentos(
-              trabajos: todos.where((t) => t.registro != null).toList(),
-              nombres: nombres,
+              trabajos: trabajos,
+              indice: IndiceClientesPro(trabajos, nombres),
             );
           },
         ),
@@ -202,10 +203,10 @@ class _DocumentosProScreenState extends State<DocumentosProScreen> {
 }
 
 class _ListaDocumentos extends StatefulWidget {
-  const _ListaDocumentos({required this.trabajos, required this.nombres});
+  const _ListaDocumentos({required this.trabajos, required this.indice});
 
   final List<TrabajoProAgregado> trabajos;
-  final Map<String, String> nombres;
+  final IndiceClientesPro indice;
 
   @override
   State<_ListaDocumentos> createState() => _ListaDocumentosState();
@@ -318,7 +319,7 @@ class _ListaDocumentosState extends State<_ListaDocumentos> {
     final visibles = todos
         .where(
           (x) =>
-              _filtros.acepta(x, nombres: widget.nombres) &&
+              _filtros.acepta(x, indice: widget.indice) &&
               _avanzados.aceptaImporte(x.documento.importe) &&
               _avanzados.aceptaFecha(fechaFiltroDocumento(x.documento)),
         )
@@ -385,19 +386,11 @@ class _ListaDocumentosState extends State<_ListaDocumentos> {
               key: const ValueKey('documentos-filtro-cliente'),
               icono: Icons.person_outline,
               etiqueta: 'Cliente',
-              valor: etiquetaClientePro(
-                _filtros.cliente,
-                trabajos,
-                widget.nombres,
-              ),
+              valor: widget.indice.etiqueta(_filtros.cliente),
               onTap: () async {
-                final o = await elegirOpcionFiltro<String>(
+                final o = await elegirClientePro(
                   context,
-                  titulo: 'Cliente',
-                  opciones: opcionesClientePro(
-                    trabajos,
-                    nombres: widget.nombres,
-                  ),
+                  indice: widget.indice,
                   actual: _filtros.cliente,
                 );
                 if (o == null) return;
@@ -408,7 +401,7 @@ class _ListaDocumentosState extends State<_ListaDocumentos> {
                       cliente: o.valor,
                       trabajoId: _filtros.trabajoId,
                       trabajos: trabajos,
-                      nombres: widget.nombres,
+                      indice: widget.indice,
                     ),
                   ),
                 );
@@ -428,7 +421,7 @@ class _ListaDocumentosState extends State<_ListaDocumentos> {
                   opciones: opcionesTrabajoPro(
                     trabajos,
                     cliente: _filtros.cliente,
-                    nombres: widget.nombres,
+                    indice: widget.indice,
                   ),
                   actual: _filtros.trabajoId,
                   textoBuscar: 'Buscar por referencia o título',
@@ -441,7 +434,7 @@ class _ListaDocumentosState extends State<_ListaDocumentos> {
                       cliente: _filtros.cliente,
                       trabajoId: o.valor,
                       trabajos: trabajos,
-                      nombres: widget.nombres,
+                      indice: widget.indice,
                     ),
                   ),
                 );

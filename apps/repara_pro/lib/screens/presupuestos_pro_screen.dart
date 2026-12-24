@@ -110,7 +110,7 @@ class _PresupuestosProScreenState extends State<PresupuestosProScreen> {
   String? _cliente;
   String? _trabajoId;
   FiltrosAvanzados _avanzados = FiltrosAvanzados.vacio;
-  Map<String, String> _nombres = const {};
+  IndiceClientesPro _indice = IndiceClientesPro.vacio;
 
   bool get _hayFiltros =>
       _filtro != _FiltroEstado.todos ||
@@ -215,8 +215,8 @@ class _PresupuestosProScreenState extends State<PresupuestosProScreen> {
     return NombresClienteProBuilder(
       builder: (context, nombres) => TrabajosProAgregadosBuilder(
       builder: (context, todos, cargando) {
-        _nombres = nombres;
         final trabajos = todos.where((t) => t.registro != null).toList();
+        _indice = IndiceClientesPro(trabajos, nombres);
         return Scaffold(
           appBar: AppBar(title: const Text('Presupuestos')),
           floatingActionButton: cargando
@@ -254,7 +254,7 @@ class _PresupuestosProScreenState extends State<PresupuestosProScreen> {
         .where(
           (f) =>
               _pasaFiltro(_filtro, f.p.estado) &&
-              clienteAceptaPro(_cliente, f.t, _nombres) &&
+              _indice.acepta(_cliente, f.t) &&
               (_trabajoId == null || f.t.ref.registroId == _trabajoId) &&
               _avanzados.aceptaImporte(f.t.totalConCambios(f.p)) &&
               _avanzados.aceptaFecha(f.p.fechaEnvio ?? f.p.fechaCreacion),
@@ -305,12 +305,11 @@ class _PresupuestosProScreenState extends State<PresupuestosProScreen> {
               key: const ValueKey('presupuestos-filtro-cliente'),
               icono: Icons.person_outline,
               etiqueta: 'Cliente',
-              valor: etiquetaClientePro(_cliente, trabajos, _nombres),
+              valor: _indice.etiqueta(_cliente),
               onTap: () async {
-                final o = await elegirOpcionFiltro<String>(
+                final o = await elegirClientePro(
                   context,
-                  titulo: 'Cliente',
-                  opciones: opcionesClientePro(trabajos, nombres: _nombres),
+                  indice: _indice,
                   actual: _cliente,
                 );
                 if (o == null) return;
@@ -320,7 +319,7 @@ class _PresupuestosProScreenState extends State<PresupuestosProScreen> {
                     cliente: _cliente,
                     trabajoId: _trabajoId,
                     trabajos: trabajos,
-                    nombres: _nombres,
+                    indice: _indice,
                   );
                 });
               },
@@ -339,7 +338,7 @@ class _PresupuestosProScreenState extends State<PresupuestosProScreen> {
                   opciones: opcionesTrabajoPro(
                     trabajos,
                     cliente: _cliente,
-                    nombres: _nombres,
+                    indice: _indice,
                   ),
                   actual: _trabajoId,
                   textoBuscar: 'Buscar por referencia o título',
@@ -351,7 +350,7 @@ class _PresupuestosProScreenState extends State<PresupuestosProScreen> {
                     cliente: _cliente,
                     trabajoId: _trabajoId,
                     trabajos: trabajos,
-                    nombres: _nombres,
+                    indice: _indice,
                   );
                 });
               },

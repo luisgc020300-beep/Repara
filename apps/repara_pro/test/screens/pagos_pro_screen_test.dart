@@ -117,15 +117,15 @@ void main() {
       'los del cliente', (tester) async {
     aplicarOverridesPro(await crearTrabajosPro(sufijo: 'enc'));
     await montar(tester);
-    // Primero el trabajo: el cliente se rellena (sin nombre de cliente: el
-    // trabajo no viene de un cliente privado vinculado).
+    // Primero el trabajo: el cliente se rellena con su vivienda (no tiene
+    // cliente asignado: no viene de un cliente privado vinculado).
     await tester.tap(find.byKey(const ValueKey('pagos-filtro-trabajo')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('T-7K3F · Caldera').last);
     await tester.pumpAndSettle();
     expect(
       _texto(tester, find.byKey(const ValueKey('pagos-filtro-cliente'))),
-      contains('Sin nombre de cliente'),
+      contains('Casa Pérez'),
     );
     // Con la vivienda Casa Ruiz elegida, Caldera (Casa Pérez) se limpia y
     // Trabajo solo ofrece Baño.
