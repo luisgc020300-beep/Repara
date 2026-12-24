@@ -47,7 +47,6 @@ class CambiosAlcanceSection extends StatelessWidget {
     required this.rol,
     this.registroCerrado = false,
     this.accionEnCabecera = true,
-    this.hayPresupuestoAceptado = false,
     super.key,
   });
 
@@ -56,14 +55,10 @@ class CambiosAlcanceSection extends StatelessWidget {
   final String registroId;
   final RolEnTrabajo rol;
 
-  /// false en la ficha común de Pro (CEO, 2026-12-23): se crea desde el
-  /// botón fijo de abajo, no desde la cabecera de la sección. Con la
-  /// sección vacía queda un enlace dentro del estado vacío.
+  /// false en la ficha común de Pro (CEO, 2026-12-23): se crea solo desde
+  /// el botón fijo de abajo -- ni en la cabecera ni en el estado vacío
+  /// (CEO, 2026-12-24).
   final bool accionEnCabecera;
-
-  /// Para el enlace del estado vacío: solo se puede pedir un cambio sobre un
-  /// presupuesto ya aceptado.
-  final bool hayPresupuestoAceptado;
 
   /// true si el registro ya está terminado/archivado (auditoría de
   /// producto, octubre 2026): un registro cerrado no admite nuevas
@@ -102,21 +97,11 @@ class CambiosAlcanceSection extends StatelessWidget {
                   ),
               ],
             ),
-            if (cambios.isEmpty) ...[
+            if (cambios.isEmpty)
               const EmptyHint(
-                message: 'Sin cambios solicitados.',
+                message: 'Sin cambios de presupuesto.',
                 icon: Icons.rule_outlined,
-              ),
-              if (rol == RolEnTrabajo.profesional &&
-                  !registroCerrado &&
-                  !accionEnCabecera &&
-                  hayPresupuestoAceptado)
-                TextButton(
-                  key: const ValueKey('cambios-pedir-primero'),
-                  onPressed: () => _abrirFormulario(context),
-                  child: const Text('Pedir un cambio de presupuesto'),
-                ),
-            ]
+              )
             else
               ...cambios.map(
                 (c) => _CambioCard(

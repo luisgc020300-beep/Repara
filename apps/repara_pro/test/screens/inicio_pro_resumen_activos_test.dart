@@ -54,55 +54,25 @@ void main() {
     expect(r.diferencia, 950);
   });
 
-  group('Resumen de actividad de Inicio', () {
+  test('Resumen de Inicio: trabajos activos, terminados con saldo incluidos', () {
     final trabajos = [
       _t('enCurso', EstadoRegistro.enCurso, 1250, [500]),
       _t('cobro', EstadoRegistro.pendientePago, 300, [100]),
-      _t('terminado', EstadoRegistro.terminado, 9999, [9999]),
+      _t('terminadoConSaldo', EstadoRegistro.terminado, 400, [100]),
+      _t('terminadoPagado', EstadoRegistro.terminado, 9999, [9999]),
       _t('archivado', EstadoRegistro.archivado, 5000, [5000]),
     ];
-    final ahora = DateTime(2026, 12, 15);
-
-    test('este mes: las tres cifras cuadran sobre los trabajos del mes', () {
-      final r = ResumenActividadPro.de(
-        trabajos,
-        PeriodoInicioPro.esteMes,
-        ahora,
-      );
-      // Sin el archivado: 1250 + 300 + 9999 y 500 + 100 + 9999.
-      expect(r.presupuestado, 11549);
-      expect(r.cobrado, 10599);
-      expect(r.pendiente, r.presupuestado - r.cobrado);
-    });
-
-    test('mes anterior: ningún trabajo del periodo, todo a cero', () {
-      final r = ResumenActividadPro.de(
-        trabajos,
-        PeriodoInicioPro.mesAnterior,
-        ahora,
-      );
-      expect(r.presupuestado, 0);
-      expect(r.cobrado, 0);
-      expect(r.pendiente, 0);
-    });
-
-    test('el pendiente nunca es negativo', () {
-      final r = ResumenActividadPro.de(
-        [_t('demas', EstadoRegistro.terminado, 100, [150])],
-        PeriodoInicioPro.todo,
-        ahora,
-      );
-      expect(r.pendiente, 0);
-    });
-
-    test('rangos de periodo', () {
-      expect(
-        rangoPeriodoInicioPro(PeriodoInicioPro.ultimosTresMeses, ahora),
-        (DateTime(2026, 10), DateTime(2027)),
-      );
-      expect(rangoPeriodoInicioPro(PeriodoInicioPro.todo, ahora), (null, null));
-      expect(nombrePeriodoInicioPro(PeriodoInicioPro.esteMes), 'Este mes');
-    });
+    expect(
+      trabajosActivosInicioPro(trabajos).map((t) => t.ref.registroId),
+      ['enCurso', 'cobro', 'terminadoConSaldo'],
+    );
+    final r = ResumenActividadPro.de(trabajos);
+    expect(r.trabajos, 3);
+    expect(r.presupuestado, 1950);
+    expect(r.cobrado, 700);
+    // El mismo pendiente que el botón Pagos y Pagos > Pendiente.
+    expect(r.pendiente, 1250);
+    expect(subtituloPagosInicioPro(trabajos), '1.250,00 € pendiente');
   });
 
   group('Subtítulos vivos de los botones', () {

@@ -1,6 +1,6 @@
 // Ficha común de Pro (CEO, 2026-12-23): presupuestos y cambios se crean
-// desde el botón fijo; en la cabecera de la sección ya no hay botón y, si
-// está vacía, queda un enlace dentro del estado vacío.
+// solo desde el botón fijo: ni botón en la cabecera de la sección ni enlace
+// en el estado vacío (CEO, 2026-12-24).
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -29,7 +29,7 @@ void main() {
     CambioAlcanceService.debugFirestoreOverride = null;
   });
 
-  testWidgets('presupuestos vacíos: sin botón en cabecera, enlace en el vacío', (
+  testWidgets('presupuestos vacíos: sin botón ni enlace, solo el texto', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -45,29 +45,27 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Crear presupuesto'), findsNothing);
-    expect(find.text('Crear el primer presupuesto'), findsOneWidget);
+    expect(find.text('Crear el primer presupuesto'), findsNothing);
+    expect(find.text('Sin presupuestos todavía.'), findsOneWidget);
   });
 
-  testWidgets('cambios: el enlace solo sale con presupuesto aceptado', (
+  testWidgets('cambios vacíos: sin botón ni enlace, solo el texto', (
     tester,
   ) async {
-    Widget seccion(bool aceptado) => _app(
-      CambiosAlcanceSection(
-        casaId: 'c',
-        elementoId: 'e',
-        registroId: 'r',
-        rol: RolEnTrabajo.profesional,
-        accionEnCabecera: false,
-        hayPresupuestoAceptado: aceptado,
+    await tester.pumpWidget(
+      _app(
+        const CambiosAlcanceSection(
+          casaId: 'c',
+          elementoId: 'e',
+          registroId: 'r',
+          rol: RolEnTrabajo.profesional,
+          accionEnCabecera: false,
+        ),
       ),
     );
-    await tester.pumpWidget(seccion(false));
     await tester.pumpAndSettle();
     expect(find.text('Cambiar / ampliar'), findsNothing);
     expect(find.text('Pedir un cambio de presupuesto'), findsNothing);
-
-    await tester.pumpWidget(seccion(true));
-    await tester.pumpAndSettle();
-    expect(find.text('Pedir un cambio de presupuesto'), findsOneWidget);
+    expect(find.text('Sin cambios de presupuesto.'), findsOneWidget);
   });
 }

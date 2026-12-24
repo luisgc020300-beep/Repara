@@ -14,6 +14,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:repara_core/analytics_service.dart';
+import 'package:repara_core/cambio_alcance.dart';
 import 'package:repara_core/cita.dart';
 import 'package:repara_core/cita_service.dart';
 import 'package:repara_core/documento.dart';
@@ -23,11 +24,12 @@ import 'package:repara_core/historial_service.dart';
 import 'package:repara_core/invitacion.dart';
 import 'package:repara_core/invitacion_service.dart';
 import 'package:repara_core/profesional.dart';
+import 'package:repara_core/registro.dart';
 
 import 'package:repara_core/design_tokens.dart';
 import 'package:repara_ui/app_error.dart';
 import 'package:repara_ui/canjear_codigo_trabajo.dart';
-import 'package:repara_ui/filtros_lista.dart';
+import 'package:repara_ui/estado_registro_chip.dart' show estadoRegistroMostrado;
 import '../widgets/boton_ajustes_pro.dart';
 import '../widgets/boton_notificaciones_pro.dart';
 import 'package:repara_ui/ios_list.dart';
@@ -56,95 +58,55 @@ String mensajeExitoCanjePro(
       'Acéptalo en "Invitaciones pendientes", en Inicio.';
 }
 
-/// Periodos del «Resumen de actividad» -- los mismos rangos que Económico
-/// (control_economico_pro_tab.dart), sin «Este año».
-enum PeriodoInicioPro { esteMes, mesAnterior, ultimosTresMeses, todo }
-
-String nombrePeriodoInicioPro(PeriodoInicioPro p) => switch (p) {
-  PeriodoInicioPro.esteMes => 'Este mes',
-  PeriodoInicioPro.mesAnterior => 'Mes anterior',
-  PeriodoInicioPro.ultimosTresMeses => 'Últimos 3 meses',
-  PeriodoInicioPro.todo => 'Todo',
-};
-
-/// Rango [desde, hasta) del periodo; null en los dos extremos = sin límite.
-(DateTime?, DateTime?) rangoPeriodoInicioPro(
-  PeriodoInicioPro p,
-  DateTime ahora,
-) {
-  final inicioMes = DateTime(ahora.year, ahora.month);
-  return switch (p) {
-    PeriodoInicioPro.esteMes => (
-      inicioMes,
-      DateTime(ahora.year, ahora.month + 1),
-    ),
-    PeriodoInicioPro.mesAnterior => (
-      DateTime(ahora.year, ahora.month - 1),
-      inicioMes,
-    ),
-    PeriodoInicioPro.ultimosTresMeses => (
-      DateTime(ahora.year, ahora.month - 2),
-      DateTime(ahora.year, ahora.month + 1),
-    ),
-    PeriodoInicioPro.todo => (null, null),
-  };
-}
-
-/// Texto bajo el selector: deja claro que las tres cifras son de los
-/// trabajos del periodo.
-String etiquetaPeriodoInicioPro(PeriodoInicioPro p) => switch (p) {
-  PeriodoInicioPro.esteMes => 'Trabajos de este mes',
-  PeriodoInicioPro.mesAnterior => 'Trabajos del mes anterior',
-  PeriodoInicioPro.ultimosTresMeses => 'Trabajos de los últimos 3 meses',
-  PeriodoInicioPro.todo => 'Todos tus trabajos',
-};
-
-/// Cifras del «Resumen de actividad» de Inicio (CEO, 2026-12-23: las tres
-/// tienen que cuadrar siempre con el periodo). Se calculan sobre el mismo
-/// conjunto: los trabajos con fecha dentro del periodo («Todo» = todos los
-/// no archivados).
-/// - [presupuestado]: lo acordado de esos trabajos (presupuesto aceptado +
-///   cambios aprobados, TrabajoProAgregado.montoDebido).
-/// - [cobrado]: todo lo pagado de esos trabajos.
-/// - [pendiente]: presupuestado − cobrado, nunca negativo.
-/// Los trabajos privados (sin vincular) no llevan presupuesto aceptado ni
-/// pagos dentro de Repara: no suman. Pagos > Pendiente no cambia.
-class ResumenActividadPro {
-  const ResumenActividadPro({
-    required this.presupuestado,
-    required this.cobrado,
-  });
-
-  factory ResumenActividadPro.de(
-    List<TrabajoProAgregado> trabajos,
-    PeriodoInicioPro periodo,
-    DateTime ahora,
-  ) {
-    final (desde, hasta) = rangoPeriodoInicioPro(periodo, ahora);
-    bool dentro(DateTime f) =>
-        (desde == null || !f.isBefore(desde)) &&
-        (hasta == null || f.isBefore(hasta));
-    final delPeriodo = trabajos.where(
+/// Trabajos activos del Resumen de Inicio (CEO, 2026-12-24): no
+/// archivados y abiertos, o terminados que aún tienen saldo por cobrar. Lo
+/// de otros meses se ve en Económico.
+List<TrabajoProAgregado> trabajosActivosInicioPro(
+  List<TrabajoProAgregado> trabajos,
+) => trabajos
+    .where(
       (t) =>
           t.registro != null &&
           t.columna != ColumnaTableroPro.archivado &&
-          dentro(t.registro!.fecha),
-    );
+          (t.columna != ColumnaTableroPro.terminado ||
+              (t.saldoPendiente ?? 0) > 0),
+    )
+    .toList();
+
+/// Cifras del «Resumen» de Inicio, sobre los trabajos activos
+/// ([trabajosActivosInicioPro]):
+/// - [presupuestado]: lo acordado (presupuesto aceptado + cambios
+///   aprobados, TrabajoProAgregado.montoDebido).
+/// - [cobrado]: lo pagado de esos trabajos.
+/// - [pendiente]: lo mismo que el botón Pagos y Pagos > Pendiente
+///   (trabajosConSaldoPro): la suma de los saldos por cobrar.
+class ResumenActividadPro {
+  const ResumenActividadPro({
+    required this.trabajos,
+    required this.presupuestado,
+    required this.cobrado,
+    required this.pendiente,
+  });
+
+  factory ResumenActividadPro.de(List<TrabajoProAgregado> todos) {
+    final activos = trabajosActivosInicioPro(todos);
     return ResumenActividadPro(
-      presupuestado: delPeriodo.fold<double>(
+      trabajos: activos.length,
+      presupuestado: activos.fold<double>(
         0,
         (acc, t) => acc + (t.montoDebido ?? 0),
       ),
-      cobrado: delPeriodo.fold<double>(0, (acc, t) => acc + t.totalPagado),
+      cobrado: activos.fold<double>(0, (acc, t) => acc + t.totalPagado),
+      pendiente: trabajosConSaldoPro(
+        todos,
+      ).fold<double>(0, (acc, t) => acc + t.saldoPendiente!),
     );
   }
 
+  final int trabajos;
   final double presupuestado;
   final double cobrado;
-  double get pendiente {
-    final p = presupuestado - cobrado;
-    return p > 0.009 ? p : 0;
-  }
+  final double pendiente;
 }
 
 /// Subtítulo vivo del botón Citas: «Hoy: N · próxima HH:MM», «Hoy: N» si
@@ -197,7 +159,9 @@ class InicioProTab extends StatefulWidget {
 
 class _InicioProTabState extends State<InicioProTab> {
   final _scrollCtrl = ScrollController();
-  PeriodoInicioPro _periodo = PeriodoInicioPro.esteMes;
+  // Una sola suscripción a la agenda para el botón Citas y para «Necesita
+  // tu atención».
+  late final Stream<List<Cita>> _citas = CitaService.streamCitas();
 
   @override
   void dispose() {
@@ -213,21 +177,6 @@ class _InicioProTabState extends State<InicioProTab> {
     final resultado = await pedirYCanjearCodigoTrabajo(context);
     if (resultado == null || !mounted) return;
     AppError.showSuccess(context, mensajeExitoCanjePro(resultado));
-  }
-
-  Future<void> _elegirPeriodo() async {
-    final o = await elegirOpcionFiltro<PeriodoInicioPro>(
-      context,
-      titulo: 'Periodo',
-      actual: _periodo,
-      opciones: [
-        for (final p in PeriodoInicioPro.values)
-          OpcionFiltro(p, nombrePeriodoInicioPro(p)),
-      ],
-    );
-    final elegido = o?.valor;
-    if (elegido == null || !mounted) return;
-    setState(() => _periodo = elegido);
   }
 
   @override
@@ -267,20 +216,16 @@ class _InicioProTabState extends State<InicioProTab> {
       body: Stack(
         children: [
           TrabajosProAgregadosBuilder(
-            builder: (context, trabajos, cargando) => ListView(
+            builder: (context, trabajos, cargando) => StreamBuilder<List<Cita>>(
+            stream: _citas,
+            builder: (context, citasSnapshot) => ListView(
               controller: _scrollCtrl,
               padding: const EdgeInsets.only(bottom: 24),
               children: [
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, ReparaSpace.s4, 16, 0),
                   child: _ResumenActividad(
-                    resumen: ResumenActividadPro.de(
-                      trabajos,
-                      _periodo,
-                      DateTime.now(),
-                    ),
-                    periodo: _periodo,
-                    onElegirPeriodo: _elegirPeriodo,
+                    resumen: ResumenActividadPro.de(trabajos),
                   ),
                 ),
                   Padding(
@@ -291,6 +236,7 @@ class _InicioProTabState extends State<InicioProTab> {
                         _MenuAccesos(
                           trabajos: trabajos,
                           cargando: cargando,
+                          citas: citasSnapshot.data,
                         ),
                         const SizedBox(height: ReparaSpace.s4),
                         _FilaCodigoCliente(onTap: _canjearCodigo),
@@ -324,6 +270,7 @@ class _InicioProTabState extends State<InicioProTab> {
                         _NecesitaAtencion(
                           trabajos: trabajos,
                           cargando: cargando,
+                          citas: citasSnapshot.data ?? const [],
                         ),
                         const SizedBox(height: ReparaSpace.s5),
                         Text(
@@ -337,6 +284,7 @@ class _InicioProTabState extends State<InicioProTab> {
                   ),
                 ],
               ),
+            ),
             ),
             ScrollToTopButton(scrollController: _scrollCtrl),
           ],
@@ -352,6 +300,7 @@ class _UnaLinea extends StatelessWidget {
     this.texto, {
     this.style,
     this.alignment = Alignment.centerLeft,
+    super.key,
   });
 
   final String texto;
@@ -410,15 +359,9 @@ class _IconoCirculo extends StatelessWidget {
 }
 
 class _ResumenActividad extends StatelessWidget {
-  const _ResumenActividad({
-    required this.resumen,
-    required this.periodo,
-    required this.onElegirPeriodo,
-  });
+  const _ResumenActividad({required this.resumen});
 
   final ResumenActividadPro resumen;
-  final PeriodoInicioPro periodo;
-  final VoidCallback onElegirPeriodo;
 
   @override
   Widget build(BuildContext context) {
@@ -448,51 +391,15 @@ class _ResumenActividad extends StatelessWidget {
               const SizedBox(width: ReparaSpace.s2),
               Expanded(
                 child: _UnaLinea(
-                  'Resumen de actividad',
+                  'Trabajos activos (${resumen.trabajos})',
+                  key: const ValueKey('inicio-pro-resumen-titulo'),
                   style: Theme.of(context).textTheme.titleSmall?.copyWith(
                     color: c.ink,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
               ),
-              const SizedBox(width: ReparaSpace.s2),
-              Material(
-                color: c.surfaceMuted,
-                borderRadius: BorderRadius.circular(ReparaRadius.pill),
-                child: InkWell(
-                  key: const ValueKey('inicio-pro-periodo'),
-                  borderRadius: BorderRadius.circular(ReparaRadius.pill),
-                  onTap: onElegirPeriodo,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 6, 6, 6),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          nombrePeriodoInicioPro(periodo),
-                          maxLines: 1,
-                          style: Theme.of(context).textTheme.labelMedium
-                              ?.copyWith(color: c.ink),
-                        ),
-                        Icon(Icons.expand_more, size: 18, color: c.ink),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
             ],
-          ),
-          Padding(
-            padding: const EdgeInsets.only(left: 28, top: 2),
-            child: Text(
-              etiquetaPeriodoInicioPro(periodo),
-              key: const ValueKey('inicio-pro-periodo-etiqueta'),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(
-                context,
-              ).textTheme.bodySmall?.copyWith(color: c.inkMuted),
-            ),
           ),
           const SizedBox(height: ReparaSpace.s3),
           IntrinsicHeight(
@@ -528,6 +435,24 @@ class _ResumenActividad extends StatelessWidget {
                   ),
                 ),
               ],
+            ),
+          ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              key: const ValueKey('inicio-pro-ver-economico'),
+              onPressed: () => ReparaProShellScreen.irAPestana(
+                ReparaProShellScreen.pestanaEconomico,
+              ),
+              style: TextButton.styleFrom(
+                foregroundColor: Theme.of(context).brightness == Brightness.dark
+                    ? c.ink
+                    : c.brand,
+                textStyle: Theme.of(context).textTheme.bodySmall,
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                visualDensity: VisualDensity.compact,
+              ),
+              child: const Text('Ver por meses en Económico'),
             ),
           ),
         ],
@@ -590,19 +515,23 @@ class _CifraResumen extends StatelessWidget {
 /// pantalla y lleva en el subtítulo un dato vivo; mientras ese dato no ha
 /// cargado, la frase fija de la referencia.
 class _MenuAccesos extends StatefulWidget {
-  const _MenuAccesos({required this.trabajos, required this.cargando});
+  const _MenuAccesos({
+    required this.trabajos,
+    required this.cargando,
+    required this.citas,
+  });
 
   final List<TrabajoProAgregado> trabajos;
   final bool cargando;
+
+  /// null mientras la agenda no ha cargado.
+  final List<Cita>? citas;
 
   @override
   State<_MenuAccesos> createState() => _MenuAccesosState();
 }
 
 class _MenuAccesosState extends State<_MenuAccesos> {
-  // Una sola suscripción, no una nueva cada vez que cambian los trabajos.
-  late final Stream<List<Cita>> _citas = CitaService.streamCitas();
-
   // Documentos: una consulta por trabajo, la misma que Documentos
   // (documentos_pro_screen.dart) -- el profesional no puede listar más.
   final Map<String, StreamSubscription<List<Documento>>> _docSubs = {};
@@ -694,17 +623,14 @@ class _MenuAccesosState extends State<_MenuAccesos> {
             : 'Gestiona tus presupuestos',
         onTap: () => abrir(const PresupuestosProScreen()),
       ),
-      StreamBuilder<List<Cita>>(
-        stream: _citas,
-        builder: (context, snapshot) => _BotonAcceso(
-          key: const ValueKey('inicio-pro-menu-citas'),
-          icon: Icons.event_available_outlined,
-          titulo: 'Citas',
-          subtitulo: snapshot.hasData
-              ? subtituloCitasInicioPro(snapshot.data!, DateTime.now())
-              : 'Consulta y organiza tus citas',
-          onTap: () => abrir(const CitasProScreen()),
-        ),
+      _BotonAcceso(
+        key: const ValueKey('inicio-pro-menu-citas'),
+        icon: Icons.event_available_outlined,
+        titulo: 'Citas',
+        subtitulo: widget.citas != null
+            ? subtituloCitasInicioPro(widget.citas!, DateTime.now())
+            : 'Consulta y organiza tus citas',
+        onTap: () => abrir(const CitasProScreen()),
       ),
       _BotonAcceso(
         key: const ValueKey('inicio-pro-menu-pagos'),
@@ -901,6 +827,151 @@ class _FilaCodigoCliente extends StatelessWidget {
   }
 }
 
+/// Motivos de «Necesita tu atención», del más urgente al menos (CEO,
+/// 2026-12-24). Cada uno dice qué falta y lleva a donde se resuelve.
+enum TipoMotivoAtencionPro {
+  citaSinConfirmar,
+  finSinConfirmar,
+  teDebenTerminado,
+  cambioEnviado,
+  presupuestoEsperando,
+  aceptadoSinCita,
+  teDeben,
+}
+
+class MotivoAtencionPro {
+  const MotivoAtencionPro(this.tipo, this.texto, {this.cita});
+
+  final TipoMotivoAtencionPro tipo;
+  final String texto;
+
+  /// La cita a confirmar ([TipoMotivoAtencionPro.citaSinConfirmar]).
+  final Cita? cita;
+}
+
+DateTime _soloFecha(DateTime d) => DateTime(d.year, d.month, d.day);
+
+/// Lo que necesita la atención del profesional en [t], del más urgente al
+/// menos, con el estado DERIVADO de la ficha (estadoRegistroMostrado: con
+/// presupuesto aceptado, «En curso» aunque el guardado siga en «Nuevo»).
+/// - Una cita de este trabajo, de hoy en adelante, que el cliente aún no
+///   ha confirmado (o a la que propuso otra fecha).
+/// - Marcado como terminado y esperando que el cliente lo confirme.
+/// - Terminado con saldo: «Te deben X €».
+/// - Un cambio de presupuesto enviado sin respuesta.
+/// - Un presupuesto enviado sin respuesta.
+/// - Aceptado, sin pagos y sin ninguna cita por delante: hay que poner
+///   fecha para empezar. Un trabajo con pagos nunca está «sin empezar».
+/// - En curso con algún pago y aún saldo: «Te deben X €».
+List<MotivoAtencionPro> motivosAtencionPro(
+  TrabajoProAgregado t,
+  List<Cita> citas,
+  DateTime ahora,
+) {
+  final r = t.registro;
+  if (r == null || t.columna == ColumnaTableroPro.archivado) return const [];
+  final estado = estadoRegistroMostrado(r);
+  final hoy = _soloFecha(ahora);
+  final saldo = t.saldoPendiente ?? 0;
+  final terminado =
+      estado == EstadoRegistro.pendientePago ||
+      estado == EstadoRegistro.terminado;
+  final citasVivas =
+      citas
+          .where(
+            (c) =>
+                c.registroId == t.ref.registroId &&
+                !c.completada &&
+                c.estado != EstadoCita.rechazada &&
+                !_soloFecha(c.fecha).isBefore(hoy),
+          )
+          .toList()
+        ..sort((a, b) => a.fecha.compareTo(b.fecha));
+  final motivos = <MotivoAtencionPro>[];
+
+  final sinConfirmar = citasVivas.where(
+    (c) =>
+        c.estado == EstadoCita.pendienteConfirmacion ||
+        c.estado == EstadoCita.contrapropuestaPropietario,
+  );
+  if (!terminado && sinConfirmar.isNotEmpty) {
+    final c = sinConfirmar.first;
+    motivos.add(
+      MotivoAtencionPro(
+        TipoMotivoAtencionPro.citaSinConfirmar,
+        'Cita del ${DateFormat('d MMM', 'es_ES').format(c.fecha)} sin confirmar',
+        cita: c,
+      ),
+    );
+  }
+  if (estado == EstadoRegistro.pendienteConfirmacion) {
+    motivos.add(
+      const MotivoAtencionPro(
+        TipoMotivoAtencionPro.finSinConfirmar,
+        'Esperando que el cliente confirme el final',
+      ),
+    );
+  }
+  if (terminado && saldo > 0.009) {
+    motivos.add(
+      MotivoAtencionPro(
+        TipoMotivoAtencionPro.teDebenTerminado,
+        'Te deben ${saldo.euros} €',
+      ),
+    );
+  }
+  if (!terminado &&
+      t.cambiosAlcance.any((c) => c.estado == EstadoCambioAlcance.pendiente)) {
+    motivos.add(
+      const MotivoAtencionPro(
+        TipoMotivoAtencionPro.cambioEnviado,
+        'Esperando que el cliente acepte el cambio',
+      ),
+    );
+  }
+  if (t.presupuestoEsperandoRespuesta) {
+    motivos.add(
+      const MotivoAtencionPro(
+        TipoMotivoAtencionPro.presupuestoEsperando,
+        'Presupuesto esperando respuesta del cliente',
+      ),
+    );
+  }
+  final aceptado = t.presupuestoAceptado != null || r.presupuesto != null;
+  final enMarcha =
+      estado == EstadoRegistro.nuevo ||
+      estado == EstadoRegistro.presupuestado ||
+      estado == EstadoRegistro.enCurso;
+  if (aceptado &&
+      enMarcha &&
+      t.pagos.isEmpty &&
+      r.fechaFinalizacionPro == null &&
+      citasVivas.isEmpty) {
+    motivos.add(
+      const MotivoAtencionPro(
+        TipoMotivoAtencionPro.aceptadoSinCita,
+        'Aceptado · pon fecha para empezar',
+      ),
+    );
+  }
+  if (!terminado && t.pagos.isNotEmpty && saldo > 0.009) {
+    motivos.add(
+      MotivoAtencionPro(TipoMotivoAtencionPro.teDeben, 'Te deben ${saldo.euros} €'),
+    );
+  }
+  return motivos;
+}
+
+/// «Casa · motivo» y, si hay más, «+N más».
+String subtituloAtencionPro(String casa, List<MotivoAtencionPro> motivos) {
+  final partes = [
+    if (casa.trim().isNotEmpty) casa.trim(),
+    motivos.first.texto,
+    if (motivos.length > 1) '+${motivos.length - 1} más',
+  ];
+  return partes.join(' · ');
+}
+
 /// Un aviso de «Necesita tu atención».
 class _Aviso {
   const _Aviso({
@@ -918,97 +989,92 @@ class _Aviso {
   final Key? clave;
 }
 
-/// Reúne lo que de verdad requiere una acción del profesional -- sin
-/// duplicar avisos: cada trabajo aparece como mucho una vez, con el motivo
-/// más urgente (ver el orden de comprobación abajo). Se ven los 3 primeros
-/// y, si hay saldo pendiente, la tarjeta «Pago pendiente» con el total de
-/// Pagos > Pendiente. «Ver todo» lleva a Trabajos.
-class _NecesitaAtencion extends StatelessWidget {
-  const _NecesitaAtencion({required this.trabajos, required this.cargando});
+IconData _iconoMotivo(TipoMotivoAtencionPro t) => switch (t) {
+  TipoMotivoAtencionPro.citaSinConfirmar => Icons.event_busy_outlined,
+  TipoMotivoAtencionPro.finSinConfirmar => Icons.fact_check_outlined,
+  TipoMotivoAtencionPro.teDebenTerminado => Icons.payments_outlined,
+  TipoMotivoAtencionPro.cambioEnviado => Icons.swap_horiz,
+  TipoMotivoAtencionPro.presupuestoEsperando => Icons.hourglass_top_outlined,
+  TipoMotivoAtencionPro.aceptadoSinCita => Icons.event_outlined,
+  TipoMotivoAtencionPro.teDeben => Icons.payments_outlined,
+};
 
-  static const maxTrabajosVisibles = 3;
+/// Un aviso por trabajo, con su motivo más urgente y «+N más»; los
+/// trabajos más urgentes primero. Se ven los [maxVisibles] primeros y
+/// «Ver todo» lleva a Trabajos.
+class _NecesitaAtencion extends StatelessWidget {
+  const _NecesitaAtencion({
+    required this.trabajos,
+    required this.cargando,
+    required this.citas,
+  });
+
+  static const maxVisibles = 5;
 
   final List<TrabajoProAgregado> trabajos;
   final bool cargando;
+  final List<Cita> citas;
+
+  void _resolver(
+    BuildContext context,
+    TrabajoProAgregado t,
+    MotivoAtencionPro m,
+  ) {
+    switch (m.tipo) {
+      case TipoMotivoAtencionPro.citaSinConfirmar:
+        abrirCitaPro(context, m.cita!);
+      case TipoMotivoAtencionPro.aceptadoSinCita:
+        mostrarEditorCita(context, trabajo: t.ref);
+      case TipoMotivoAtencionPro.teDebenTerminado:
+      case TipoMotivoAtencionPro.teDeben:
+        Navigator.push<void>(
+          context,
+          MaterialPageRoute<void>(
+            builder: (_) =>
+                PagosProScreen(pendiente: true, trabajoId: t.ref.registroId),
+          ),
+        );
+      case TipoMotivoAtencionPro.finSinConfirmar:
+      case TipoMotivoAtencionPro.cambioEnviado:
+      case TipoMotivoAtencionPro.presupuestoEsperando:
+        Navigator.push<void>(
+          context,
+          MaterialPageRoute<void>(
+            builder: (_) => RegistroProDetailScreen(
+              casaId: t.ref.casaId,
+              elementoId: t.ref.elementoId,
+              registroId: t.ref.registroId,
+            ),
+          ),
+        );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final avisosTrabajo = <_Aviso>[];
-    _Aviso? avisoPago;
-    if (!cargando) {
-      for (final t in trabajos) {
-        final String? motivo;
-        final IconData icono;
-        if (t.presupuestoEsperandoRespuesta) {
-          motivo = 'Presupuesto esperando respuesta del cliente';
-          icono = Icons.hourglass_top_outlined;
-        } else if (t.columna == ColumnaTableroPro.aprobadoPorEmpezar) {
-          motivo = 'Aprobado, todavía sin empezar';
-          icono = Icons.build_outlined;
-        } else if (t.columna == ColumnaTableroPro.pendienteConfirmacion) {
-          motivo = 'Esperando que el propietario confirme el final';
-          icono = Icons.fact_check_outlined;
-        } else if (t.columna == ColumnaTableroPro.pendienteCobro) {
-          final saldo = t.saldoPendiente ?? 0;
-          motivo = 'Pendiente de cobro: ${saldo.euros} €';
-          icono = Icons.payments_outlined;
-        } else {
-          motivo = null;
-          icono = Icons.circle;
-        }
-        if (motivo == null) continue;
-        avisosTrabajo.add(
-          _Aviso(
-            icon: icono,
-            titulo: t.ref.registroTitulo,
-            subtitulo: '${t.ref.casaNombre} · $motivo',
-            onTap: () => Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => RegistroProDetailScreen(
-                  casaId: t.ref.casaId,
-                  elementoId: t.ref.elementoId,
-                  registroId: t.ref.registroId,
-                ),
-              ),
-            ),
-          ),
+    final ahora = DateTime.now();
+    final conMotivos =
+        <({TrabajoProAgregado t, List<MotivoAtencionPro> motivos})>[
+          if (!cargando)
+            for (final t in trabajos)
+              if (motivosAtencionPro(t, citas, ahora) case final m
+                  when m.isNotEmpty)
+                (t: t, motivos: m),
+        ]..sort(
+          (a, b) =>
+              a.motivos.first.tipo.index.compareTo(b.motivos.first.tipo.index),
         );
-      }
-
-      final conSaldo = trabajosConSaldoPro(trabajos);
-      if (conSaldo.isNotEmpty) {
-        final total = conSaldo.fold<double>(
-          0,
-          (acc, t) => acc + t.saldoPendiente!,
-        );
-        // «Desde»: el trabajo con saldo más antiguo (fecha en que se marcó
-        // como terminado o, si no, la fecha del trabajo).
-        final desde = conSaldo
-            .map((t) => t.registro!.fechaFinalizacionPro ?? t.registro!.fecha)
-            .reduce((a, b) => a.isBefore(b) ? a : b);
-        avisoPago = _Aviso(
-          clave: const ValueKey('inicio-pro-aviso-pago'),
-          icon: Icons.receipt_long_outlined,
-          titulo: 'Pago pendiente',
-          subtitulo:
-              '${total.euros} € · Desde el '
-              '${DateFormat('d MMM y', 'es_ES').format(desde)}',
-          onTap: () => Navigator.push<void>(
-            context,
-            MaterialPageRoute<void>(
-              builder: (_) => const PagosProScreen(pendiente: true),
-            ),
-          ),
-        );
-      }
-    }
-
     final visibles = [
-      ...avisosTrabajo.take(maxTrabajosVisibles),
-      ?avisoPago,
+      for (final x in conMotivos.take(maxVisibles))
+        _Aviso(
+          clave: ValueKey('inicio-pro-aviso-${x.t.ref.registroId}'),
+          icon: _iconoMotivo(x.motivos.first.tipo),
+          titulo: x.t.ref.registroTitulo,
+          subtitulo: subtituloAtencionPro(x.t.ref.casaNombre, x.motivos),
+          onTap: () => _resolver(context, x.t, x.motivos.first),
+        ),
     ];
-    final total = avisosTrabajo.length + (avisoPago == null ? 0 : 1);
+    final total = conMotivos.length;
     final c = context.colors;
     final oscuro = Theme.of(context).brightness == Brightness.dark;
 

@@ -5,7 +5,10 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:repara_core/design_tokens.dart';
 import 'package:repara_core/presupuesto.dart';
 import 'package:repara_core/profesional.dart';
+import 'package:repara_pro/screens/presupuesto_pro_detail_screen.dart';
 import 'package:repara_pro/screens/presupuestos_pro_screen.dart';
+import 'package:repara_pro/screens/registro_pro_detail_screen.dart';
+import 'package:repara_ui/presupuestos_section.dart';
 import 'package:repara_pro/screens/trabajo_pro_agregado.dart';
 
 import '../helpers/trabajos_pro_fake.dart';
@@ -88,6 +91,25 @@ void main() {
     expect(find.text('T-7K3F · Caldera'), findsNothing);
     expect(find.text('T-9QD2 · Baño'), findsOneWidget);
   });
+
+  testWidgets(
+    'tocar un presupuesto abre su detalle con «Ver trabajo», y este la ficha',
+    (tester) async {
+      await montar(tester, 'det');
+      await tester.tap(find.text('T-7K3F · Caldera'));
+      await tester.pumpAndSettle();
+      expect(find.byType(PresupuestoProDetailScreen), findsOneWidget);
+      expect(find.text('Ver trabajo T-7K3F · Caldera'), findsOneWidget);
+      expect(find.byType(PresupuestoCard), findsOneWidget);
+      expect(find.text('ACEPTADO'), findsOneWidget);
+      expect(find.byKey(const ValueKey('presupuesto-cambiar')), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('enlace-ver-trabajo')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byType(RegistroProDetailScreen), findsOneWidget);
+    },
+  );
 
   testWidgets('«Cambiar / ampliar» abre el formulario de cambio', (tester) async {
     await montar(tester, 'b');

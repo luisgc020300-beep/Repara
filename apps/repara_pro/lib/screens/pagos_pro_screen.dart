@@ -21,6 +21,7 @@ import 'package:repara_core/documento_gate.dart';
 import 'package:repara_core/pago.dart';
 import 'package:repara_ui/app_error.dart';
 import 'package:repara_ui/barra_filtros.dart';
+import 'package:repara_ui/enlace_ver_trabajo.dart';
 import 'package:repara_ui/filtros_lista.dart';
 import 'package:repara_ui/ios_list.dart';
 import 'package:repara_ui/pago_detail_screen.dart';
@@ -72,10 +73,14 @@ bool _sinEmpezar(TrabajoProAgregado t) =>
     t.columna == ColumnaTableroPro.aprobadoPorEmpezar;
 
 class PagosProScreen extends StatefulWidget {
-  const PagosProScreen({this.pendiente = false, super.key});
+  const PagosProScreen({this.pendiente = false, this.trabajoId, super.key});
 
   /// Abre directamente la vista «Pendiente» (tarjeta «falta por cobrar»).
   final bool pendiente;
+
+  /// Abre con el filtro Trabajo ya puesto (p.ej. «Te deben X €» de
+  /// «Necesita tu atención» en Inicio).
+  final String? trabajoId;
 
   @override
   State<PagosProScreen> createState() => _PagosProScreenState();
@@ -84,9 +89,12 @@ class PagosProScreen extends StatefulWidget {
 class _PagosProScreenState extends State<PagosProScreen> {
   late bool _pendiente = widget.pendiente;
   String? _cliente;
-  String? _trabajoId;
+  late String? _trabajoId = widget.trabajoId;
   PeriodoFiltro _periodo = PeriodoFiltro.todo;
   FiltrosAvanzados _avanzados = FiltrosAvanzados.vacio;
+  // registroId → nombre del cliente (filtro por personas); se refresca en
+  // cada build desde NombresClienteProBuilder.
+  Map<String, String> _nombres = const {};
 
   bool get _hayFiltros =>
       _cliente != null ||
@@ -102,7 +110,7 @@ class _PagosProScreenState extends State<PagosProScreen> {
   });
 
   bool _pasaFiltroTrabajo(TrabajoProAgregado t) =>
-      (_cliente == null || t.ref.casaNombre.trim() == _cliente) &&
+      clienteAceptaPro(_cliente, t, _nombres) &&
       (_trabajoId == null || t.ref.registroId == _trabajoId);
 
   void _irAEconomico() {
@@ -133,6 +141,11 @@ class _PagosProScreenState extends State<PagosProScreen> {
         editable: false,
         pago: p.pago,
         verificarAcceso: verificarAccesoDocumento,
+        encabezado: EnlaceVerTrabajo(
+          registroId: p.trabajo.ref.registroId,
+          titulo: p.trabajo.ref.registroTitulo,
+          onTap: () => _abrirTrabajo(p.trabajo),
+        ),
       ),
     ),
   );
@@ -141,8 +154,10 @@ class _PagosProScreenState extends State<PagosProScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Pagos')),
-      body: TrabajosProAgregadosBuilder(
+      body: NombresClienteProBuilder(
+        builder: (context, nombres) => TrabajosProAgregadosBuilder(
         builder: (context, todos, cargando) {
+          _nombres = nombres;
           if (cargando) {
             return const Center(child: CircularProgressIndicator());
           }
@@ -182,6 +197,7 @@ class _PagosProScreenState extends State<PagosProScreen> {
           );
         },
       ),
+      ),
     );
   }
 
@@ -212,15 +228,24 @@ class _PagosProScreenState extends State<PagosProScreen> {
           key: const ValueKey('pagos-filtro-cliente'),
           icono: Icons.person_outline,
           etiqueta: 'Cliente',
-          valor: _cliente,
+          valor: etiquetaClientePro(_cliente, trabajos, _nombres),
           onTap: () async {
             final o = await elegirOpcionFiltro<String>(
               context,
               titulo: 'Cliente',
-              opciones: opcionesClientePro(trabajos),
+              opciones: opcionesClientePro(trabajos, nombres: _nombres),
               actual: _cliente,
             );
-            if (o != null) setState(() => _cliente = o.valor);
+            if (o == null) return;
+            setState(() {
+              _cliente = o.valor;
+              _trabajoId = trabajoTrasElegirClientePro(
+                cliente: _cliente,
+                trabajoId: _trabajoId,
+                trabajos: trabajos,
+                nombres: _nombres,
+              );
+            });
           },
         ),
         BotonFiltro(
@@ -234,11 +259,24 @@ class _PagosProScreenState extends State<PagosProScreen> {
             final o = await elegirOpcionFiltro<String>(
               context,
               titulo: 'Trabajo',
-              opciones: opcionesTrabajoPro(trabajos),
+              opciones: opcionesTrabajoPro(
+                trabajos,
+                cliente: _cliente,
+                nombres: _nombres,
+              ),
               actual: _trabajoId,
               textoBuscar: 'Buscar por referencia o título',
             );
-            if (o != null) setState(() => _trabajoId = o.valor);
+            if (o == null) return;
+            setState(() {
+              _trabajoId = o.valor;
+              _cliente = clienteTrasElegirTrabajoPro(
+                cliente: _cliente,
+                trabajoId: _trabajoId,
+                trabajos: trabajos,
+                nombres: _nombres,
+              );
+            });
           },
         ),
         if (!_pendiente)

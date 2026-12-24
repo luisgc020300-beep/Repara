@@ -4,6 +4,9 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:repara_core/cambio_alcance_service.dart';
+import 'package:repara_core/cita_service.dart';
+import 'package:repara_core/historial_service.dart';
+import 'package:repara_pro/services/trabajo_profesional_service.dart';
 import 'package:repara_core/documento_service.dart';
 import 'package:repara_core/pago_service.dart';
 import 'package:repara_core/presupuesto_service.dart';
@@ -21,6 +24,11 @@ void aplicarOverridesPro(FakeFirebaseFirestore db) {
   CambioAlcanceService.debugFirestoreOverride = db;
   DocumentoService.debugFirestoreOverride = db;
   DocumentoService.debugUidOverride = uidPro;
+  CitaService.debugFirestoreOverride = db;
+  CitaService.debugUidOverride = uidPro;
+  HistorialService.debugFirestoreOverride = db;
+  TrabajoProfesionalService.debugFirestoreOverride = db;
+  TrabajoProfesionalService.debugUidOverride = uidPro;
 }
 
 void limpiarOverridesPro() {
@@ -32,6 +40,11 @@ void limpiarOverridesPro() {
   CambioAlcanceService.debugFirestoreOverride = null;
   DocumentoService.debugFirestoreOverride = null;
   DocumentoService.debugUidOverride = null;
+  CitaService.debugFirestoreOverride = null;
+  CitaService.debugUidOverride = null;
+  HistorialService.debugFirestoreOverride = null;
+  TrabajoProfesionalService.debugFirestoreOverride = null;
+  TrabajoProfesionalService.debugUidOverride = null;
 }
 
 DocumentReference<Map<String, dynamic>> registroRef(

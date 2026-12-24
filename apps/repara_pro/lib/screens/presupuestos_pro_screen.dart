@@ -28,6 +28,7 @@ import 'package:repara_ui/presupuestos_section.dart';
 import 'package:repara_ui/referencia_trabajo.dart';
 
 import 'filtros_trabajo_pro.dart';
+import 'presupuesto_pro_detail_screen.dart';
 import 'registro_pro_detail_screen.dart';
 import 'trabajo_pro_agregado.dart';
 import 'trabajo_profesional_sheet.dart';
@@ -109,6 +110,7 @@ class _PresupuestosProScreenState extends State<PresupuestosProScreen> {
   String? _cliente;
   String? _trabajoId;
   FiltrosAvanzados _avanzados = FiltrosAvanzados.vacio;
+  Map<String, String> _nombres = const {};
 
   bool get _hayFiltros =>
       _filtro != _FiltroEstado.todos ||
@@ -210,8 +212,10 @@ class _PresupuestosProScreenState extends State<PresupuestosProScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return TrabajosProAgregadosBuilder(
+    return NombresClienteProBuilder(
+      builder: (context, nombres) => TrabajosProAgregadosBuilder(
       builder: (context, todos, cargando) {
+        _nombres = nombres;
         final trabajos = todos.where((t) => t.registro != null).toList();
         return Scaffold(
           appBar: AppBar(title: const Text('Presupuestos')),
@@ -230,6 +234,7 @@ class _PresupuestosProScreenState extends State<PresupuestosProScreen> {
               : _lista(context, trabajos),
         );
       },
+      ),
     );
   }
 
@@ -249,7 +254,7 @@ class _PresupuestosProScreenState extends State<PresupuestosProScreen> {
         .where(
           (f) =>
               _pasaFiltro(_filtro, f.p.estado) &&
-              (_cliente == null || f.t.ref.casaNombre.trim() == _cliente) &&
+              clienteAceptaPro(_cliente, f.t, _nombres) &&
               (_trabajoId == null || f.t.ref.registroId == _trabajoId) &&
               _avanzados.aceptaImporte(f.t.totalConCambios(f.p)) &&
               _avanzados.aceptaFecha(f.p.fechaEnvio ?? f.p.fechaCreacion),
@@ -300,15 +305,24 @@ class _PresupuestosProScreenState extends State<PresupuestosProScreen> {
               key: const ValueKey('presupuestos-filtro-cliente'),
               icono: Icons.person_outline,
               etiqueta: 'Cliente',
-              valor: _cliente,
+              valor: etiquetaClientePro(_cliente, trabajos, _nombres),
               onTap: () async {
                 final o = await elegirOpcionFiltro<String>(
                   context,
                   titulo: 'Cliente',
-                  opciones: opcionesClientePro(trabajos),
+                  opciones: opcionesClientePro(trabajos, nombres: _nombres),
                   actual: _cliente,
                 );
-                if (o != null) setState(() => _cliente = o.valor);
+                if (o == null) return;
+                setState(() {
+                  _cliente = o.valor;
+                  _trabajoId = trabajoTrasElegirClientePro(
+                    cliente: _cliente,
+                    trabajoId: _trabajoId,
+                    trabajos: trabajos,
+                    nombres: _nombres,
+                  );
+                });
               },
             ),
             BotonFiltro(
@@ -322,11 +336,24 @@ class _PresupuestosProScreenState extends State<PresupuestosProScreen> {
                 final o = await elegirOpcionFiltro<String>(
                   context,
                   titulo: 'Trabajo',
-                  opciones: opcionesTrabajoPro(trabajos),
+                  opciones: opcionesTrabajoPro(
+                    trabajos,
+                    cliente: _cliente,
+                    nombres: _nombres,
+                  ),
                   actual: _trabajoId,
                   textoBuscar: 'Buscar por referencia o título',
                 );
-                if (o != null) setState(() => _trabajoId = o.valor);
+                if (o == null) return;
+                setState(() {
+                  _trabajoId = o.valor;
+                  _cliente = clienteTrasElegirTrabajoPro(
+                    cliente: _cliente,
+                    trabajoId: _trabajoId,
+                    trabajos: trabajos,
+                    nombres: _nombres,
+                  );
+                });
               },
             ),
           ],
@@ -368,7 +395,17 @@ class _FilaPresupuesto extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: ReparaSpace.s2),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: () => _abrirFicha(context, trabajo),
+        // Abre el detalle del presupuesto; desde ahí, «Ver trabajo» lleva a
+        // la ficha (CEO, 2026-12-24).
+        onTap: () => Navigator.push<void>(
+          context,
+          MaterialPageRoute<void>(
+            builder: (_) => PresupuestoProDetailScreen(
+              registroId: trabajo.ref.registroId,
+              presupuestoId: p.id,
+            ),
+          ),
+        ),
         child: Padding(
           padding: const EdgeInsets.all(ReparaSpace.s3),
           child: Column(

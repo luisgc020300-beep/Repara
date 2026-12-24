@@ -115,13 +115,21 @@ List<PeriodoFiltro> opcionesPeriodo({DateTime? ahora}) {
   ];
 }
 
-/// Opción de una hoja de filtro. [valor] null es «Todos».
+/// Opción de una hoja de filtro. [valor] null es «Todos». [sangrado]: va
+/// debajo de la opción anterior, como parte de ella (p.ej. las viviendas
+/// de un cliente).
 class OpcionFiltro<T> {
-  const OpcionFiltro(this.valor, this.texto, {this.detalle});
+  const OpcionFiltro(
+    this.valor,
+    this.texto, {
+    this.detalle,
+    this.sangrado = false,
+  });
 
   final T? valor;
   final String texto;
   final String? detalle;
+  final bool sangrado;
 }
 
 /// Hoja con las opciones de un filtro. Devuelve la opción elegida (cuyo
@@ -246,6 +254,19 @@ class _HojaOpcionesState<T> extends State<_HojaOpciones<T>> {
                   children: [
                     for (final o in visibles)
                       ListTile(
+                        contentPadding: o.sangrado
+                            ? const EdgeInsetsDirectional.only(
+                                start: 40,
+                                end: 16,
+                              )
+                            : null,
+                        leading: o.sangrado
+                            ? Icon(
+                                Icons.home_outlined,
+                                size: 20,
+                                color: context.colors.inkMuted,
+                              )
+                            : null,
                         title: Text(o.texto),
                         subtitle: o.detalle == null ? null : Text(o.detalle!),
                         trailing: o.valor == widget.actual

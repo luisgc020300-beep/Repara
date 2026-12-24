@@ -26,6 +26,7 @@ import 'package:repara_core/invitacion_service.dart';
 import 'package:repara_core/notificacion_service.dart';
 import 'package:repara_core/presupuesto_service.dart';
 import 'package:repara_core/profesional_service.dart';
+import 'package:repara_pro/services/trabajo_profesional_service.dart';
 
 const _uid = 'pro-1';
 
@@ -44,6 +45,8 @@ void _limpiarOverrides() {
   CitaService.debugFirestoreOverride = null;
   CitaService.debugUidOverride = null;
   DocumentoService.debugFirestoreOverride = null;
+  TrabajoProfesionalService.debugFirestoreOverride = null;
+  TrabajoProfesionalService.debugUidOverride = null;
   ReparaProShellScreen.pestanaSolicitada.value = null;
 }
 
@@ -62,6 +65,8 @@ void _aplicarOverrides(FakeFirebaseFirestore db) {
   CitaService.debugFirestoreOverride = db;
   CitaService.debugUidOverride = _uid;
   DocumentoService.debugFirestoreOverride = db;
+  TrabajoProfesionalService.debugFirestoreOverride = db;
+  TrabajoProfesionalService.debugUidOverride = _uid;
 }
 
 void main() {
@@ -89,9 +94,11 @@ void main() {
       // Cabecera y resumen de actividad (diseño 2026-12-23).
       expect(find.text('MODO PROFESIONAL'), findsOneWidget);
       expect(find.text('Repara Pro'), findsOneWidget);
-      expect(find.text('Resumen de actividad'), findsOneWidget);
-      expect(find.text('Este mes'), findsOneWidget);
-      expect(find.text('Trabajos de este mes'), findsOneWidget);
+      // Resumen de los trabajos activos, sin selector de periodo (CEO,
+      // 2026-12-24): lo de otros meses, en Económico.
+      expect(find.text('Trabajos activos (0)'), findsOneWidget);
+      expect(find.byKey(const ValueKey('inicio-pro-periodo')), findsNothing);
+      expect(find.text('Ver por meses en Económico'), findsOneWidget);
       // Rejilla de accesos con sus datos vivos, en vacío.
       expect(find.text('Ninguno esperando'), findsOneWidget);
       expect(find.text('Sin citas hoy'), findsOneWidget);
@@ -208,8 +215,9 @@ void main() {
       expect(find.text('120,00 € pendiente'), findsOneWidget);
       expect(find.text('1 documento'), findsOneWidget);
 
-      // Resumen de este mes, sobre los trabajos del mes: lo acordado (200),
-      // lo cobrado (80) y la diferencia (120).
+      // Resumen de los trabajos activos: lo acordado (200), lo cobrado (80)
+      // y lo pendiente (120, el mismo que el botón Pagos).
+      expect(find.text('Trabajos activos (2)'), findsOneWidget);
       Finder cifra(String clave, String texto) => find.descendant(
         of: find.byKey(ValueKey(clave)),
         matching: find.text(texto),
@@ -218,40 +226,38 @@ void main() {
       expect(cifra('inicio-pro-cobrado', '80,00 €'), findsOneWidget);
       expect(cifra('inicio-pro-falta', '120,00 €'), findsOneWidget);
 
+      // Cada trabajo con su motivo concreto; nada de tarjeta general
+      // «Pago pendiente».
       final scroll = find.byType(Scrollable).first;
-      await tester.scrollUntilVisible(find.text('Revisión caldera'), 200,
-          scrollable: scroll);
-      expect(find.text('Revisión caldera'), findsOneWidget);
-      // Dos trabajos + la tarjeta «Pago pendiente».
+      final avisoGotera = find.byKey(const ValueKey('inicio-pro-aviso-r2'));
+      await tester.scrollUntilVisible(avisoGotera, 200, scrollable: scroll);
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('inicio-pro-atencion-contador')),
-          matching: find.text('3'),
+          matching: find.text('2'),
         ),
         findsOneWidget,
       );
-      await tester.scrollUntilVisible(
-        find.byKey(const ValueKey('inicio-pro-aviso-pago')),
-        200,
-        scrollable: scroll,
-      );
-      expect(find.text('Gotera'), findsOneWidget);
+      expect(find.text('Revisión caldera'), findsOneWidget);
       expect(
-        find.textContaining('Pendiente de cobro: 120,00 €'),
+        find.text('Casa Norte · Presupuesto esperando respuesta del cliente'),
         findsOneWidget,
       );
-      expect(find.text('Pago pendiente'), findsOneWidget);
-      expect(find.textContaining('120,00 € · Desde el'), findsOneWidget);
+      expect(find.text('Gotera'), findsOneWidget);
+      expect(find.text('Casa Sur · Te deben 120,00 €'), findsOneWidget);
+      expect(find.text('Pago pendiente'), findsNothing);
 
-      // La tarjeta abre Pagos en la vista Pendiente. scrollUntilVisible
-      // para en cuanto la tarjeta se construye (puede estar aún bajo el
-      // borde de la pantalla, en la zona de caché): hay que traerla a la
-      // vista antes de tocarla.
-      final avisoPago = find.byKey(const ValueKey('inicio-pro-aviso-pago'));
-      await tester.ensureVisible(avisoPago);
+      // «Te deben» abre Pagos > Pendiente con ese trabajo filtrado.
+      // scrollUntilVisible para en cuanto la tarjeta se construye (puede
+      // estar aún bajo el borde): hay que traerla a la vista antes.
+      await tester.ensureVisible(avisoGotera);
       await tester.pumpAndSettle();
-      await tester.tap(avisoPago);
+      await tester.tap(avisoGotera);
       await tester.pumpAndSettle();
+      expect(
+        tester.widget<PagosProScreen>(find.byType(PagosProScreen)).trabajoId,
+        'r2',
+      );
       expect(find.byType(PagosProScreen), findsOneWidget);
       expect(
         tester.widget<PagosProScreen>(find.byType(PagosProScreen)).pendiente,
@@ -342,30 +348,6 @@ void main() {
       tester.widget<PagosProScreen>(find.byType(PagosProScreen)).pendiente,
       isTrue,
     );
-  });
-
-  testWidgets('el selector de periodo cambia el resumen de actividad', (
-    tester,
-  ) async {
-    final db = FakeFirebaseFirestore();
-    await db.collection('users').doc(_uid).set({'registrosProRefs': []});
-    _aplicarOverrides(db);
-
-    await tester.pumpWidget(
-      MaterialApp(theme: buildReparaLightTheme(), home: const InicioProTab()),
-    );
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.byKey(const ValueKey('inicio-pro-periodo')));
-    await tester.pumpAndSettle();
-    for (final o in ['Mes anterior', 'Últimos 3 meses', 'Todo']) {
-      expect(find.text(o), findsOneWidget, reason: o);
-    }
-    await tester.tap(find.text('Mes anterior'));
-    await tester.pumpAndSettle();
-    expect(find.text('Mes anterior'), findsOneWidget);
-    expect(find.text('Este mes'), findsNothing);
-    expect(find.text('Trabajos del mes anterior'), findsOneWidget);
   });
 
   testWidgets('en modo oscuro Inicio se pinta sin errores', (tester) async {
@@ -467,7 +449,7 @@ void main() {
         'Citas',
         'Pagos',
         'Documentos',
-        'Resumen de actividad',
+        'Trabajos activos (1)',
         'presupuestado',
         'cobrado',
         'pendiente',
