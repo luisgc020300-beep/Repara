@@ -73,10 +73,14 @@ bool _sinEmpezar(TrabajoProAgregado t) =>
     t.columna == ColumnaTableroPro.aprobadoPorEmpezar;
 
 class PagosProScreen extends StatefulWidget {
-  const PagosProScreen({this.pendiente = false, super.key});
+  const PagosProScreen({this.pendiente = false, this.trabajoId, super.key});
 
   /// Abre directamente la vista «Pendiente» (tarjeta «falta por cobrar»).
   final bool pendiente;
+
+  /// Abre con el filtro Trabajo ya puesto (p.ej. «Te deben X €» de
+  /// «Necesita tu atención» en Inicio).
+  final String? trabajoId;
 
   @override
   State<PagosProScreen> createState() => _PagosProScreenState();
@@ -85,7 +89,7 @@ class PagosProScreen extends StatefulWidget {
 class _PagosProScreenState extends State<PagosProScreen> {
   late bool _pendiente = widget.pendiente;
   String? _cliente;
-  String? _trabajoId;
+  late String? _trabajoId = widget.trabajoId;
   PeriodoFiltro _periodo = PeriodoFiltro.todo;
   FiltrosAvanzados _avanzados = FiltrosAvanzados.vacio;
   // registroId → nombre del cliente (filtro por personas); se refresca en
