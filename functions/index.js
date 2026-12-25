@@ -7,6 +7,10 @@ const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { onDocumentCreated, onDocumentWritten } = require('firebase-functions/v2/firestore');
 const { onSchedule } = require('firebase-functions/v2/scheduler');
 const { defineSecret } = require('firebase-functions/params');
+// Solo para el trigger de borrado de usuario en Authentication
+// (onUsuarioAuthBorrado): la API v2 no tiene un evento «usuario borrado»
+// (solo funciones de bloqueo al crear/iniciar sesión).
+const functionsV1 = require('firebase-functions/v1');
 const { initializeApp, getApps } = require('firebase-admin/app');
 const { getFirestore, FieldValue, Timestamp } = require('firebase-admin/firestore');
 const { getAuth } = require('firebase-admin/auth');
@@ -1461,6 +1465,77 @@ async function borrarEnLotesPorQuery(query, pageSize = 400) {
   }
 }
 
+// -----------------------------------------------------------------------------
+// LIMPIEZA DE LOS DATOS ASOCIADOS A UNA CUENTA (2026-12-26, política de
+// borrado de cuenta publicada el 2026-12-25: docs/legal/borrado-cuenta.html).
+//
+// Todo lo de la cuenta que NO vive dentro de una vivienda: perfil
+// profesional privado y visible, fotos de perfil, avisos, valoraciones que
+// escribió, invitaciones que envió y contadores técnicos (usoIA,
+// intentosCodigo). La usan eliminarCuenta (desde la app) y
+// onUsuarioAuthBorrado (si la cuenta se borra desde la consola de Firebase).
+// Idempotente y tolerante a que nada exista: se puede repetir sin riesgo.
+//
+// NO toca (lo conserva la política): las viviendas compartidas de otros,
+// lo hecho como profesional en viviendas ajenas (registros, presupuestos,
+// cambios, pagos, documentos, historial) ni lo añadido en viviendas
+// compartidas. Las viviendas propias y la vinculación a viviendas
+// compartidas las resuelve eliminarCuenta, no esta función.
+// -----------------------------------------------------------------------------
+async function limpiarDatosDeCuenta(uid) {
+  // Perfil profesional privado: profesionales/{uid} con todas sus
+  // subcolecciones (trabajosPro, clientesPro, citas...).
+  await db.recursiveDelete(db.collection('profesionales').doc(uid));
+  // Perfil profesional visible (nombre comercial, especialidad,
+  // descripción, foto y valoración media).
+  await db.collection('profesionalesPublico').doc(uid).delete();
+
+  // Fotos de perfil: users/{uid}/avatar/... (Hogar) y profesionales/{uid}/foto
+  // (Pro). deleteFiles por prefijo no lanza si no hay nada.
+  const bucket = getStorage().bucket();
+  await bucket.deleteFiles({ prefix: `users/${uid}/avatar` });
+  await bucket.deleteFiles({ prefix: `profesionales/${uid}/foto` });
+
+  // Valoraciones que escribió: se borran y se descuentan de la media del
+  // profesional valorado (si su perfil visible sigue existiendo). Una
+  // transacción por valoración: si se repite, la ya borrada no se descuenta
+  // dos veces.
+  const valoraciones = await db.collection('valoraciones').where('propietarioUid', '==', uid).get();
+  for (const d of valoraciones.docs) {
+    await db.runTransaction(async (tx) => {
+      const val = await tx.get(d.ref);
+      if (!val.exists) return;
+      const { profesionalUid, puntuacion } = val.data();
+      const pubRef = profesionalUid ? db.collection('profesionalesPublico').doc(profesionalUid) : null;
+      const pub = pubRef ? await tx.get(pubRef) : null;
+      tx.delete(d.ref);
+      if (pub && pub.exists && Number.isFinite(puntuacion)) {
+        tx.update(pubRef, {
+          sumaPuntuaciones: FieldValue.increment(-puntuacion),
+          numValoraciones: FieldValue.increment(-1),
+        });
+      }
+    });
+  }
+
+  // Invitaciones que envió (con el email o el teléfono de la persona
+  // invitada), en cualquier estado: como propietario a un profesional
+  // (invitaciones / invitacionesAbiertas) y como profesional a un cliente
+  // (invitacionesHogar / invitacionesHogarAbiertas). El trabajo ya vinculado
+  // no depende de la invitación: vive en el registro de la vivienda.
+  await borrarEnLotesPorQuery(db.collection('invitaciones').where('propietarioUid', '==', uid));
+  await borrarEnLotesPorQuery(db.collection('invitacionesAbiertas').where('propietarioUid', '==', uid));
+  await borrarEnLotesPorQuery(db.collection('invitacionesHogar').where('profesionalUid', '==', uid));
+  await borrarEnLotesPorQuery(db.collection('invitacionesHogarAbiertas').where('profesionalUid', '==', uid));
+
+  // Avisos y notificaciones.
+  await borrarEnLotesPorQuery(db.collection('notificaciones').where('uid', '==', uid));
+
+  // Contadores técnicos de uso y seguridad.
+  await borrarEnLotesPorQuery(db.collection('usoIA').where('uid', '==', uid));
+  await borrarEnLotesPorQuery(db.collection('intentosCodigo').where('uid', '==', uid));
+}
+
 exports.eliminarCuenta = onCall({ region: REGION }, async (request) => {
   if (!request.auth) throw new HttpsError('unauthenticated', 'Debes estar autenticado.');
   const uid = request.auth.uid;
@@ -1548,40 +1623,12 @@ exports.eliminarCuenta = onCall({ region: REGION }, async (request) => {
     );
   }
 
-  // recursiveDelete (mismo mecanismo ya usado arriba para `casaRef`) borra
-  // el documento profesionales/{uid} Y TODAS sus subcolecciones
-  // (trabajosPro, clientesPro, y cualquier otra que se añada en el futuro)
-  // en las páginas/lotes que haga falta -- sin este cambio (noviembre
-  // 2026, corrección de la auditoría de comunicación cruzada), un .delete()
-  // plano del documento dejaba esas subcolecciones huérfanas para siempre,
-  // ya inaccesibles para el dueño pero nunca borradas de verdad. Es
-  // idempotente igual que el resto de la función: si ya no queda nada que
-  // borrar (reintento, o un uid que nunca tuvo perfil profesional), no
-  // lanza ningún error.
-  await db.recursiveDelete(db.collection('profesionales').doc(uid));
-
-  // Invitaciones de vinculación (sección 4 de este archivo) que este
-  // profesional dejó pendientes -- sin esto, un propietario podría aceptar
-  // una más tarde y responderInvitacionHogar crearía un Registro real con
-  // profesionalUid apuntando a una cuenta que ya no existe (el
-  // TrabajoProfesional original tampoco existe ya, por el recursiveDelete
-  // de arriba). Solo se tocan las que de verdad siguen vivas/accionables
-  // -- las ya resueltas (aceptada/rechazada/cancelada) son historial inerte
-  // y se dejan tal cual, igual que el resto de datos de la casa receptora,
-  // que nunca se toca aquí.
-  await borrarEnLotesPorQuery(
-    db.collection('invitacionesHogar').where('profesionalUid', '==', uid).where('estado', '==', 'pendiente'),
-  );
-  await borrarEnLotesPorQuery(
-    db.collection('invitacionesHogarAbiertas').where('profesionalUid', '==', uid).where('estado', '==', 'pendiente_registro'),
-  );
-
-  const notifsSnap = await db.collection('notificaciones').where('uid', '==', uid).get();
-  if (!notifsSnap.empty) {
-    const batch = db.batch();
-    notifsSnap.docs.forEach((d) => batch.delete(d.ref));
-    await batch.commit();
-  }
+  // Perfil profesional (privado con todas sus subcolecciones, y visible),
+  // fotos de perfil, valoraciones escritas, invitaciones enviadas, avisos y
+  // contadores técnicos -- ver limpiarDatosDeCuenta. Antes se borraban solo
+  // profesionales/{uid}, las invitaciones Hogar pendientes y los avisos;
+  // el resto quedaba huérfano (2026-12-26).
+  await limpiarDatosDeCuenta(uid);
 
   await userRef.delete();
   // Idempotente a propósito (auditoría R10): si una ejecución anterior ya
@@ -1610,6 +1657,22 @@ exports.eliminarCuenta = onCall({ region: REGION }, async (request) => {
 // Firebase Auth, al intentar renovarlo, descubre la revocación y cierra
 // sesión solo. No hay forma de forzar el cierre instantáneo sin un backend
 // que verifique cada ID token con checkRevoked:true, que esta app no tiene.
+// Respaldo si la cuenta se borra desde la consola de Firebase (o por
+// cualquier vía que no sea eliminarCuenta): misma limpieza de los datos de
+// la cuenta que no viven en una vivienda (limpiarDatosDeCuenta). Al borrar
+// desde la app también salta, cuando eliminarCuenta ya lo ha limpiado todo:
+// es idempotente, así que no hace nada nuevo.
+// Las viviendas propias y la vinculación a viviendas compartidas NO se
+// tocan aquí: borrar una vivienda a ciegas desde un trigger podría llevarse
+// datos de otros miembros (ver «Casos especiales» de la política); en ese
+// caso se resuelve a mano, como dice la política.
+exports.onUsuarioAuthBorrado = functionsV1
+  .region(REGION)
+  .auth.user()
+  .onDelete(async (user) => {
+    await limpiarDatosDeCuenta(user.uid);
+  });
+
 exports.cerrarSesionesEnTodosLosDispositivos = onCall({ region: REGION }, async (request) => {
   if (!request.auth) throw new HttpsError('unauthenticated', 'Debes estar autenticado.');
   await getAuth().revokeRefreshTokens(request.auth.uid);
