@@ -119,7 +119,11 @@ test('3. código abierto (invitacionesHogarAbiertas) sin canjear se borra al eli
   );
 });
 
-test('4. una invitación YA aceptada (historial) no se toca -- solo se limpian las que siguen pendientes', async () => {
+test('4. una invitación YA aceptada también se borra (lleva el email del cliente); el trabajo vinculado sigue', async () => {
+  // Cambio de criterio (2026-12-26, política de borrado publicada el
+  // 2026-12-25): «las invitaciones que hayas enviado, con el email o el
+  // teléfono de la persona invitada» se borran, también las resueltas. El
+  // trabajo ya vinculado no depende de la invitación: vive en la vivienda.
   const pro = await crearUsuario();
   const propietario = await crearUsuario();
   const casaId = await crearCasa({ ownerUid: propietario.uid, members: [propietario.uid] });
@@ -138,8 +142,8 @@ test('4. una invitación YA aceptada (historial) no se toca -- solo se limpian l
   assert.equal(error, undefined, JSON.stringify(error));
 
   const invFinal = await db.collection('invitacionesHogar').doc(invResult.invitacionId).get();
-  assert.equal(invFinal.exists, true, 'una invitación ya resuelta es historial, no se borra al eliminar la cuenta del profesional');
-  assert.equal(invFinal.data().estado, 'aceptada');
+  assert.equal(invFinal.exists, false, 'la invitación enviada se borra aunque esté resuelta');
+  assert.equal((await db.collection('casas').doc(casaId).get()).exists, true, 'la vivienda del cliente no se toca');
 });
 
 test('5. los trabajosPro/clientesPro de OTRO profesional nunca se tocan', async () => {
