@@ -125,9 +125,7 @@ void main() {
       expect(
         find.text('250,00 €'),
         findsWidgets,
-        reason:
-            'Importe acordado = registro.presupuesto (200 + 50), y en '
-            'Presupuestos el aceptado con sus cambios',
+        reason: 'Importe acordado = registro.presupuesto (200 + 50)',
       );
       expect(
         find.text('100,00 €'),
@@ -166,11 +164,36 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Nada pendiente de cobro ahora mismo.'), findsOneWidget);
-      expect(
-        find.text('Todavía no has creado ningún presupuesto.'),
-        findsOneWidget,
-      );
+      // Recortada a totales y gráficas (diseño 2026-12-22): las listas de
+      // saldo pendiente y de presupuestos viven en Pagos y Presupuestos.
+      expect(find.text('0,00 €'), findsWidgets);
+      expect(find.text('Sin cobros registrados todavía.'), findsOneWidget);
+      expect(find.text('Trabajos con saldo pendiente'), findsNothing);
+      expect(find.text('Presupuestos'), findsNothing);
     },
   );
+
+  testWidgets('el periodo se elige con el botón de filtro, sin pastillas', (
+    tester,
+  ) async {
+    final db = FakeFirebaseFirestore();
+    await db.collection('users').doc(_uid).set({'registrosProRefs': []});
+    _aplicarOverrides(db);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildReparaLightTheme(),
+        home: const ControlEconomicoProTab(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ChoiceChip), findsNothing);
+    expect(find.text('Este mes'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('economico-filtro-periodo')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Este año').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Este año'), findsOneWidget);
+    expect(find.textContaining('cobrado (este año)'), findsOneWidget);
+  });
 }

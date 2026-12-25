@@ -5,11 +5,10 @@
 // sesión, mismo proyecto Firebase; no es una app aparte ni cambia la
 // navegación de Hogar.
 //
-// 5 pestañas (ampliación funcional, Fase 2 y 4 -- CEO, noviembre 2026):
-// Inicio, Trabajos, Clientes, Agenda, Control económico -- el objetivo de
-// navegación final del encargo. "Presupuestos" se retiró como pestaña
-// propia en la Fase 2 (su contenido, agrupado por estado, se mudó dentro
-// de Control económico) para no crecer a 6 pestañas al añadir Agenda aquí.
+// 4 pestañas (diseño Pro/Hogar homogéneo, CEO 2026-12-22): Inicio,
+// Trabajos, Clientes y Económico. La antigua pestaña Agenda pasó a ser
+// «Citas», un acceso del menú de Inicio (citas_pro_screen.dart), junto a
+// Pagos, Presupuestos y Documentos.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -17,7 +16,6 @@ import 'package:repara_core/push_pendiente.dart';
 
 import '../services/fcm_service.dart';
 import '../services/notificacion_router_pro.dart';
-import 'agenda_pro_tab.dart';
 import 'clientes_pro_tab.dart';
 import 'control_economico_pro_tab.dart';
 import 'inicio_pro_tab.dart';
@@ -37,6 +35,12 @@ class ReparaProShellScreen extends StatefulWidget {
   /// (sesión, aviso legal, activación) y al cerrar sesión no volvía el
   /// login. Ahora se vuelve a la raíz con `popUntil(isFirst)` y se pide la
   /// pestaña aquí. Si el shell aún no está montado, la aplica al montarse.
+  /// Índices de las pestañas, para quien pide una con [irAPestana].
+  static const pestanaInicio = 0;
+  static const pestanaTrabajos = 1;
+  static const pestanaClientes = 2;
+  static const pestanaEconomico = 3;
+
   static final pestanaSolicitada = ValueNotifier<int?>(null);
 
   static void irAPestana(int indice) {
@@ -126,7 +130,6 @@ class _ReparaProShellScreenState extends State<ReparaProShellScreen> {
       _KeepAlivePage(child: InicioProTab()),
       _KeepAlivePage(child: TrabajosProTab()),
       _KeepAlivePage(child: ClientesProTab()),
-      _KeepAlivePage(child: AgendaProTab()),
       _KeepAlivePage(child: ControlEconomicoProTab()),
     ];
     return Scaffold(
@@ -154,11 +157,6 @@ class _ReparaProShellScreenState extends State<ReparaProShellScreen> {
             icon: Icon(Icons.people_outline),
             activeIcon: Icon(Icons.people),
             label: 'Clientes',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.event_outlined),
-            activeIcon: Icon(Icons.event),
-            label: 'Agenda',
           ),
           BottomNavigationBarItem(
             icon: Icon(Icons.pie_chart_outline),

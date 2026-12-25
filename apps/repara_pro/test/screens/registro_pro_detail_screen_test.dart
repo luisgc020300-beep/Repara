@@ -20,6 +20,7 @@ import 'package:repara_core/registro_service.dart';
 import 'package:repara_core/design_tokens.dart';
 import 'package:repara_core/cambio_alcance_service.dart';
 import 'package:repara_core/cita_service.dart';
+import 'package:repara_core/historial_service.dart';
 import 'package:repara_core/documento_service.dart';
 import 'package:repara_core/presupuesto_service.dart';
 import 'package:repara_core/stream_sharing.dart';
@@ -76,6 +77,7 @@ void _conectarServicios(FakeFirebaseFirestore db) {
   PagoService.debugFirestoreOverride = db;
   DocumentoService.debugFirestoreOverride = db;
   CitaService.debugFirestoreOverride = db;
+  HistorialService.debugFirestoreOverride = db;
 }
 
 void _desconectarServicios() {
@@ -86,6 +88,7 @@ void _desconectarServicios() {
   DocumentoService.debugFirestoreOverride = null;
   DocumentoService.debugUidOverride = null;
   CitaService.debugFirestoreOverride = null;
+  HistorialService.debugFirestoreOverride = null;
   RegistroProDetailScreen.debugDescargarPdfOverride = null;
   RegistroProDetailScreen.debugCompartirOverride = null;
 }
@@ -134,9 +137,75 @@ void main() {
 
       expect(find.text('Revisar termostato'), findsOneWidget);
       expect(find.text('Presupuesto #1 · v1'), findsOneWidget);
-      expect(find.text('Cambios del evento'), findsOneWidget);
+      expect(find.text('Cambios de presupuesto'), findsOneWidget);
       expect(find.text('Pagos'), findsOneWidget);
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  // Ficha común (CEO, 2026-12-22): misma cabecera, cifras y pestañas que
+  // Hogar, estado según los hechos y el botón «Añadir presupuesto, cita o
+  // foto» con sus opciones.
+  testWidgets(
+    'ficha común: cabecera, estado derivado, referencia y hoja de añadir de Pro',
+    (tester) async {
+      final db = await _sembrar();
+      // Guardado «presupuestado» con presupuesto aceptado: se enseña En curso.
+      await db
+          .collection('casas')
+          .doc(_casaId)
+          .collection('elementos')
+          .doc(_elementoId)
+          .collection('registros')
+          .doc(_registroId)
+          .update({'estado': 'presupuestado'});
+      _conectarServicios(db);
+      tester.view.physicalSize = const Size(800, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildReparaLightTheme(),
+          home: const RegistroProDetailScreen(
+            casaId: _casaId,
+            elementoId: _elementoId,
+            registroId: _registroId,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('ficha-pro-cabecera')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('ficha-cabecera-fondo-neutro')),
+        findsOneWidget,
+      );
+      expect(find.text('EN CURSO'), findsOneWidget);
+      expect(find.text('PRESUPUESTADO'), findsNothing);
+      expect(find.textContaining('T-EG-1'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('ficha-pro-resumen-economico')),
+        findsOneWidget,
+      );
+      // Con presupuesto aceptado, el estado no se elige a mano.
+      expect(find.byKey(const ValueKey('pro-estado')), findsNothing);
+      // «Finalizar» fuera de la hoja: en Actividad (y en el menú ⋮).
+      expect(find.byKey(const ValueKey('pro-finalizar')), findsOneWidget);
+
+      await tester.tap(find.text('Añadir presupuesto, cita o foto'));
+      await tester.pumpAndSettle();
+      expect(find.text('¿Qué quieres añadir?'), findsOneWidget);
+      Finder enHoja(String t) => find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.text(t),
+      );
+      // Hay presupuesto aceptado: se ofrece el cambio, no otro presupuesto.
+      expect(enHoja('Cambio de presupuesto'), findsOneWidget);
+      expect(enHoja('Presupuesto'), findsNothing);
+      expect(enHoja('Cita'), findsOneWidget);
+      expect(enHoja('Fotos'), findsOneWidget);
+      expect(enHoja('Documento'), findsOneWidget);
+      expect(enHoja('Finalizar trabajo'), findsNothing);
     },
   );
 
@@ -209,6 +278,9 @@ void main() {
           ),
         ),
       );
+      await tester.pumpAndSettle();
+      // Ficha común (CEO, 2026-12-22): los documentos van en su pestaña.
+      await tester.tap(find.byKey(const ValueKey('segmento-documentos')));
       await tester.pumpAndSettle();
     }
 
@@ -329,6 +401,8 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('segmento-documentos')));
+      await tester.pumpAndSettle();
 
       final fila = find.byKey(const ValueKey('pro-documento-doc-justificante'));
       expect(
@@ -430,7 +504,10 @@ void main() {
         find.byKey(const ValueKey('pro-descargar-pdf')),
         300,
         scrollable: find
-            .descendant(of: find.byType(ListView), matching: find.byType(Scrollable))
+            .descendant(
+              of: find.byKey(const ValueKey('ficha-pro-scroll')),
+              matching: find.byType(Scrollable),
+            )
             .first,
       );
       final boton = find.byKey(const ValueKey('pro-descargar-pdf'));
@@ -520,7 +597,10 @@ void main() {
         find.byKey(const ValueKey('pro-compartir-resumen')),
         300,
         scrollable: find
-            .descendant(of: find.byType(ListView), matching: find.byType(Scrollable))
+            .descendant(
+              of: find.byKey(const ValueKey('ficha-pro-scroll')),
+              matching: find.byType(Scrollable),
+            )
             .first,
       );
       final boton = find.byKey(const ValueKey('pro-compartir-resumen'));

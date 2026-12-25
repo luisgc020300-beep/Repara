@@ -86,8 +86,8 @@ Future<void> mostrarAccionesContacto(BuildContext context, {required String casa
                 IosRow(
                   icon: Icons.person_add_alt_outlined,
                   iconColor: context.colors.brand,
-                  title: 'Invitar a un evento de Repara',
-                  subtitle: 'Vincula su cuenta a uno de tus eventos abiertos',
+                  title: 'Invitar a un trabajo de Repara',
+                  subtitle: 'Vincula su cuenta a uno de tus trabajos abiertos',
                   onTap: () {
                     Navigator.pop(ctx);
                     _invitarAUnEvento(context, casaId: casaId, contacto: contacto);
@@ -134,7 +134,7 @@ Future<void> _eliminarContacto(BuildContext context, {required String casaId, re
   final confirmar = await AppDialog.confirmText(
     context,
     title: '¿Eliminar a ${contacto.nombre}?',
-    message: 'Se borrará de tu lista de contactos. No afecta a los registros ni documentos ya guardados.',
+    message: 'Se borrará de tu lista de contactos. No afecta a los trabajos ni documentos ya guardados.',
     confirmLabel: 'Eliminar',
   );
   if (!confirmar || !context.mounted) return;
@@ -223,7 +223,7 @@ elegirEventoParaInvitar(
   if (eventos.isEmpty) {
     AppError.show(
       context,
-      'No tienes ningún evento abierto a un profesional que aún esté sin asignar. '
+      'No tienes ningún trabajo abierto a un profesional que aún esté sin asignar. '
       'Crea uno nuevo o edita uno existente para poder invitar desde aquí.',
     );
     return null;
@@ -247,7 +247,7 @@ elegirEventoParaInvitar(
             Padding(
               padding: const EdgeInsets.only(bottom: ReparaSpace.s2),
               child: Text(
-                '¿A qué evento invitas a $nombrePersona?',
+                '¿A qué trabajo invitas a $nombrePersona?',
                 style: Theme.of(ctx).textTheme.headlineSmall,
               ),
             ),
@@ -290,7 +290,7 @@ Future<void> _invitarAUnEvento(
       if (context.mounted) {
         AppError.show(
           context,
-          'No se pudo comprobar tus eventos abiertos a un profesional.',
+          'No se pudo comprobar tus trabajos abiertos a un profesional.',
           error: e,
           stackTrace: st,
         );

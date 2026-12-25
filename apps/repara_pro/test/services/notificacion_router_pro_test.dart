@@ -14,6 +14,7 @@
 // la pestaña del shell que ya estaba montado.
 import 'dart:async';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -27,7 +28,9 @@ import 'package:repara_core/pago_service.dart';
 import 'package:repara_core/presupuesto_service.dart';
 import 'package:repara_core/profesional_service.dart';
 import 'package:repara_core/push_pendiente.dart';
+import 'package:repara_core/registro.dart';
 import 'package:repara_core/registro_service.dart';
+import 'package:repara_pro/screens/registro_pro_detail_screen.dart';
 import 'package:repara_pro/screens/repara_pro_shell_screen.dart';
 import 'package:repara_pro/services/cliente_profesional_service.dart';
 import 'package:repara_pro/services/notificacion_router_pro.dart';
@@ -120,7 +123,46 @@ void main() {
     _limpiarOverrides();
     ReparaProShellScreen.pestanaSolicitada.value = null;
     PushPendiente.debugReiniciar();
+    RegistroService.debugStreamRegistroOverride = null;
   });
+
+  // Retirada la pestaña Agenda (2026-12-22): los avisos de citas siguen
+  // abriendo la ficha del trabajo, que es donde está la cita.
+  for (final tipo in [
+    'cita_confirmada',
+    'cita_rechazada',
+    'cita_contrapropuesta',
+    'recordatorio_cita_profesional',
+  ]) {
+    testWidgets('$tipo abre la ficha del trabajo de la cita', (tester) async {
+      RegistroService.debugStreamRegistroOverride = (_, _, _) =>
+          Stream<Registro?>.error(
+            FirebaseException(plugin: 'cloud_firestore', code: 'not-found'),
+          );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildReparaLightTheme(),
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: ElevatedButton(
+                onPressed: () => abrirDestinoNotificacionPro(
+                  context,
+                  tipo: tipo,
+                  casaId: 'c1',
+                  elementoId: 'e1',
+                  registroId: 'r1',
+                ),
+                child: const Text('abrir'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('abrir'));
+      await tester.pumpAndSettle();
+      expect(find.byType(RegistroProDetailScreen), findsOneWidget);
+    });
+  }
 
   testWidgets(
     'invitacion_hogar_rechazada vuelve al shell raíz en la pestaña Trabajos',

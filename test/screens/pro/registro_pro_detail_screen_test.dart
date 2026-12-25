@@ -128,7 +128,7 @@ void main() {
 
       expect(find.text('Revisar termostato'), findsOneWidget);
       expect(find.text('Presupuesto #1 · v1'), findsOneWidget);
-      expect(find.text('Cambios del evento'), findsOneWidget);
+      expect(find.text('Cambios de presupuesto'), findsOneWidget);
       expect(find.text('Pagos'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },

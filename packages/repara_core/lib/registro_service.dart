@@ -193,19 +193,46 @@ class RegistroService {
   /// se escribe la lista restante -- mismo criterio de "lista completa,
   /// nunca arrayRemove en bruto" que [agregarFotos], por si la foto que se
   /// borra era la heredada de la [fotoUrl] antigua.
+  ///
+  /// [fotosCabecera]: la portada actual; si apuntaba a la foto borrada, se
+  /// limpia en la misma escritura (nunca queda una portada rota).
   static Future<void> eliminarFoto(
     String casaId,
     String elementoId,
     String registroId,
     List<String> fotosActuales,
-    String url,
-  ) async {
+    String url, {
+    FotosCabecera? fotosCabecera,
+  }) async {
     await FirebaseStorage.instance.refFromURL(url).delete();
     final restantes = fotosActuales.where((u) => u != url).toList();
     await _col(casaId, elementoId).doc(registroId).update({
       'fotoUrls': restantes,
       'fotoUrl': FieldValue.delete(),
+      if (fotosCabecera != null && fotosCabecera.urls.contains(url))
+        ...cambioFotosCabecera(fotosCabecera.sin(url)),
     });
+  }
+
+  /// Campo a escribir para guardar la portada (o borrarla si es null).
+  static Map<String, dynamic> cambioFotosCabecera(FotosCabecera? f) => {
+    'fotosCabecera': f == null ? FieldValue.delete() : f.toMap(),
+  };
+
+  /// Guarda la portada elegida por el propietario. Lo permiten las reglas
+  /// actuales: un miembro puede escribir cualquier campo del registro salvo
+  /// profesionalUid, presupuesto, presupuestoAceptadoId y
+  /// estadoPrevioAPendiente.
+  static Future<void> guardarFotosCabecera(
+    String casaId,
+    String elementoId,
+    String registroId,
+    FotosCabecera? fotos,
+  ) async {
+    await _col(
+      casaId,
+      elementoId,
+    ).doc(registroId).update(cambioFotosCabecera(fotos));
   }
 
   static Future<void> actualizar(

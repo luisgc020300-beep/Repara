@@ -4,7 +4,7 @@
 // responder de verdad, no solo aceptar la fecha que ponga el profesional,
 // y que tenga más protagonismo que una línea del historial"). Mismo
 // espíritu que cambio_alcance_section.dart: el profesional propone (desde
-// su agenda, ver agenda_pro_tab.dart -- esa pantalla no vive en este
+// su agenda, ver citas_pro_screen.dart -- esa pantalla no vive en este
 // paquete compartido), el propietario confirma, rechaza o propone otra
 // fecha/hora -- y esta vez sí puede, a diferencia de antes. Las tres
 // acciones del propietario son Cloud Functions
@@ -58,7 +58,7 @@ class CitaSeccion extends StatelessWidget {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Cita', style: Theme.of(context).textTheme.headlineSmall),
+            Text('Citas', style: Theme.of(context).textTheme.headlineSmall),
             if (citas.isEmpty)
               const EmptyHint(
                 message: 'Sin citas programadas para este trabajo.',

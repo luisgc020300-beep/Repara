@@ -51,7 +51,7 @@ import 'presupuesto_pdf.dart' show colorEstadoPresupuestoPdf, nombreEstadoPresup
 
 /// Títulos de las secciones del informe, públicos para los tests.
 const tituloInformePresupuesto = 'Presupuesto';
-const tituloInformeCambios = 'Cambios de alcance';
+const tituloInformeCambios = 'Cambios de presupuesto';
 const tituloInformeResumenEconomico = 'Resumen económico';
 const tituloInformePagos = 'Historial de pagos';
 const tituloInformeGarantia = 'Garantía y próxima revisión';
@@ -804,7 +804,7 @@ class RegistroResumenPdf {
               for (final c in plan.cambios)
                 [
                   _texto(c.createdAt == null ? '--' : formatoFecha.format(c.createdAt!)),
-                  _textoConDetalle(_noVacio(c.titulo) ?? 'Cambio de alcance', detalle(c)),
+                  _textoConDetalle(_noVacio(c.titulo) ?? 'Cambio de presupuesto', detalle(c)),
                   _texto(
                     nombreEstadoCambioAlcancePdf(c.estado),
                     color: _colorEstadoCambioPdf(c.estado),

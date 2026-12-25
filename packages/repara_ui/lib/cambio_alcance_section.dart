@@ -46,6 +46,7 @@ class CambiosAlcanceSection extends StatelessWidget {
     required this.registroId,
     required this.rol,
     this.registroCerrado = false,
+    this.accionEnCabecera = true,
     super.key,
   });
 
@@ -53,6 +54,11 @@ class CambiosAlcanceSection extends StatelessWidget {
   final String elementoId;
   final String registroId;
   final RolEnTrabajo rol;
+
+  /// false en la ficha común de Pro (CEO, 2026-12-23): se crea solo desde
+  /// el botón fijo de abajo -- ni en la cabecera ni en el estado vacío
+  /// (CEO, 2026-12-24).
+  final bool accionEnCabecera;
 
   /// true si el registro ya está terminado/archivado (auditoría de
   /// producto, octubre 2026): un registro cerrado no admite nuevas
@@ -78,20 +84,22 @@ class CambiosAlcanceSection extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  'Cambios del evento',
+                  'Cambios de presupuesto',
                   style: Theme.of(context).textTheme.headlineSmall,
                 ),
-                if (rol == RolEnTrabajo.profesional && !registroCerrado)
+                if (rol == RolEnTrabajo.profesional &&
+                    !registroCerrado &&
+                    accionEnCabecera)
                   TextButton.icon(
                     onPressed: () => _abrirFormulario(context),
                     icon: const Icon(Icons.add, size: 18),
-                    label: const Text('Solicitar cambio'),
+                    label: const Text('Cambiar / ampliar'),
                   ),
               ],
             ),
             if (cambios.isEmpty)
               const EmptyHint(
-                message: 'Sin cambios solicitados.',
+                message: 'Sin cambios de presupuesto.',
                 icon: Icons.rule_outlined,
               )
             else
@@ -111,22 +119,37 @@ class CambiosAlcanceSection extends StatelessWidget {
     );
   }
 
-  Future<void> _abrirFormulario(BuildContext context) async {
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(ReparaRadius.lg),
-        ),
+  Future<void> _abrirFormulario(BuildContext context) => mostrarFormularioCambio(
+    context,
+    casaId: casaId,
+    elementoId: elementoId,
+    registroId: registroId,
+  );
+}
+
+/// Abre el formulario de cambio de presupuesto del profesional. Es la misma
+/// hoja desde la ficha del trabajo y desde la pantalla Presupuestos de Pro
+/// (diseño 2026-12-22, sección 1.2: cada acción de una sola manera).
+Future<void> mostrarFormularioCambio(
+  BuildContext context, {
+  required String casaId,
+  required String elementoId,
+  required String registroId,
+}) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(
+        top: Radius.circular(ReparaRadius.lg),
       ),
-      builder: (_) => _FormularioCambioSheet(
-        casaId: casaId,
-        elementoId: elementoId,
-        registroId: registroId,
-      ),
-    );
-  }
+    ),
+    builder: (_) => _FormularioCambioSheet(
+      casaId: casaId,
+      elementoId: elementoId,
+      registroId: registroId,
+    ),
+  );
 }
 
 class _CambioCard extends StatefulWidget {
@@ -743,7 +766,7 @@ class _FormularioCambioSheetState extends State<_FormularioCambioSheet> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              'Solicitar cambio del evento',
+              'Cambiar / ampliar el presupuesto',
               style: Theme.of(context).textTheme.displaySmall,
             ),
             const SizedBox(height: ReparaSpace.s4),
@@ -858,7 +881,7 @@ class _FormularioCambioSheetState extends State<_FormularioCambioSheet> {
                     icon: Icons.picture_as_pdf_outlined,
                     iconColor: context.colors.brand,
                     title: _documento!.nombre,
-                    subtitle: 'Se guardará en Documentos del evento',
+                    subtitle: 'Se guardará en Documentos del trabajo',
                     showChevron: false,
                     trailing: IconButton(
                       tooltip: 'Quitar documento',

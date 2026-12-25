@@ -41,6 +41,7 @@ class PagoDetailScreen extends StatefulWidget {
     this.comprobanteSugerido,
     this.comprobanteNombreSugerido,
     this.verificarAcceso,
+    this.encabezado,
     super.key,
   });
 
@@ -83,6 +84,10 @@ class PagoDetailScreen extends StatefulWidget {
   /// Capacidad inyectada para abrir el comprobante adjunto (ver
   /// MiniaturaDocumento) -- sin ella, se abre sin gate.
   final VerificarAccesoDocumento? verificarAcceso;
+
+  /// Algo que va encima del recibo, p.ej. el enlace «Ver trabajo T-xxxx»
+  /// de Pro (EnlaceVerTrabajo).
+  final Widget? encabezado;
 
   @override
   State<PagoDetailScreen> createState() => _PagoDetailScreenState();
@@ -306,7 +311,13 @@ class _PagoDetailScreenState extends State<PagoDetailScreen> {
       ),
       body: ListView(
         padding: const EdgeInsets.all(20),
-        children: [_tarjetaRecibo(context)],
+        children: [
+          if (widget.encabezado != null) ...[
+            widget.encabezado!,
+            const SizedBox(height: 16),
+          ],
+          _tarjetaRecibo(context),
+        ],
       ),
       bottomNavigationBar: !widget.editable
           ? null

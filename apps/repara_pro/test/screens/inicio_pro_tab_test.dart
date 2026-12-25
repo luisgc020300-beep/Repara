@@ -3,20 +3,30 @@
 // Dashboard profesional (ampliación REPARA Pro, Fase 1, noviembre 2026):
 // el estado vacío no debe mostrar listas fantasma, y con datos reales los
 // KPIs/"Necesita tu atención" deben reflejar lo que hay de verdad.
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_firestore/cloud_firestore.dart' hide Type;
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
+import 'package:repara_pro/screens/citas_pro_screen.dart';
 import 'package:repara_pro/screens/inicio_pro_tab.dart';
+import 'package:repara_pro/screens/documentos_pro_screen.dart';
+import 'package:repara_pro/screens/pagos_pro_screen.dart';
+import 'package:repara_pro/screens/presupuestos_pro_screen.dart';
+import 'package:repara_pro/screens/repara_pro_shell_screen.dart';
 import 'package:repara_core/pago_service.dart';
 import 'package:repara_core/registro_service.dart';
 import 'package:repara_core/design_tokens.dart';
 import 'package:repara_core/cambio_alcance_service.dart';
+import 'package:repara_core/cita_service.dart';
+import 'package:repara_core/documento_service.dart';
 import 'package:repara_core/historial_service.dart';
 import 'package:repara_core/invitacion_service.dart';
 import 'package:repara_core/notificacion_service.dart';
 import 'package:repara_core/presupuesto_service.dart';
 import 'package:repara_core/profesional_service.dart';
+import 'package:repara_pro/services/trabajo_profesional_service.dart';
 
 const _uid = 'pro-1';
 
@@ -32,6 +42,12 @@ void _limpiarOverrides() {
   HistorialService.debugFirestoreOverride = null;
   NotificacionService.debugFirestoreOverride = null;
   NotificacionService.debugUidOverride = null;
+  CitaService.debugFirestoreOverride = null;
+  CitaService.debugUidOverride = null;
+  DocumentoService.debugFirestoreOverride = null;
+  TrabajoProfesionalService.debugFirestoreOverride = null;
+  TrabajoProfesionalService.debugUidOverride = null;
+  ReparaProShellScreen.pestanaSolicitada.value = null;
 }
 
 void _aplicarOverrides(FakeFirebaseFirestore db) {
@@ -46,9 +62,17 @@ void _aplicarOverrides(FakeFirebaseFirestore db) {
   HistorialService.debugFirestoreOverride = db;
   NotificacionService.debugFirestoreOverride = db;
   NotificacionService.debugUidOverride = _uid;
+  CitaService.debugFirestoreOverride = db;
+  CitaService.debugUidOverride = _uid;
+  DocumentoService.debugFirestoreOverride = db;
+  TrabajoProfesionalService.debugFirestoreOverride = db;
+  TrabajoProfesionalService.debugUidOverride = _uid;
 }
 
 void main() {
+  // Citas (abierta desde el menú) formatea fechas en es_ES; en la app lo
+  // inicializa main.dart, en los tests hay que hacerlo aquí.
+  setUpAll(() => initializeDateFormatting('es_ES'));
   tearDown(_limpiarOverrides);
 
   testWidgets(
@@ -63,17 +87,41 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('No tienes invitaciones nuevas.'), findsOneWidget);
+      // Sin invitaciones, la sección se oculta; el acceso al código sigue.
+      expect(find.text('Invitaciones pendientes'), findsNothing);
+      expect(find.text('No tienes invitaciones nuevas.'), findsNothing);
       expect(find.text('¿Un cliente te ha dado un código?'), findsOneWidget);
-      expect(
+      // Cabecera y resumen de actividad (diseño 2026-12-23).
+      expect(find.text('MODO PROFESIONAL'), findsOneWidget);
+      expect(find.text('Repara Pro'), findsOneWidget);
+      // Resumen de los trabajos activos, sin selector de periodo (CEO,
+      // 2026-12-24): lo de otros meses, en Económico.
+      expect(find.text('Trabajos activos (0)'), findsOneWidget);
+      expect(find.byKey(const ValueKey('inicio-pro-periodo')), findsNothing);
+      expect(find.text('Ver por meses en Económico'), findsOneWidget);
+      // Rejilla de accesos con sus datos vivos, en vacío.
+      expect(find.text('Ninguno esperando'), findsOneWidget);
+      expect(find.text('Sin citas hoy'), findsOneWidget);
+      expect(find.text('Todo cobrado'), findsOneWidget);
+      expect(find.text('0 documentos'), findsOneWidget);
+      // Sin avisos: ni contador ni «Ver todo».
+      await tester.scrollUntilVisible(
         find.text('Nada pendiente de tu atención ahora mismo.'),
-        findsOneWidget,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(
+        find.byKey(const ValueKey('inicio-pro-atencion-contador')),
+        findsNothing,
+      );
+      expect(find.text('Ver todo'), findsNothing);
+      // «Actividad reciente» va debajo de «Necesita tu atención».
+      await tester.scrollUntilVisible(
+        find.text('Todavía no hay actividad registrada.'),
+        200,
+        scrollable: find.byType(Scrollable).first,
       );
       expect(find.text('Todavía no hay actividad registrada.'), findsOneWidget);
-      expect(
-        find.textContaining('presupuestos esperando respuesta'),
-        findsOneWidget,
-      );
     },
   );
 
@@ -149,6 +197,12 @@ void main() {
         'importe': 80,
       });
 
+      await db.collection('casas').doc('c2').collection('documentos').add({
+        'nombreArchivo': 'factura.pdf',
+        'tipo': 'factura',
+        'elementoId': 'e2',
+        'registroId': 'r2',
+      });
       _aplicarOverrides(db);
 
       await tester.pumpWidget(
@@ -156,15 +210,58 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      // Datos vivos de los botones.
+      expect(find.text('1 esperando respuesta'), findsOneWidget);
+      expect(find.text('120,00 € pendiente'), findsOneWidget);
+      expect(find.text('1 documento'), findsOneWidget);
+
+      // Resumen de los trabajos activos: lo acordado (200), lo cobrado (80)
+      // y lo pendiente (120, el mismo que el botón Pagos).
+      expect(find.text('Trabajos activos (2)'), findsOneWidget);
+      Finder cifra(String clave, String texto) => find.descendant(
+        of: find.byKey(ValueKey(clave)),
+        matching: find.text(texto),
+      );
+      expect(cifra('inicio-pro-presupuestado', '200,00 €'), findsOneWidget);
+      expect(cifra('inicio-pro-cobrado', '80,00 €'), findsOneWidget);
+      expect(cifra('inicio-pro-falta', '120,00 €'), findsOneWidget);
+
+      // Cada trabajo con su motivo concreto; nada de tarjeta general
+      // «Pago pendiente».
+      final scroll = find.byType(Scrollable).first;
+      final avisoGotera = find.byKey(const ValueKey('inicio-pro-aviso-r2'));
+      await tester.scrollUntilVisible(avisoGotera, 200, scrollable: scroll);
       expect(
-        find.textContaining('presupuesto esperando respuesta'),
+        find.descendant(
+          of: find.byKey(const ValueKey('inicio-pro-atencion-contador')),
+          matching: find.text('2'),
+        ),
         findsOneWidget,
       );
       expect(find.text('Revisión caldera'), findsOneWidget);
-      expect(find.text('Gotera'), findsOneWidget);
       expect(
-        find.textContaining('Pendiente de cobro: 120,00 €'),
+        find.text('Casa Norte · Presupuesto esperando respuesta del cliente'),
         findsOneWidget,
+      );
+      expect(find.text('Gotera'), findsOneWidget);
+      expect(find.text('Casa Sur · Te deben 120,00 €'), findsOneWidget);
+      expect(find.text('Pago pendiente'), findsNothing);
+
+      // «Te deben» abre Pagos > Pendiente con ese trabajo filtrado.
+      // scrollUntilVisible para en cuanto la tarjeta se construye (puede
+      // estar aún bajo el borde): hay que traerla a la vista antes.
+      await tester.ensureVisible(avisoGotera);
+      await tester.pumpAndSettle();
+      await tester.tap(avisoGotera);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<PagosProScreen>(find.byType(PagosProScreen)).trabajoId,
+        'r2',
+      );
+      expect(find.byType(PagosProScreen), findsOneWidget);
+      expect(
+        tester.widget<PagosProScreen>(find.byType(PagosProScreen)).pendiente,
+        isTrue,
       );
     },
   );
@@ -200,6 +297,177 @@ void main() {
       expect(find.byType(SnackBar), findsNothing);
     },
   );
+
+  testWidgets('el menú de Inicio tiene Citas, Pagos, Presupuestos y Documentos', (
+    tester,
+  ) async {
+    final db = FakeFirebaseFirestore();
+    await db.collection('users').doc(_uid).set({'registrosProRefs': []});
+    final hoy = DateTime.now();
+    await db.collection('profesionales').doc(_uid).collection('citas').add({
+      'titulo': 'Visita',
+      'fecha': Timestamp.fromDate(DateTime(hoy.year, hoy.month, hoy.day, 9)),
+      'todoElDia': false,
+      'completada': false,
+    });
+    _aplicarOverrides(db);
+
+    await tester.pumpWidget(
+      MaterialApp(theme: buildReparaLightTheme(), home: const InicioProTab()),
+    );
+    await tester.pumpAndSettle();
+
+    for (final titulo in ['Citas', 'Pagos', 'Presupuestos', 'Documentos']) {
+      expect(find.text(titulo), findsOneWidget, reason: titulo);
+    }
+    // «Hoy: 1», y «· próxima 09:00» si aún no son las 9.
+    expect(find.textContaining('Hoy: 1'), findsOneWidget);
+
+    // Cada acceso abre su pantalla.
+    Future<void> abreYVuelve(String clave, Type pantalla) async {
+      await tester.ensureVisible(find.byKey(ValueKey(clave)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ValueKey(clave)));
+      await tester.pumpAndSettle();
+      expect(find.byType(pantalla), findsOneWidget, reason: clave);
+      Navigator.of(tester.element(find.byType(pantalla))).pop();
+      await tester.pumpAndSettle();
+    }
+
+    await abreYVuelve('inicio-pro-menu-citas', CitasProScreen);
+    await abreYVuelve('inicio-pro-menu-pagos', PagosProScreen);
+    await abreYVuelve('inicio-pro-menu-presupuestos', PresupuestosProScreen);
+    await abreYVuelve('inicio-pro-menu-documentos', DocumentosProScreen);
+
+    // «pendiente» abre Pagos en la vista Pendiente.
+    await tester.ensureVisible(find.byKey(const ValueKey('inicio-pro-falta')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('inicio-pro-falta')));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<PagosProScreen>(find.byType(PagosProScreen)).pendiente,
+      isTrue,
+    );
+  });
+
+  testWidgets('en modo oscuro Inicio se pinta sin errores', (tester) async {
+    final db = FakeFirebaseFirestore();
+    await db.collection('users').doc(_uid).set({'registrosProRefs': []});
+    _aplicarOverrides(db);
+
+    await tester.pumpWidget(
+      MaterialApp(theme: buildReparaDarkTheme(), home: const InicioProTab()),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('Repara Pro'), findsOneWidget);
+    expect(find.text('¿Un cliente te ha dado un código?'), findsOneWidget);
+  });
+
+  // iPhone de 375 × 812 pt (CEO, 2026-12-24: «Presupuest os» partido): los
+  // títulos de los botones, de la sección y del resumen caben en una línea,
+  // con el texto normal y con el texto grande del sistema, y no hay
+  // desbordes. En los tests la fuente Ahem es más ancha que la real, así que
+  // si cabe aquí, cabe en el móvil.
+  for (final escala in [1.0, 1.3]) {
+    testWidgets('a 375 pt y texto ×$escala nada se parte ni se desborda', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(375 * 3, 812 * 3);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+
+      final db = FakeFirebaseFirestore();
+      final sufijo = 'ancho-${(escala * 10).round()}';
+      await db.collection('users').doc(_uid).set({
+        'registrosProRefs': [
+          {
+            'casaId': 'c-$sufijo',
+            'elementoId': 'e-$sufijo',
+            'elementoNombre': 'Tejado',
+            'registroId': 'r-$sufijo',
+            'registroTitulo': 'Gotera del tejado',
+            'casaNombre': 'Casa Granada',
+          },
+        ],
+      });
+      final r = db
+          .collection('casas')
+          .doc('c-$sufijo')
+          .collection('elementos')
+          .doc('e-$sufijo')
+          .collection('registros')
+          .doc('r-$sufijo');
+      await r.set({
+        'elementoNombre': 'Tejado',
+        'tipo': 'reparacion',
+        'esConProfesional': true,
+        'titulo': 'Gotera del tejado',
+        'estado': 'pendientePago',
+        'fecha': Timestamp.now(),
+        'presupuesto': 10145.67,
+      });
+      await r.collection('pagos').doc('pg').set({
+        'fecha': Timestamp.now(),
+        'importe': 3340,
+      });
+      _aplicarOverrides(db);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildReparaLightTheme(),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: TextScaler.linear(escala)),
+            child: child!,
+          ),
+          home: const InicioProTab(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      void expectUnaLinea(String texto) {
+        final p = tester.renderObject<RenderParagraph>(find.text(texto));
+        final unaLinea = TextPainter(
+          text: p.text,
+          textDirection: TextDirection.ltr,
+          textScaler: p.textScaler,
+          maxLines: 1,
+        )..layout();
+        expect(p.size.height, closeTo(unaLinea.height, 0.5), reason: texto);
+        unaLinea.dispose();
+      }
+
+      for (final t in [
+        // Cabecera azul marino compacta.
+        'MODO PROFESIONAL',
+        'Repara Pro',
+        'Presupuestos',
+        'Citas',
+        'Pagos',
+        'Documentos',
+        'Trabajos activos (1)',
+        'presupuestado',
+        'cobrado',
+        'pendiente',
+        'Necesita tu atención',
+        'Ver todo',
+      ]) {
+        expectUnaLinea(t);
+      }
+      // La cabecera es la franja baja de las demás pestañas (68 pt).
+      expect(tester.getSize(find.byType(AppBar)).height, lessThanOrEqualTo(68));
+      // Con avisos: el contador sigue junto al título.
+      expect(
+        find.byKey(const ValueKey('inicio-pro-atencion-contador')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   test('mensajeExitoCanjePro indica el trabajo y dónde aceptarlo', () {
     expect(

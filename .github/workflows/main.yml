@@ -129,10 +129,12 @@ jobs:
     # Respaldo: duplica hogar+pro. Solo manual para que la escasez de
     # runners macOS no deje el run en rojo cuando hogar y pro van bien.
     if: github.event_name == 'workflow_dispatch'
-    needs: test
-    runs-on: macos-latest
-    # 90 min (CEO, 2026-12-17): el build real va por los 44-45, se quedaba
-    # sin margen y acababa fallando por timeout, no por el código.
+    # Sin needs: test (2026-12-23): arranca a la vez que los tests.
+    # Intel x86 (2026-12-22): GitHub avisa de falta de capacidad en los Mac
+    # arm64 y ni Hogar conseguía runner. macos-15-intel ya se usó antes en
+    # este repo (commit 7e5a87e). Ningún paso asume arm64.
+    runs-on: macos-15-intel
+    # 90 min: sin la compilación doble, en Intel debería quedar en ~40.
     timeout-minutes: 90
     steps:
       - name: Checkout repository
@@ -148,25 +150,53 @@ jobs:
       - name: Flutter pub get
         working-directory: apps/repara_hogar
         run: flutter pub get
+      # Sin «flutter build ios» completo (2026-12-23): compilaba todo dos
+      # veces. --config-only --release deja Generated.xcconfig en release y
+      # el script de Flutter del archive de abajo compila el Dart en AOT.
       - name: Generate Flutter iOS config
         working-directory: apps/repara_hogar
-        run: flutter build ios --config-only --release --no-codesign
+        run: |
+          flutter build ios --config-only --release --no-codesign
+          grep -E "FLUTTER_BUILD_MODE|FLUTTER_TARGET|FLUTTER_BUILD_NAME" ios/Flutter/Generated.xcconfig || true
       - name: Setup Ruby
         uses: ruby/setup-ruby@v1
         with:
           ruby-version: '3.2'
       - name: Install CocoaPods
         run: gem install cocoapods --no-document
+      # Caché de CocoaPods (2026-12-24): «pod install» fallaba a menudo con
+      # «429 Too Many Requests» del CDN (raw.githubusercontent.com). No hay
+      # Podfile.lock en el repo (se regenera aquí), así que la clave usa el
+      # Podfile y el pubspec.lock, que deciden qué pods se instalan.
+      - name: Cache CocoaPods
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cocoapods/repos
+            ~/Library/Caches/CocoaPods
+            apps/repara_hogar/ios/Pods
+          key: ${{ runner.os }}-pods-repara_hogar-${{ hashFiles('apps/repara_hogar/ios/Podfile', 'apps/repara_hogar/ios/Podfile.lock', 'apps/repara_hogar/pubspec.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-pods-repara_hogar-
       - name: Pod install
         working-directory: apps/repara_hogar/ios
         run: |
-          rm -rf Pods Podfile.lock
-          pod install --repo-update
+          # Pods se conserva (viene de la caché); pod install lo ajusta.
+          rm -f Podfile.lock
+          # Hasta 3 intentos con 60 s de espera si el CDN devuelve 429.
+          for intento in 1 2 3; do
+            if pod install --repo-update; then
+              break
+            fi
+            if [ "$intento" -eq 3 ]; then
+              echo "pod install ha fallado 3 veces"
+              exit 1
+            fi
+            echo "pod install ha fallado (intento $intento); reintento en 60 s"
+            sleep 60
+          done
         env:
           COCOAPODS_DISABLE_STATS: true
-      - name: Flutter build iOS
-        working-directory: apps/repara_hogar
-        run: flutter build ios --release --no-codesign
       - name: Build with xcodebuild
         run: |
           xcodebuild \
@@ -203,11 +233,15 @@ jobs:
     # IPA solo en PR y a mano (CEO, 2026-12-16: los builds se pisaban). El
     # push a main tras fusionar es el mismo código que ya compiló el PR:
     # allí solo se pasan los tests. Para un IPA de main: Run workflow.
+    # En paralelo con build-ios otra vez (2026-12-23): en Intel sí hay
+    # capacidad, la cola en fila solo hacía falta con los Mac arm64.
     if: github.event_name != 'push'
-    needs: test
-    runs-on: macos-latest
-    # 90 min (CEO, 2026-12-17): este job (Pro) también ha reventado por
-    # timeout a los 45 esta noche, sin ser un fallo real del build.
+    # Sin needs: test (2026-12-23): arranca a la vez que los tests.
+    # Intel x86, como build-ios (2026-12-22): falta de capacidad en los Mac
+    # arm64 de GitHub. Los pasos no dependen de la arquitectura: Xcode por
+    # defecto de la imagen, Flutter fijado, Ruby y CocoaPods instalados aquí.
+    runs-on: macos-15-intel
+    # 90 min: sin la compilación doble, en Intel debería quedar en ~40.
     timeout-minutes: 90
     steps:
       - name: Checkout repository
@@ -223,25 +257,53 @@ jobs:
       - name: Flutter pub get
         working-directory: apps/repara_pro
         run: flutter pub get
+      # Sin «flutter build ios» completo (2026-12-23): compilaba todo dos
+      # veces. --config-only --release deja Generated.xcconfig en release y
+      # el script de Flutter del archive de abajo compila el Dart en AOT.
       - name: Generate Flutter iOS config
         working-directory: apps/repara_pro
-        run: flutter build ios --config-only --release --no-codesign
+        run: |
+          flutter build ios --config-only --release --no-codesign
+          grep -E "FLUTTER_BUILD_MODE|FLUTTER_TARGET|FLUTTER_BUILD_NAME" ios/Flutter/Generated.xcconfig || true
       - name: Setup Ruby
         uses: ruby/setup-ruby@v1
         with:
           ruby-version: '3.2'
       - name: Install CocoaPods
         run: gem install cocoapods --no-document
+      # Caché de CocoaPods (2026-12-24): «pod install» fallaba a menudo con
+      # «429 Too Many Requests» del CDN (raw.githubusercontent.com). No hay
+      # Podfile.lock en el repo (se regenera aquí), así que la clave usa el
+      # Podfile y el pubspec.lock, que deciden qué pods se instalan.
+      - name: Cache CocoaPods
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cocoapods/repos
+            ~/Library/Caches/CocoaPods
+            apps/repara_pro/ios/Pods
+          key: ${{ runner.os }}-pods-repara_pro-${{ hashFiles('apps/repara_pro/ios/Podfile', 'apps/repara_pro/ios/Podfile.lock', 'apps/repara_pro/pubspec.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-pods-repara_pro-
       - name: Pod install
         working-directory: apps/repara_pro/ios
         run: |
-          rm -rf Pods Podfile.lock
-          pod install --repo-update
+          # Pods se conserva (viene de la caché); pod install lo ajusta.
+          rm -f Podfile.lock
+          # Hasta 3 intentos con 60 s de espera si el CDN devuelve 429.
+          for intento in 1 2 3; do
+            if pod install --repo-update; then
+              break
+            fi
+            if [ "$intento" -eq 3 ]; then
+              echo "pod install ha fallado 3 veces"
+              exit 1
+            fi
+            echo "pod install ha fallado (intento $intento); reintento en 60 s"
+            sleep 60
+          done
         env:
           COCOAPODS_DISABLE_STATS: true
-      - name: Flutter build iOS
-        working-directory: apps/repara_pro
-        run: flutter build ios --release --no-codesign
       - name: Build with xcodebuild
         run: |
           xcodebuild \

@@ -10,7 +10,7 @@
 // Professional" que pagos_section.dart/cambio_alcance_section.dart (la
 // pantalla hermana recién revisada): espaciados y radio de la hoja
 // tokenizados, mismo padding de tarjeta (ReparaSpace.s4) que _CambioCard.
-// _PresupuestoCard se mantiene como Card (no IosRow): título+estado,
+// PresupuestoCard se mantiene como Card (no IosRow): título+estado,
 // líneas de detalle, divisor, subtotal/IVA/total y botones de enviar o
 // aceptar/rechazar -- mucho más contenido del que un IosRow (icono+título+
 // subtítulo+trailing) puede representar; mismo criterio ya aplicado a
@@ -61,6 +61,7 @@ class PresupuestosSection extends StatelessWidget {
     this.casaNombre,
     this.profesionalNombre,
     this.verificarAcceso,
+    this.accionEnCabecera = true,
     super.key,
   });
 
@@ -68,6 +69,11 @@ class PresupuestosSection extends StatelessWidget {
   final String elementoId;
   final String registroId;
   final RolEnTrabajo rol;
+
+  /// false en la ficha común de Pro (CEO, 2026-12-23): se crea solo desde
+  /// el botón fijo de abajo, sin enlace en el estado vacío (CEO,
+  /// 2026-12-24).
+  final bool accionEnCabecera;
 
   /// Gate antes de abrir un PDF adjunto al presupuesto (biometría en la app
   /// real, mismo que PagosSection). null: se abre sin gate.
@@ -108,7 +114,7 @@ class PresupuestosSection extends StatelessWidget {
                   'Presupuestos',
                   style: Theme.of(context).textTheme.headlineSmall,
                 ),
-                if (puedeCrearNuevo)
+                if (puedeCrearNuevo && accionEnCabecera)
                   TextButton.icon(
                     onPressed: () => _abrirEditor(
                       context,
@@ -131,7 +137,7 @@ class PresupuestosSection extends StatelessWidget {
               )
             else
               ...presupuestos.map(
-                (p) => _PresupuestoCard(
+                (p) => PresupuestoCard(
                   casaId: casaId,
                   elementoId: elementoId,
                   registroId: registroId,
@@ -153,31 +159,52 @@ class PresupuestosSection extends StatelessWidget {
   Future<void> _abrirEditor(
     BuildContext context, {
     String? presupuestoAnteriorId,
-  }) async {
-    // El presupuesto ya hecho (foto o PDF) se adjunta DENTRO de la hoja con
-    // «Añadir foto o documento» y la IA rellena las líneas (CEO, diciembre
-    // 2026) -- sustituye al antiguo «Subir PDF del presupuesto», que lo
-    // enviaba sin dejar revisar las líneas.
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(ReparaRadius.lg),
-        ),
-      ),
-      builder: (_) => _EditorPresupuestoSheet(
-        casaId: casaId,
-        elementoId: elementoId,
-        registroId: registroId,
-        presupuestoAnteriorId: presupuestoAnteriorId,
-      ),
-    );
-  }
+  }) => mostrarEditorPresupuesto(
+    context,
+    casaId: casaId,
+    elementoId: elementoId,
+    registroId: registroId,
+    presupuestoAnteriorId: presupuestoAnteriorId,
+  );
 }
 
-class _PresupuestoCard extends StatefulWidget {
-  const _PresupuestoCard({
+/// Abre el editor de presupuesto del profesional. Es la misma hoja desde la
+/// ficha del trabajo y desde la pantalla Presupuestos de Pro (diseño
+/// 2026-12-22, sección 1.2: cada acción de una sola manera).
+/// [presupuestoAnteriorId]: el rechazado del que esta es nueva versión.
+Future<void> mostrarEditorPresupuesto(
+  BuildContext context, {
+  required String casaId,
+  required String elementoId,
+  required String registroId,
+  String? presupuestoAnteriorId,
+}) {
+  // El presupuesto ya hecho (foto o PDF) se adjunta DENTRO de la hoja con
+  // «Añadir foto o documento» y la IA rellena las líneas (CEO, diciembre
+  // 2026) -- sustituye al antiguo «Subir PDF del presupuesto», que lo
+  // enviaba sin dejar revisar las líneas.
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(
+        top: Radius.circular(ReparaRadius.lg),
+      ),
+    ),
+    builder: (_) => _EditorPresupuestoSheet(
+      casaId: casaId,
+      elementoId: elementoId,
+      registroId: registroId,
+      presupuestoAnteriorId: presupuestoAnteriorId,
+    ),
+  );
+}
+
+/// Tarjeta de un presupuesto (estado, líneas, subtotal, IVA, total,
+/// observaciones, adjuntos y acciones según el rol). La usa la sección de
+/// la ficha y el detalle de presupuesto de Pro.
+class PresupuestoCard extends StatefulWidget {
+  const PresupuestoCard({
     required this.casaId,
     required this.elementoId,
     required this.registroId,
@@ -188,6 +215,7 @@ class _PresupuestoCard extends StatefulWidget {
     this.casaNombre,
     this.profesionalNombre,
     this.verificarAcceso,
+    super.key,
   });
 
   final String casaId;
@@ -202,10 +230,10 @@ class _PresupuestoCard extends StatefulWidget {
   final VerificarAccesoDocumento? verificarAcceso;
 
   @override
-  State<_PresupuestoCard> createState() => _PresupuestoCardState();
+  State<PresupuestoCard> createState() => PresupuestoCardState();
 }
 
-class _PresupuestoCardState extends State<_PresupuestoCard> {
+class PresupuestoCardState extends State<PresupuestoCard> {
   // Sin esto, un doble toque en una conexión lenta podía disparar dos
   // llamadas a responderPresupuesto/enviarPresupuesto antes de que el
   // StreamBuilder de arriba repintara con el nuevo estado y ocultara estos

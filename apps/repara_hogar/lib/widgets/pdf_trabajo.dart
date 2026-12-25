@@ -163,7 +163,7 @@ pw.Widget fichaTrabajoPdf(
         for (final c in t.cambios) ...[
           pw.SizedBox(height: 4),
           pw.Text(
-            '+ Cambio de alcance: ${c.titulo}'
+            '+ Cambio de presupuesto: ${c.titulo}'
             '${c.importeAdicional != null ? ' (${formatoImportePdf(c.importeAdicional!)})' : ''}'
             ' · ${switch (c.estado) {
               EstadoCambioAlcance.aprobado => 'aprobado',
