@@ -188,8 +188,8 @@ class TrabajoProAgregado {
 
 /// Trabajos activos del profesional: con registro legible y ni terminados
 /// ni archivados (mismo criterio que el contador
-/// «activos» de siempre). Lo usan Inicio y el filtro «Trabajos
-/// activos» de la Agenda.
+/// «activos» de siempre). Lo usan Inicio y el filtro «Por
+/// trabajos» de Citas.
 List<TrabajoProAgregado> trabajosActivosPro(List<TrabajoProAgregado> trabajos) =>
     trabajos
         .where(
@@ -199,6 +199,16 @@ List<TrabajoProAgregado> trabajosActivosPro(List<TrabajoProAgregado> trabajos) =
               t.columna != ColumnaTableroPro.archivado,
         )
         .toList();
+
+/// Trabajo compartido con dinero pendiente de cobro: con registro legible,
+/// no archivado (activo o terminado) y saldo (lo acordado menos lo pagado)
+/// mayor que 0. Lo usan Trabajos > «Cobro pendiente» y Pagos > Pendiente,
+/// para que las dos pantallas cuadren (prueba del CEO, 2026-12-22: antes
+/// Trabajos solo miraba la fase «pendiente de cobro» y salía vacío).
+bool tieneCobroPendientePro(TrabajoProAgregado t) =>
+    t.registro != null &&
+    t.columna != ColumnaTableroPro.archivado &&
+    (t.saldoPendiente ?? 0) > 0;
 
 /// Gestiona el abanico de suscripciones descrito arriba y expone la lista
 /// combinada. `iniciar()`/`dispose()` siguen el mismo ciclo de vida manual

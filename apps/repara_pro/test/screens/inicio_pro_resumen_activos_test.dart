@@ -4,6 +4,7 @@
 // presupuestado (presupuesto + cambios), cobrado y diferencia, SOLO de los
 // trabajos activos.
 import 'package:flutter_test/flutter_test.dart';
+import 'package:repara_core/cita.dart';
 import 'package:repara_core/pago.dart';
 import 'package:repara_core/profesional.dart';
 import 'package:repara_core/registro.dart';
@@ -51,5 +52,73 @@ void main() {
     expect(r.presupuestado, 1550);
     expect(r.cobrado, 600);
     expect(r.diferencia, 950);
+  });
+
+  test('Resumen de Inicio: trabajos activos, terminados con saldo incluidos', () {
+    final trabajos = [
+      _t('enCurso', EstadoRegistro.enCurso, 1250, [500]),
+      _t('cobro', EstadoRegistro.pendientePago, 300, [100]),
+      _t('terminadoConSaldo', EstadoRegistro.terminado, 400, [100]),
+      _t('terminadoPagado', EstadoRegistro.terminado, 9999, [9999]),
+      _t('archivado', EstadoRegistro.archivado, 5000, [5000]),
+    ];
+    expect(
+      trabajosActivosInicioPro(trabajos).map((t) => t.ref.registroId),
+      ['enCurso', 'cobro', 'terminadoConSaldo'],
+    );
+    final r = ResumenActividadPro.de(trabajos);
+    expect(r.trabajos, 3);
+    expect(r.presupuestado, 1950);
+    expect(r.cobrado, 700);
+    // El mismo pendiente que el botón Pagos y Pagos > Pendiente.
+    expect(r.pendiente, 1250);
+    expect(subtituloPagosInicioPro(trabajos), '1.250,00 € pendiente');
+  });
+
+  group('Subtítulos vivos de los botones', () {
+    final ahora = DateTime(2026, 12, 15, 10);
+    Cita cita(String id, DateTime fecha, {bool completada = false}) => Cita(
+      id: id,
+      titulo: 'Visita',
+      fecha: fecha,
+      todoElDia: false,
+      completada: completada,
+    );
+
+    test('Citas', () {
+      expect(subtituloCitasInicioPro(const [], ahora), 'Sin citas hoy');
+      expect(
+        subtituloCitasInicioPro([
+          cita('a', DateTime(2026, 12, 15, 9)),
+          cita('b', DateTime(2026, 12, 15, 16, 30)),
+          cita('c', DateTime(2026, 12, 15, 12)),
+          cita('d', DateTime(2026, 12, 15, 11), completada: true),
+          cita('e', DateTime(2026, 12, 16, 9)),
+        ], ahora),
+        'Hoy: 3 · próxima 12:00',
+      );
+      expect(
+        subtituloCitasInicioPro([cita('a', DateTime(2026, 12, 15, 9))], ahora),
+        'Hoy: 1',
+      );
+    });
+
+    test('Pagos, Presupuestos y Documentos', () {
+      expect(
+        subtituloPagosInicioPro([
+          _t('cobro', EstadoRegistro.pendientePago, 300, [100]),
+        ]),
+        '200,00 € pendiente',
+      );
+      expect(
+        subtituloPagosInicioPro([
+          _t('pagado', EstadoRegistro.terminado, 300, [300]),
+        ]),
+        'Todo cobrado',
+      );
+      expect(subtituloPresupuestosInicioPro(const []), 'Ninguno esperando');
+      expect(subtituloDocumentosInicioPro(1), '1 documento');
+      expect(subtituloDocumentosInicioPro(4), '4 documentos');
+    });
   });
 }

@@ -58,7 +58,7 @@ const textoBotonAdjuntoIA = 'Añadir foto o documento';
 /// Aviso bajo las fotos de un cambio: además de fotos del cambio, van a
 /// Documentos del evento (CEO, 2026-12-10).
 const textoFotosTambienEnDocumentos =
-    'Las fotos también se guardarán en Documentos del evento';
+    'Las fotos también se guardarán en Documentos del trabajo';
 
 bool esPaginaPdf(PaginaDocumento p) => p.mediaType == 'application/pdf';
 
@@ -511,7 +511,7 @@ class AdjuntoIATile extends StatelessWidget {
                       style: Theme.of(context).textTheme.bodyLarge,
                     ),
                     Text(
-                      'Se guardará en Documentos del evento',
+                      'Se guardará en Documentos del trabajo',
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                   ],

@@ -15,6 +15,7 @@ import '../services/elemento_service.dart';
 import 'package:repara_ui/ayuda_primer_uso.dart';
 import 'package:repara_ui/ios_list.dart';
 import 'package:repara_ui/nuevo_documento_flow.dart';
+import 'codigo_profesional_flow.dart';
 import 'nuevo_elemento_screen.dart';
 
 Future<void> mostrarMenuAnadir(BuildContext context, {required Casa casa}) {
@@ -70,6 +71,19 @@ Future<void> mostrarMenuAnadir(BuildContext context, {required Casa casa}) {
                     );
                     if (!context.mounted) return;
                     Navigator.push(context, MaterialPageRoute(builder: (_) => NuevoElementoScreen(casa: casa)));
+                  },
+                ),
+                // Código que manda un profesional (CEO, 2026-12-23): queda
+                // en Inicio y el elemento se elige al aceptarlo.
+                IosRow(
+                  key: const ValueKey('menu-anadir-trabajo-con-codigo'),
+                  icon: Icons.vpn_key_outlined,
+                  iconColor: ctx.colors.brand,
+                  title: 'Trabajo con código de un profesional',
+                  subtitle: 'El que te ha mandado por WhatsApp',
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    anadirTrabajoConCodigo(context, casa: casa);
                   },
                 ),
               ],

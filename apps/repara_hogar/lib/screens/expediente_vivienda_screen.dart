@@ -96,7 +96,7 @@ class _ExpedienteViviendaScreenState extends State<ExpedienteViviendaScreen> {
 
     final finalizados = _finalizados(registros);
     if (finalizados.isNotEmpty) {
-      buffer.writeln('REGISTROS (${finalizados.length})');
+      buffer.writeln('TRABAJOS (${finalizados.length})');
       for (final r in finalizados) {
         final coste = _costeRegistro(r);
         final detalle = [
@@ -375,7 +375,7 @@ class _ExpedienteViviendaScreenState extends State<ExpedienteViviendaScreen> {
                 ),
                 _Estadistica(
                   valor: '${finalizados.length}',
-                  etiqueta: 'Eventos',
+                  etiqueta: 'Trabajos',
                 ),
                 _Estadistica(
                   valor: '$conGarantiaVigente',
@@ -390,7 +390,7 @@ class _ExpedienteViviendaScreenState extends State<ExpedienteViviendaScreen> {
                 ),
                 _Estadistica(
                   valor: '${costeTotal.euros} €',
-                  etiqueta: 'Invertido en eventos',
+                  etiqueta: 'Invertido en trabajos',
                 ),
                 const SizedBox(),
               ]),
@@ -421,7 +421,7 @@ class _ExpedienteViviendaScreenState extends State<ExpedienteViviendaScreen> {
           ),
         if (finalizados.isNotEmpty)
           IosSection(
-            header: 'Eventos',
+            header: 'Trabajos',
             rows: finalizados
                 .map(
                   (r) => _filaResumen(

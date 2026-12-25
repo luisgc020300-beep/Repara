@@ -47,93 +47,21 @@ class RegistroCabecera extends StatelessWidget {
   // se añada la primera.
   final Elemento? elemento;
 
-  Future<void> _abrirGaleria(BuildContext context, int indiceInicial) async {
-    final fotos = registro.fotos;
-    if (fotos.isEmpty) return;
-    await Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => GaleriaFotosScreen(
-          urls: fotos,
-          indiceInicial: indiceInicial,
-          onEliminar: (url) => RegistroService.eliminarFoto(
-            casa.id,
-            elementoId,
-            registro.id,
-            fotos,
-            url,
-          ),
-        ),
-      ),
-    );
-  }
-
-  Future<void> _anadirFotos(BuildContext context) async {
-    final picker = ImagePicker();
-    final elegidas = await showModalBottomSheet<List<XFile>>(
-      context: context,
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-          child: IosSection(
-            rows: [
-              IosRow(
-                icon: Icons.photo_camera_outlined,
-                iconColor: ctx.colors.brand,
-                title: 'Hacer una foto',
-                onTap: () async {
-                  final navigator = Navigator.of(ctx);
-                  final imagen = await picker.pickImage(
-                    source: ImageSource.camera,
-                    imageQuality: 85,
-                    maxWidth: 1600,
-                    maxHeight: 1600,
-                  );
-                  if (!ctx.mounted) return;
-                  navigator.pop(imagen == null ? null : [imagen]);
-                },
-              ),
-              IosRow(
-                icon: Icons.photo_library_outlined,
-                iconColor: ctx.colors.brand,
-                title: 'Elegir de la galería',
-                subtitle: 'Puedes seleccionar varias a la vez',
-                onTap: () async {
-                  final navigator = Navigator.of(ctx);
-                  final imagenes = await picker.pickMultiImage(
-                    imageQuality: 85,
-                    maxWidth: 1600,
-                    maxHeight: 1600,
-                  );
-                  if (!ctx.mounted) return;
-                  navigator.pop(imagenes.isEmpty ? null : imagenes);
-                },
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-    if (elegidas == null || elegidas.isEmpty || !context.mounted) return;
-    try {
-      await RegistroService.agregarFotos(
-        casa.id,
-        elementoId,
-        registro.id,
-        registro.fotos,
-        elegidas.map((f) => File(f.path)).toList(),
+  Future<void> _abrirGaleria(BuildContext context, int indiceInicial) =>
+      abrirGaleriaFotosRegistro(
+        context,
+        casaId: casa.id,
+        elementoId: elementoId,
+        registro: registro,
+        indiceInicial: indiceInicial,
       );
-    } catch (e, st) {
-      if (context.mounted) {
-        AppError.show(
-          context,
-          'No se pudieron guardar las fotos.',
-          error: e,
-          stackTrace: st,
-        );
-      }
-    }
-  }
+
+  Future<void> _anadirFotos(BuildContext context) => anadirFotosRegistro(
+    context,
+    casaId: casa.id,
+    elementoId: elementoId,
+    registro: registro,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -180,7 +108,7 @@ class RegistroCabecera extends StatelessWidget {
                 const SizedBox(height: 10),
                 Row(
                   children: [
-                    EstadoRegistroChip(estado: registro.estado),
+                    EstadoRegistroChip(estado: estadoRegistroMostrado(registro)),
                     const SizedBox(width: 8),
                     Text(
                       '· ${DateFormat('d MMM yyyy', 'es_ES').format(registro.fecha)}',
@@ -329,5 +257,110 @@ class RegistroCabecera extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+/// Abre la galería de fotos de un registro (ver/ampliar/borrar). Pública
+/// para que la ficha con profesional (registro_pro/) la reutilice sin
+/// duplicar la lógica de RegistroCabecera.
+Future<void> abrirGaleriaFotosRegistro(
+  BuildContext context, {
+  required String casaId,
+  required String elementoId,
+  required Registro registro,
+  int indiceInicial = 0,
+}) async {
+  final fotos = registro.fotos;
+  if (fotos.isEmpty) return;
+  await Navigator.push(
+    context,
+    MaterialPageRoute(
+      builder: (_) => GaleriaFotosScreen(
+        urls: fotos,
+        indiceInicial: indiceInicial,
+        onEliminar: (url) => RegistroService.eliminarFoto(
+          casaId,
+          elementoId,
+          registro.id,
+          fotos,
+          url,
+          fotosCabecera: registro.fotosCabecera,
+        ),
+      ),
+    ),
+  );
+}
+
+/// Hacer o elegir fotos y añadirlas al registro -- misma llamada a
+/// RegistroService.agregarFotos que ya hacía RegistroCabecera.
+Future<void> anadirFotosRegistro(
+  BuildContext context, {
+  required String casaId,
+  required String elementoId,
+  required Registro registro,
+}) async {
+  final picker = ImagePicker();
+  final elegidas = await showModalBottomSheet<List<XFile>>(
+    context: context,
+    builder: (ctx) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+        child: IosSection(
+          rows: [
+            IosRow(
+              icon: Icons.photo_camera_outlined,
+              iconColor: ctx.colors.brand,
+              title: 'Hacer una foto',
+              onTap: () async {
+                final navigator = Navigator.of(ctx);
+                final imagen = await picker.pickImage(
+                  source: ImageSource.camera,
+                  imageQuality: 85,
+                  maxWidth: 1600,
+                  maxHeight: 1600,
+                );
+                if (!ctx.mounted) return;
+                navigator.pop(imagen == null ? null : [imagen]);
+              },
+            ),
+            IosRow(
+              icon: Icons.photo_library_outlined,
+              iconColor: ctx.colors.brand,
+              title: 'Elegir de la galería',
+              subtitle: 'Puedes seleccionar varias a la vez',
+              onTap: () async {
+                final navigator = Navigator.of(ctx);
+                final imagenes = await picker.pickMultiImage(
+                  imageQuality: 85,
+                  maxWidth: 1600,
+                  maxHeight: 1600,
+                );
+                if (!ctx.mounted) return;
+                navigator.pop(imagenes.isEmpty ? null : imagenes);
+              },
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+  if (elegidas == null || elegidas.isEmpty || !context.mounted) return;
+  try {
+    await RegistroService.agregarFotos(
+      casaId,
+      elementoId,
+      registro.id,
+      registro.fotos,
+      elegidas.map((f) => File(f.path)).toList(),
+    );
+  } catch (e, st) {
+    if (context.mounted) {
+      AppError.show(
+        context,
+        'No se pudieron guardar las fotos.',
+        error: e,
+        stackTrace: st,
+      );
+    }
   }
 }

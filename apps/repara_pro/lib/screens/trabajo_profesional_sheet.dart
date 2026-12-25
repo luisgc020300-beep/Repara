@@ -21,13 +21,15 @@ import 'package:repara_ui/ios_list.dart';
 import 'cliente_profesional_sheet.dart';
 import 'registro_pro_detail_screen.dart';
 
-Future<void> mostrarEditorTrabajoProfesional(
+/// Devuelve el trabajo recién creado (con su id), o null si se cierra sin
+/// guardar o si era una edición.
+Future<TrabajoProfesional?> mostrarEditorTrabajoProfesional(
   BuildContext context, {
   String? clienteId,
   String? clienteNombre,
   TrabajoProfesional? existente,
 }) {
-  return showModalBottomSheet<void>(
+  return showModalBottomSheet<TrabajoProfesional>(
     context: context,
     isScrollControlled: true,
     // El arrastre hacia abajo para cerrar la hoja llama a Navigator.pop
@@ -243,8 +245,8 @@ class _EditorTrabajoProfesionalSheetState
     final presupuesto = double.tryParse(
       _presupuestoCtrl.text.trim().replaceAll(',', '.'),
     );
-    final trabajo = TrabajoProfesional(
-      id: widget.existente?.id ?? '',
+    TrabajoProfesional conId(String id) => TrabajoProfesional(
+      id: id,
       clienteId: clienteId,
       clienteNombre: clienteNombre,
       titulo: titulo,
@@ -259,17 +261,20 @@ class _EditorTrabajoProfesionalSheetState
           : _direccionCtrl.text.trim(),
       fechaProgramada: _fechaProgramada,
     );
+    final trabajo = conId(widget.existente?.id ?? '');
     try {
+      TrabajoProfesional? creado;
       if (_esEdicion) {
         await TrabajoProfesionalService.actualizar(
           widget.existente!.id,
           trabajo,
         );
       } else {
-        await TrabajoProfesionalService.crear(trabajo);
+        final id = await TrabajoProfesionalService.crear(trabajo);
+        if (id != null) creado = conId(id);
       }
       _guardadoConExito = true;
-      if (mounted) Navigator.pop(context);
+      if (mounted) Navigator.pop(context, creado);
     } catch (e, st) {
       if (mounted) {
         AppError.registrar(e, st);
@@ -519,8 +524,9 @@ String mensajeInvitacionAHogar({
     'presupuestos y fotos organizados en un solo sitio.\n\n'
     '1. Descárgate la app Repara Hogar (es gratis) y crea tu cuenta.\n'
     '2. Al entrar por primera vez, pulsa "Tengo un código" y escribe: $codigo\n\n'
-    'Si ya usas Repara Hogar: Ajustes > toca tu vivienda > '
-    '"¿Un profesional te ha invitado a un trabajo?" y escribe el mismo código.';
+    'Si ya usas Repara Hogar: abre Repara > Tus accesos rápidos > '
+    '"Código de un profesional" (o + > "Trabajo con código") y escribe el '
+    'mismo código.';
 
 /// Vincular un trabajo privado con una cuenta real de REPARA Hogar (Fase 2,
 /// noviembre 2026).
@@ -531,7 +537,6 @@ String mensajeInvitacionAHogar({
 /// pendiente, ver invitarClienteAHogar) con el botón de compartir a la
 /// vista; el correo queda como opción para quien ya usa Repara, que recibe
 /// la invitación directamente en su app.
-@visibleForTesting
 class VincularHogarSheet extends StatefulWidget {
   const VincularHogarSheet({required this.trabajo, super.key});
 

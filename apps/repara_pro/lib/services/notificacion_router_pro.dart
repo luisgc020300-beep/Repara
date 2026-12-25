@@ -33,7 +33,7 @@ Future<void> abrirDestinoNotificacionPro(
   // volvía el login y quedaba el shell sin usuario. Ahora se vuelve a la
   // raíz -- donde ya vive el shell -- y se le pide la pestaña.
   if (tipo == 'invitacion_hogar_rechazada') {
-    _volverAlShell(context, pestana: 1);
+    _volverAlShell(context, pestana: ReparaProShellScreen.pestanaTrabajos);
     return;
   }
   // Invitación directa del propietario (BUG-06, diciembre 2026): todavía no
@@ -41,10 +41,14 @@ Future<void> abrirDestinoNotificacionPro(
   // notificación no trae casaId/elementoId/registroId -- se lleva a Inicio,
   // donde están las invitaciones pendientes para aceptar o rechazar.
   if (tipo == 'invitacion_recibida') {
-    _volverAlShell(context, pestana: 0);
+    _volverAlShell(context, pestana: ReparaProShellScreen.pestanaInicio);
     return;
   }
   if (casaId == null || elementoId == null || registroId == null) return;
+
+  // Avisos de citas (confirmada, rechazada, otra fecha, recordatorio...):
+  // caen aquí abajo y abren la ficha del trabajo, donde está su cita. No
+  // dependen de la antigua pestaña Agenda (retirada el 2026-12-22).
 
   // "Te han registrado un pago" lleva directo al detalle de ESE pago, no
   // solo al registro -- mismo criterio que notificacion_router.dart.

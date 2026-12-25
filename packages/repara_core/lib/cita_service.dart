@@ -49,7 +49,7 @@ class CitaService {
   }
 
   /// Todas las citas del profesional -- el filtrado por día/semana/mes de
-  /// la agenda se hace en el cliente (ver agenda_pro_tab.dart), no aquí:
+  /// la agenda se hace en el cliente (ver citas_pro_screen.dart en Pro), no aquí:
   /// una cita por trabajo, nunca muchas por usuario, así que no hace falta
   /// paginar ni acotar por rango en la propia consulta.
   static Stream<List<Cita>> streamCitas() {

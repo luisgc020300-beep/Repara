@@ -301,7 +301,7 @@ class _NuevoRegistroScreenState extends State<_NuevoRegistroScreen> {
               const SizedBox(height: ReparaSpace.s1),
               Text(
                 widget.plantilla == null
-                    ? 'Rellena los datos del trabajo o incidencia.'
+                    ? 'Rellena los datos del evento o incidencia.'
                     : 'Revisa estos datos y completa la fecha y el importe '
                           'de este nuevo mantenimiento.',
                 style: Theme.of(context).textTheme.bodySmall,
@@ -375,7 +375,7 @@ class _NuevoRegistroScreenState extends State<_NuevoRegistroScreen> {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    'Cuándo ocurrió o se hizo el trabajo. No es la fecha de garantía.',
+                    'Cuándo ocurrió o se hizo el evento. No es la fecha de garantía.',
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: context.colors.inkMuted,
                     ),
@@ -384,7 +384,7 @@ class _NuevoRegistroScreenState extends State<_NuevoRegistroScreen> {
                     const SizedBox(height: ReparaSpace.s2),
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
-                      title: const Text('¿Ya se ha realizado el trabajo?'),
+                      title: const Text('¿Ya se ha realizado el evento?'),
                       subtitle: const Text(
                         'Desactívalo si todavía está pendiente de hacer',
                       ),
@@ -457,7 +457,7 @@ class _NuevoRegistroScreenState extends State<_NuevoRegistroScreen> {
                   children: [
                     Text(
                       'El coste y el profesional de este trabajo se fijan '
-                      'después, desde el propio evento: invita al profesional '
+                      'después, desde el propio trabajo: invita al profesional '
                       'y, cuando acepte, podrá enviarte un presupuesto.',
                       style: Theme.of(context).textTheme.bodySmall,
                     ),

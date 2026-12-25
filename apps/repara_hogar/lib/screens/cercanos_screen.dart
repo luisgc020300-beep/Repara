@@ -333,7 +333,7 @@ class _ListaResultados extends StatelessWidget {
                     ),
                   ),
                   IconButton(
-                    tooltip: 'Invitar a un evento',
+                    tooltip: 'Invitar a un trabajo',
                     icon: Icon(
                       Icons.person_add_alt_outlined,
                       color: context.colors.brand,
@@ -370,7 +370,7 @@ class _ListaResultados extends StatelessWidget {
         if (context.mounted) {
           AppError.show(
             context,
-            'No se pudo comprobar tus eventos abiertos a un profesional.',
+            'No se pudo comprobar tus trabajos abiertos a un profesional.',
             error: e,
             stackTrace: st,
           );

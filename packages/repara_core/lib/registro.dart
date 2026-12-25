@@ -216,6 +216,7 @@ class Registro {
     this.garantiaDeclaradaPor,
     this.fotosFinalizacion = const [],
     this.fechaFinalizacionPro,
+    this.fotosCabecera,
   });
 
   final String id;
@@ -269,6 +270,11 @@ class Registro {
   final DateTime? proximaRevision;
   final DeclaracionProfesional? garantiaDeclaradaPor;
   final List<String> fotosFinalizacion;
+
+  /// Portada de la ficha elegida por el propietario (CEO, 2026-12-22): una
+  /// foto de «antes» y otra de «después» entre las suyas ([fotoUrls]) y las
+  /// del profesional ([fotosFinalizacion]). null si no ha elegido ninguna.
+  final FotosCabecera? fotosCabecera;
   final DateTime? fechaFinalizacionPro;
 
   /// true si el profesional declaró una garantía al terminar.
@@ -313,6 +319,7 @@ class Registro {
       garantiaDeclaradaPor: DeclaracionProfesional.fromMap(data['garantiaDeclaradaPor']),
       fotosFinalizacion: List<String>.from(data['fotosFinalizacion'] as List? ?? []),
       fechaFinalizacionPro: (data['fechaFinalizacionPro'] as Timestamp?)?.toDate(),
+      fotosCabecera: FotosCabecera.fromMap(data['fotosCabecera']),
     );
   }
 
@@ -371,5 +378,41 @@ class Registro {
     if (frecuencia == null) return null;
     final base = fechaUltimoPago ?? fecha;
     return DateTime(base.year, base.month + frecuencia, base.day);
+  }
+}
+
+/// Fotos de portada de un trabajo: [antes] y [despues], cada una opcional.
+/// Lectura tolerante: un dato que falte o venga mal se ignora.
+class FotosCabecera {
+  const FotosCabecera({this.antes, this.despues});
+
+  final String? antes;
+  final String? despues;
+
+  static FotosCabecera? fromMap(Object? raw) {
+    if (raw is! Map) return null;
+    String? url(Object? v) => v is String && v.trim().isNotEmpty ? v : null;
+    final f = FotosCabecera(antes: url(raw['antes']), despues: url(raw['despues']));
+    return f.vacia ? null : f;
+  }
+
+  bool get vacia => antes == null && despues == null;
+
+  /// En orden: antes y después (solo las que hay).
+  List<String> get urls => [?antes, ?despues];
+
+  Map<String, dynamic> toMap() => {
+    if (antes != null) 'antes': antes,
+    if (despues != null) 'despues': despues,
+  };
+
+  /// La misma portada sin [url] (al borrar esa foto del trabajo); null si
+  /// se queda vacía.
+  FotosCabecera? sin(String url) {
+    final f = FotosCabecera(
+      antes: antes == url ? null : antes,
+      despues: despues == url ? null : despues,
+    );
+    return f.vacia ? null : f;
   }
 }
