@@ -70,7 +70,7 @@ void main() {
     test('datosAceptacion: versión vigente, app y marca de tiempo del servidor', () {
       final datos = AceptacionLegalService.datosAceptacion(AppRepara.pro);
       expect(datos['terminosVersion'], kVersionLegalVigente);
-      expect(datos['privacidadVersion'], kVersionLegalVigente);
+      expect(datos['privacidadVersion'], kVersionPrivacidadVigente);
       expect(datos['app'], 'pro');
       expect(datos['terminosAceptadosEn'], isA<FieldValue>());
       expect(datos.keys.toSet(), {
@@ -90,7 +90,7 @@ void main() {
       expect(datos['displayName'], 'Ana');
       expect(datos['casaIds'], isEmpty);
       expect(datos['terminosVersion'], kVersionLegalVigente);
-      expect(datos['privacidadVersion'], kVersionLegalVigente);
+      expect(datos['privacidadVersion'], kVersionPrivacidadVigente);
       expect(datos['app'], 'hogar');
       expect(datos['terminosAceptadosEn'], isA<Timestamp>());
     });
@@ -119,5 +119,16 @@ void main() {
       await AceptacionLegalService.registrarAceptacion(AppRepara.hogar);
       expect((await db.collection('users').get()).docs, isEmpty);
     });
+  });
+
+  test('la privacidad de 2026-12-25 no obliga a aceptar de nuevo', () {
+    expect(
+      necesitaAceptarLegal({
+        'terminosVersion': '2026-12-10',
+        'privacidadVersion': '2026-12-10',
+      }),
+      isFalse,
+    );
+    expect(kVersionPrivacidadVigente.compareTo(kVersionLegalVigente) >= 0, isTrue);
   });
 }
