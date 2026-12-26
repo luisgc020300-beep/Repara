@@ -40,6 +40,7 @@ import 'package:repara_core/mensajes_error.dart';
 import 'package:repara_core/registro_service.dart';
 import 'package:repara_core/design_tokens.dart';
 import 'package:repara_ui/app_dialog.dart';
+import 'package:repara_ui/ficha_trabajo/acciones_ficha_trabajo.dart';
 import 'package:repara_ui/app_error.dart';
 import '../widgets/documento_abrir.dart';
 import '../widgets/garantia_documento.dart';
@@ -1405,55 +1406,16 @@ class _ActividadTab extends StatelessWidget {
           elemento: elemento,
         ),
         const SizedBox(height: 20),
-        Column(
+        // Finalizar, Compartir y Descargar PDF: las mismas tarjetas que en
+        // Pro (CEO, 2026-12-26). Finalizar solo si hoy el propietario puede
+        // finalizar; la confirmación sigue en _finalizar.
+        AccionesFichaTrabajo(
           key: const ValueKey('resumen-acciones'),
-          children: [
-            if (_estadoControlado(registro.estado))
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton.icon(
-                  onPressed: () => onCompartirResumen(
-                    pagos.isEmpty ? null : totalPagado,
-                  ),
-                  icon: const Icon(Icons.ios_share_outlined, size: 18),
-                  label: const Text('Compartir resumen'),
-                ),
-              )
-            else
-              Row(
-                children: [
-                  FilledButton(
-                    onPressed: () => onCompartirResumen(
-                      pagos.isEmpty ? null : totalPagado,
-                    ),
-                    child: const Icon(Icons.ios_share_outlined, size: 18),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: FilledButton.icon(
-                      onPressed: onFinalizar,
-                      icon: const Icon(Icons.check, size: 18),
-                      label: const Text('Finalizar'),
-                    ),
-                  ),
-                ],
-              ),
-            const SizedBox(height: 10),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                onPressed: generandoPdf ? null : onDescargarPdf,
-                icon: generandoPdf
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.picture_as_pdf_outlined, size: 18),
-                label: const Text('Descargar PDF'),
-              ),
-            ),
-          ],
+          onFinalizar: _estadoControlado(registro.estado) ? null : onFinalizar,
+          onCompartir: () =>
+              onCompartirResumen(pagos.isEmpty ? null : totalPagado),
+          onDescargarPdf: onDescargarPdf,
+          generandoPdf: generandoPdf,
         ),
       ],
     );
