@@ -8,7 +8,8 @@
 // invitaciones que envió (invitaciones/invitacionesAbiertas como
 // propietario; invitacionesHogar/Abiertas como profesional, en cualquier
 // estado) y los contadores técnicos (usoIA, intentosCodigo). Y lo mismo si
-// la cuenta se borra desde la consola (trigger onUsuarioAuthBorrado).
+// la cuenta se borra desde la consola (limpieza programada semanal
+// limpiezaCuentasBorradas, que se prueba llamando a su función).
 //
 // Lo que la política conserva no se toca: lo hecho como profesional en
 // viviendas ajenas y los datos de otros usuarios.
@@ -21,6 +22,9 @@ const {
   db, admin, crearUsuario, llamar, idUnico, sembrarRegistro,
   subirArchivoStorage, existeArchivoStorage,
 } = require('./helpers');
+const { limpiarDatosDeCuenta, limpiarCuentasHuerfanas } = require('../functions/limpieza_cuentas');
+
+const BUCKET = 'repara-test.appspot.com';
 
 async function existe(ref) {
   return (await ref.get()).exists;
@@ -116,6 +120,41 @@ test('se conserva lo hecho como profesional en la vivienda de otro', async () =>
   assert.equal(await existe(db.collection('valoraciones').doc(valId)), true, 'valoración escrita por otro');
 });
 
+// Limpieza programada semanal (limpiezaCuentasBorradas): sustituye al
+// trigger v1 de Auth, que Gen1 no podía desplegar con nodejs24
+// (2026-12-26). Se prueba llamando directamente a su función.
+function depsLimpieza() {
+  return {
+    db,
+    auth: admin.auth(),
+    bucket: admin.storage().bucket(BUCKET),
+    FieldValue: admin.firestore.FieldValue,
+  };
+}
+
+test('cuenta borrada desde la consola: la limpieza programada hace la misma limpieza', async () => {
+  const user = await crearUsuario();
+  const otroPro = await crearUsuario();
+  const vivo = await crearUsuario();
+  const s = await sembrarDatosDeCuenta(user.uid, otroPro.uid);
+  await subirArchivoStorage(`users/${user.uid}/avatar/foto.jpg`);
+  // Datos de una cuenta que sigue existiendo: no se tocan.
+  const hoy = new Date().toISOString().slice(0, 10);
+  await db.collection('usoIA').doc(`${vivo.uid}_${hoy}`).set({ uid: vivo.uid, fecha: hoy, llamadas: 1 });
+  await db.collection('profesionalesPublico').doc(vivo.uid).set({ nombreComercial: 'Sigue aquí' });
+
+  await admin.auth().deleteUser(user.uid);
+  // Límite alto: puede haber otras cuentas huérfanas de otros tests.
+  const { limpiados } = await limpiarCuentasHuerfanas(depsLimpieza(), { maxCuentas: 5000 });
+
+  assert.ok(limpiados.includes(user.uid), 'la cuenta borrada se limpia');
+  assert.ok(!limpiados.includes(vivo.uid), 'una cuenta que existe no se limpia');
+  await comprobarLimpio(user.uid, otroPro.uid, s);
+  assert.equal(await existeArchivoStorage(`users/${user.uid}/avatar/foto.jpg`), false, 'avatar');
+  assert.equal(await existe(db.collection('usoIA').doc(`${vivo.uid}_${hoy}`)), true);
+  assert.equal(await existe(db.collection('profesionalesPublico').doc(vivo.uid)), true);
+});
+
 test('repetir la limpieza no descuenta dos veces la misma valoración', async () => {
   const user = await crearUsuario();
   const otroPro = await crearUsuario();
@@ -123,28 +162,30 @@ test('repetir la limpieza no descuenta dos veces la misma valoración', async ()
 
   const { error } = await llamar('eliminarCuenta', user.idToken, {});
   assert.equal(error, undefined, JSON.stringify(error));
-  // eliminarCuenta borra la cuenta de Auth: el trigger de respaldo vuelve a
-  // pasar por la misma limpieza. Se espera a que haya corrido.
-  await new Promise((r) => setTimeout(r, 3000));
+  // La limpieza programada vuelve a pasar por la misma cuenta (ya no
+  // existe en Auth): no debe cambiar nada.
+  await limpiarCuentasHuerfanas(depsLimpieza());
+  await limpiarDatosDeCuenta(depsLimpieza(), user.uid);
 
   await comprobarLimpio(user.uid, otroPro.uid, s);
 });
 
-test('borrar la cuenta desde la consola (Auth) hace la misma limpieza', async () => {
-  const user = await crearUsuario();
-  const otroPro = await crearUsuario();
-  const s = await sembrarDatosDeCuenta(user.uid, otroPro.uid);
+test('la limpieza programada respeta el límite por ejecución', async () => {
+  const a = await crearUsuario();
+  const b = await crearUsuario();
+  await db.collection('profesionalesPublico').doc(a.uid).set({ nombreComercial: 'A' });
+  await db.collection('profesionalesPublico').doc(b.uid).set({ nombreComercial: 'B' });
+  await admin.auth().deleteUser(a.uid);
+  await admin.auth().deleteUser(b.uid);
 
-  await admin.auth().deleteUser(user.uid);
-
-  // El trigger es asíncrono: se espera hasta 20 s a que termine.
-  const limite = Date.now() + 20000;
-  while (Date.now() < limite) {
-    if (!(await existe(db.collection('profesionalesPublico').doc(user.uid))) &&
-        !(await existe(db.collection('intentosCodigo').doc(`${user.uid}_joinCasa_${s.hoy}`)))) {
-      break;
-    }
-    await new Promise((r) => setTimeout(r, 500));
+  // Puede haber huérfanos de otros tests: con límite 1 solo se limpia uno.
+  const { limpiados } = await limpiarCuentasHuerfanas(depsLimpieza(), { maxCuentas: 1 });
+  assert.equal(limpiados.length, 1);
+  // Las siguientes ejecuciones terminan el trabajo.
+  for (let i = 0; i < 20; i++) {
+    const r = await limpiarCuentasHuerfanas(depsLimpieza());
+    if (r.limpiados.length === 0) break;
   }
-  await comprobarLimpio(user.uid, otroPro.uid, s);
+  assert.equal(await existe(db.collection('profesionalesPublico').doc(a.uid)), false);
+  assert.equal(await existe(db.collection('profesionalesPublico').doc(b.uid)), false);
 });
