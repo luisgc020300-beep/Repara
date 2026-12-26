@@ -513,7 +513,7 @@ void main() {
       final boton = find.byKey(const ValueKey('pro-descargar-pdf'));
       expect(boton, findsOneWidget);
       expect(
-        find.descendant(of: boton, matching: find.byIcon(Icons.picture_as_pdf_outlined)),
+        find.descendant(of: boton, matching: find.byIcon(Icons.download_outlined)),
         findsOneWidget,
       );
       await tester.ensureVisible(boton);
@@ -605,11 +605,11 @@ void main() {
       );
       final boton = find.byKey(const ValueKey('pro-compartir-resumen'));
       expect(
-        find.descendant(of: boton, matching: find.byIcon(Icons.ios_share_outlined)),
+        find.descendant(of: boton, matching: find.byIcon(Icons.share_outlined)),
         findsOneWidget,
       );
       await tester.ensureVisible(boton);
-      await tester.tap(find.text('Compartir resumen'));
+      await tester.tap(find.text('Compartir'));
       await tester.pumpAndSettle();
       return compartido;
     }

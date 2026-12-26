@@ -36,6 +36,7 @@ import 'package:repara_ui/cita_section.dart';
 import 'package:repara_ui/documento_ficha.dart';
 import 'package:repara_ui/estado_registro_chip.dart';
 import 'package:repara_ui/ficha_trabajo/actividad_item.dart';
+import 'package:repara_ui/ficha_trabajo/acciones_ficha_trabajo.dart';
 import 'package:repara_ui/ficha_trabajo/ficha_trabajo_widgets.dart';
 import 'package:repara_ui/ios_list.dart';
 import 'package:repara_ui/pagos_section.dart';
@@ -249,58 +250,38 @@ String textoResumenTrabajoPro(Registro registro, double? pagado) {
   return partes.join('\n');
 }
 
-class _CompartirResumenBoton extends StatelessWidget {
-  const _CompartirResumenBoton({
-    required this.casaId,
-    required this.elementoId,
-    required this.registroId,
-    required this.registro,
-    super.key,
-  });
-
-  final String casaId;
-  final String elementoId;
-  final String registroId;
-  final Registro registro;
-
-  Future<void> _compartir(BuildContext context) async {
-    try {
-      // Pagos: lectura permitida al profesional (firestore.rules).
-      final pagos = await PagoService.streamPagos(
-        casaId,
-        elementoId,
-        registroId,
-      ).first;
-      final pagado = pagos.isEmpty
-          ? null
-          : pagos.fold<double>(0, (acc, p) => acc + p.importe);
-      final texto = textoResumenTrabajoPro(registro, pagado);
-      final sustituto = RegistroProDetailScreen.debugCompartirOverride;
-      if (sustituto != null) {
-        await sustituto(texto);
-        return;
-      }
-      if (!context.mounted) return;
-      await Share.share(
-        texto,
-        sharePositionOrigin: Offset.zero & MediaQuery.of(context).size,
-      );
-    } catch (e) {
-      // Decorativo, igual que en Hogar -- un fallo del selector de
-      // compartir no debe parecer un error de guardado.
+/// «Compartir» de la ficha: el texto de [textoResumenTrabajoPro] con lo
+/// pagado (pagos: lectura permitida al profesional, firestore.rules).
+Future<void> _compartirResumenPro(
+  BuildContext context, {
+  required String casaId,
+  required String elementoId,
+  required String registroId,
+  required Registro registro,
+}) async {
+  try {
+    final pagos = await PagoService.streamPagos(
+      casaId,
+      elementoId,
+      registroId,
+    ).first;
+    final pagado = pagos.isEmpty
+        ? null
+        : pagos.fold<double>(0, (acc, p) => acc + p.importe);
+    final texto = textoResumenTrabajoPro(registro, pagado);
+    final sustituto = RegistroProDetailScreen.debugCompartirOverride;
+    if (sustituto != null) {
+      await sustituto(texto);
+      return;
     }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: double.infinity,
-      child: FilledButton.icon(
-        onPressed: () => _compartir(context),
-        icon: const Icon(Icons.ios_share_outlined, size: 18),
-        label: const Text('Compartir resumen'),
-      ),
+    if (!context.mounted) return;
+    await Share.share(
+      texto,
+      sharePositionOrigin: Offset.zero & MediaQuery.of(context).size,
     );
+  } catch (e) {
+    // Decorativo, igual que en Hogar -- un fallo del selector de
+    // compartir no debe parecer un error de guardado.
   }
 }
 
@@ -319,13 +300,17 @@ typedef DescargarInformeTrabajo =
 /// profesionalUid es el suyo; ver DatosInformeTrabajo).
 /// La casa no se lee -- esa parte de la línea de contexto se omite. No es
 /// una factura: Pro no emite facturas.
-class _DescargarPdfBoton extends StatefulWidget {
-  const _DescargarPdfBoton({
+///
+/// Acciones al pie de la ficha (CEO, 2026-12-26): Finalizar (si se puede),
+/// Compartir y Descargar PDF con el componente común de repara_ui
+/// (AccionesFichaTrabajo), igual que en Hogar.
+class _AccionesPro extends StatefulWidget {
+  const _AccionesPro({
     required this.casaId,
     required this.elementoId,
     required this.registroId,
     required this.registro,
-    super.key,
+    required this.onFinalizar,
   });
 
   final String casaId;
@@ -333,11 +318,14 @@ class _DescargarPdfBoton extends StatefulWidget {
   final String registroId;
   final Registro registro;
 
+  /// null si ahora no se puede finalizar.
+  final VoidCallback? onFinalizar;
+
   @override
-  State<_DescargarPdfBoton> createState() => _DescargarPdfBotonState();
+  State<_AccionesPro> createState() => _AccionesProState();
 }
 
-class _DescargarPdfBotonState extends State<_DescargarPdfBoton> {
+class _AccionesProState extends State<_AccionesPro> {
   bool _generandoPdf = false;
 
   static Future<void> _descargarInforme(
@@ -387,19 +375,20 @@ class _DescargarPdfBotonState extends State<_DescargarPdfBoton> {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: double.infinity,
-      child: FilledButton.icon(
-        onPressed: _generandoPdf ? null : _descargarPdf,
-        icon: _generandoPdf
-            ? const SizedBox(
-                width: 18,
-                height: 18,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
-            : const Icon(Icons.picture_as_pdf_outlined, size: 18),
-        label: const Text('Descargar PDF'),
+    return AccionesFichaTrabajo(
+      onFinalizar: widget.onFinalizar,
+      onCompartir: () => _compartirResumenPro(
+        context,
+        casaId: widget.casaId,
+        elementoId: widget.elementoId,
+        registroId: widget.registroId,
+        registro: widget.registro,
       ),
+      onDescargarPdf: _descargarPdf,
+      generandoPdf: _generandoPdf,
+      claveFinalizar: const ValueKey('pro-finalizar'),
+      claveCompartir: const ValueKey('pro-compartir-resumen'),
+      claveDescargarPdf: const ValueKey('pro-descargar-pdf'),
     );
   }
 }
@@ -806,34 +795,14 @@ class _FichaProState extends State<_FichaPro> {
           accionEnCabecera: false,
         ),
         const SizedBox(height: 20),
-        if (!_estadoControlado(registro.estado)) ...[
-          // Mismo botón relleno que «Compartir resumen» y «Descargar PDF»
-          // (CEO, 2026-12-23). La confirmación sigue en _finalizar.
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              key: const ValueKey('pro-finalizar'),
-              onPressed: _finalizar,
-              icon: const Icon(Icons.check, size: 18),
-              label: const Text('Finalizar trabajo'),
-            ),
-          ),
-          const SizedBox(height: 10),
-        ],
-        _CompartirResumenBoton(
-          key: const ValueKey('pro-compartir-resumen'),
+        // Finalizar, Compartir y Descargar PDF: las mismas tarjetas que en
+        // Hogar (CEO, 2026-12-26). La confirmación sigue en _finalizar.
+        _AccionesPro(
           casaId: casaId,
           elementoId: elementoId,
           registroId: registroId,
           registro: registro,
-        ),
-        const SizedBox(height: 10),
-        _DescargarPdfBoton(
-          key: const ValueKey('pro-descargar-pdf'),
-          casaId: casaId,
-          elementoId: elementoId,
-          registroId: registroId,
-          registro: registro,
+          onFinalizar: _estadoControlado(registro.estado) ? null : _finalizar,
         ),
         const SizedBox(height: 16),
         Text(
