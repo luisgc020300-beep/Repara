@@ -770,10 +770,9 @@ class _ResumenCasaState extends State<_ResumenCasa> {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: _StatCard(
+              FilaTarjetasResumen(
+                tarjetas: [
+                  TarjetaResumenInicio(
                       icon: Icons.verified_user_outlined,
                       escudo: true,
                       fondo: 1,
@@ -783,11 +782,8 @@ class _ResumenCasaState extends State<_ResumenCasa> {
                       etiqueta: 'Garantías',
                       destacado: garantias.isNotEmpty,
                       onTap: abrirGarantias,
-                    ),
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _StatCard(
+                  TarjetaResumenInicio(
                       icon: Icons.build_outlined,
                       fondo: 2,
                       numero: revisionesTotal.length,
@@ -803,11 +799,8 @@ class _ResumenCasaState extends State<_ResumenCasa> {
                           ),
                         ),
                       ),
-                    ),
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _StatCard(
+                  TarjetaResumenInicio(
                       icon: Icons.history,
                       fondo: 3,
                       numero: pendientes.length,
@@ -822,11 +815,8 @@ class _ResumenCasaState extends State<_ResumenCasa> {
                           ),
                         ),
                       ),
-                    ),
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _StatCard(
+                  TarjetaResumenInicio(
                       key: const ValueKey('inicio-tarjeta-citas'),
                       icon: Icons.calendar_month_outlined,
                       fondo: 4,
@@ -849,7 +839,6 @@ class _ResumenCasaState extends State<_ResumenCasa> {
                           ),
                         ),
                       ).then((_) => _recargar()),
-                    ),
                   ),
                 ],
               ),
@@ -906,9 +895,10 @@ class _ResumenCasaState extends State<_ResumenCasa> {
 /// Enlace de «Tus accesos rápidos» a la pestaña Casa (antes «Ver más ›»).
 const textoVerTodosAccesos = 'Ver todos ›';
 
-/// Texto de ayuda bajo «Código de un profesional».
-const textoAyudaCodigoProfesional =
-    '¿Te ha mandado uno por WhatsApp? Escríbelo aquí';
+/// Título y ayuda de la tarjeta del código en Inicio (CEO, 2026-12-29:
+/// cortos, en una línea cada uno).
+const textoTituloCodigoInicio = 'Código de profesional';
+const textoAyudaCodigoProfesional = '¿Te lo han mandado por WhatsApp?';
 
 /// «Código de un profesional» en Inicio (CEO, 2026-12-29): tarjeta azul
 /// marino con la foto de la cabecera atenuada detrás, llave blanca, el
@@ -926,7 +916,7 @@ class TarjetaCodigoProfesional extends StatelessWidget {
     const sombra = [Shadow(color: Color(0x66000000), blurRadius: 6)];
     return Semantics(
       button: true,
-      label: '$textoCodigoProfesional. $textoAyudaCodigoProfesional',
+      label: '$textoTituloCodigoInicio. $textoAyudaCodigoProfesional',
       excludeSemantics: true,
       child: Material(
         color: const Color(0xFF13294B),
@@ -959,7 +949,11 @@ class TarjetaCodigoProfesional extends StatelessWidget {
                   ),
                 ),
               ),
-              Padding(
+              // Más o menos el alto de la tarjeta del Expediente (miniatura
+              // de 70 + márgenes).
+              ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 88),
+                child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
                 child: Row(
                   children: [
@@ -974,8 +968,8 @@ class TarjetaCodigoProfesional extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           const Text(
-                            textoCodigoProfesional,
-                            maxLines: 2,
+                            textoTituloCodigoInicio,
+                            maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               color: Colors.white,
@@ -987,7 +981,7 @@ class TarjetaCodigoProfesional extends StatelessWidget {
                           const SizedBox(height: 2),
                           Text(
                             textoAyudaCodigoProfesional,
-                            maxLines: 2,
+                            maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               color: Colors.white.withValues(alpha: 0.8),
@@ -1029,6 +1023,7 @@ class TarjetaCodigoProfesional extends StatelessWidget {
                     ),
                   ],
                 ),
+              ),
               ),
             ],
           ),
@@ -1240,7 +1235,12 @@ double _alturaBloqueSaludoCabecera(TextScaler textScaler) =>
     _altoSelectorVivienda + // selector de vivienda
     8 + // aire bajo el selector (CEO 2026-12-16: menos que antes, se veía
     // demasiado espacio en blanco hasta la fila de iconos)
-    radioHojaInicio; // la hoja se monta sobre la foto
+    radioHojaInicio + // la hoja se monta sobre la foto
+    _extraFotoCabecera; // un poco más de foto (CEO, 2026-12-29)
+
+/// Alto extra de la cabecera expandida para que se vea algo más de la foto
+/// bajo el selector de vivienda (CEO, 2026-12-29). La compacta no cambia.
+const double _extraFotoCabecera = 24;
 
 double alturaCabeceraExpandida({
   required double topPadding,
@@ -1300,7 +1300,7 @@ List<Color> coloresVeloCabecera(BuildContext context, double intensidad) {
 
 /// Cabecera de Inicio -- rediseño visual (CEO, 2026-12-16, demo aprobada):
 /// foto grande de una casa a todo el ancho con un degradado oscuro a la
-/// izquierda para que se lea el texto; arriba, el logo (casa + «REPARA») y
+/// izquierda para que se lea el texto; arriba, el logo (la casa) y
 /// notificaciones + ajustes en círculos translúcidos; debajo, «Hola,
 /// <nombre>», «Tu hogar, siempre en orden» y el selector de vivienda; abajo
 /// del todo, el arranque redondeado de la hoja blanca del listado.
@@ -1314,7 +1314,8 @@ List<Color> coloresVeloCabecera(BuildContext context, double intensidad) {
 /// foto con opacidad t hasta quedar el azul liso del AppBar de Casa, aparece
 /// «Inicio» centrado ((t - 0,6) / 0,4) y la sombra crece con t. Lo único
 /// nuevo: el arranque de la hoja (que se aplana con 1 - t, igual que antes
-/// el redondeado inferior) y el texto «REPARA» del logo, que se va a la vez
+/// el redondeado inferior).
+/// (Antes: «REPARA» junto a la casa, que se iba a la vez
 /// que aparece «Inicio» para no chocar con él.
 class _CabeceraNavy extends StatelessWidget {
   const _CabeceraNavy({
@@ -1500,34 +1501,12 @@ class _CabeceraNavy extends StatelessWidget {
                                           child: Row(
                                             mainAxisSize: MainAxisSize.min,
                                             children: [
+                                              // Solo la casa, sin «REPARA»
+                                              // (CEO, 2026-12-16 y 2026-12-29).
                                               const Icon(
                                                 Icons.home_outlined,
                                                 color: Colors.white,
-                                                size: 30,
-                                              ),
-                                              // «REPARA» junto a la casa, como
-                                              // en la referencia del CEO
-                                              // (2026-12-29); se va a la vez
-                                              // que aparece «Inicio».
-                                              Opacity(
-                                                opacity: 1 - opacidadTitulo,
-                                                child: const Padding(
-                                                  padding: EdgeInsets.only(
-                                                    left: 6,
-                                                  ),
-                                                  child: Text(
-                                                    'REPARA',
-                                                    maxLines: 1,
-                                                    style: TextStyle(
-                                                      color: Colors.white,
-                                                      fontSize: 17,
-                                                      fontWeight:
-                                                          FontWeight.w700,
-                                                      letterSpacing: 1.2,
-                                                      shadows: _sombraTexto,
-                                                    ),
-                                                  ),
-                                                ),
+                                                size: 32,
                                               ),
                                             ],
                                           ),
@@ -2029,8 +2008,39 @@ class _BannerAviso extends StatelessWidget {
 /// icono. [destacado] (hay algo real que mirar) ahora solo pone el número
 /// en negrita extra/con el color de la métrica, en vez de decidir si hay
 /// fondo o no.
-class _StatCard extends StatelessWidget {
-  const _StatCard({
+/// Fila de las cuatro tarjetas de Inicio: siempre caben a lo ancho, sin
+/// scroll horizontal (CEO, 2026-12-29): ancho de cada una = (ancho
+/// disponible - huecos) / número de tarjetas, y cuadradas.
+class FilaTarjetasResumen extends StatelessWidget {
+  const FilaTarjetasResumen({required this.tarjetas, super.key});
+
+  final List<Widget> tarjetas;
+
+  static const double hueco = 10;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final n = tarjetas.length;
+        final ancho = n == 0
+            ? 0.0
+            : (constraints.maxWidth - hueco * (n - 1)) / n;
+        return Row(
+          children: [
+            for (var i = 0; i < n; i++) ...[
+              if (i > 0) const SizedBox(width: hueco),
+              SizedBox(width: ancho, height: ancho, child: tarjetas[i]),
+            ],
+          ],
+        );
+      },
+    );
+  }
+}
+
+class TarjetaResumenInicio extends StatelessWidget {
+  const TarjetaResumenInicio({
     super.key,
     required this.icon,
     required this.numero,
@@ -2097,29 +2107,31 @@ class _StatCard extends StatelessWidget {
                     ),
                   ),
                 ),
+                // Algo más arriba y algo más pequeño, para que en pantallas
+                // de 320 pt no choque con el nombre de abajo.
                 Align(
-                  alignment: const Alignment(0, -0.25),
+                  alignment: const Alignment(0, -0.35),
                   child: escudo
                       ? SizedBox(
-                          width: 32,
-                          height: 32,
+                          width: 28,
+                          height: 28,
                           child: Stack(
                             alignment: Alignment.center,
                             children: [
                               Icon(
                                 Icons.shield,
-                                size: 30,
+                                size: 26,
                                 color: context.colors.brandStrong,
                               ),
                               const Icon(
                                 Icons.verified_user_outlined,
-                                size: 32,
+                                size: 28,
                                 color: Colors.white,
                               ),
                             ],
                           ),
                         )
-                      : Icon(icon, size: 30, color: Colors.white, shadows: sombra),
+                      : Icon(icon, size: 28, color: Colors.white, shadows: sombra),
                 ),
                 Positioned(
                   left: 8,
@@ -2152,10 +2164,12 @@ class _StatCard extends StatelessWidget {
                     ],
                   ),
                 ),
+                // Contador hacia dentro (CEO, 2026-12-29): no pegado a la
+                // esquina ni fuera de la tarjeta.
                 if (numero > 0)
                   Positioned(
-                    top: 6,
-                    right: 6,
+                    top: 8,
+                    right: 8,
                     child: Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 6,
@@ -2169,6 +2183,7 @@ class _StatCard extends StatelessWidget {
                       ),
                       child: Text(
                         '$numero',
+                        maxLines: 1,
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
