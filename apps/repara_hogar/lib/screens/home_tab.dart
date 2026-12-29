@@ -853,15 +853,13 @@ class _ResumenCasaState extends State<_ResumenCasa> {
                   ),
                 ],
               ),
-              // Orden de la referencia del CEO (2026-12-29): tarjetas,
-              // aviso, buscador, «Tus accesos rápidos» y «Garantías
-              // activas». El buscador sigue filtrando «Tus elementos».
+              // Orden (CEO, 2026-12-29): tarjetas, aviso, «Tus accesos
+              // rápidos» y el buscador justo encima de «Tus elementos», que
+              // es lo que filtra (decisión del 2026-12-16).
               if (avisoMasUrgente != null) ...[
                 const SizedBox(height: ReparaSpace.s4),
                 _BannerAviso(casa: casa, aviso: avisoMasUrgente),
               ],
-              const SizedBox(height: ReparaSpace.s4),
-              widget.buscador,
               // «Ver todos» lleva a todo lo que hay en la vivienda (pestaña
               // Casa), no solo al expediente.
               const SizedBox(height: ReparaSpace.s4),
@@ -889,25 +887,14 @@ class _ResumenCasaState extends State<_ResumenCasa> {
               _TarjetaExpediente(casa: casa),
               const SizedBox(height: ReparaSpace.s2),
               // Acceso fijo al código de un profesional (decisión del CEO,
-              // 2026-12-23), con el mismo aspecto que el expediente.
-              _TarjetaAcceso(
+              // 2026-12-23), en la tarjeta azul marino de la referencia
+              // (CEO, 2026-12-29). Siempre visible.
+              TarjetaCodigoProfesional(
                 key: const ValueKey('inicio-codigo-profesional'),
-                miniatura: const _MiniaturaAcceso(
-                  icono: Icons.vpn_key_outlined,
-                ),
-                titulo: textoCodigoProfesional,
-                subtitulo: '¿Te ha mandado uno por WhatsApp? Escríbelo aquí',
-                iconoSubtitulo: Icons.chat_outlined,
                 onTap: () => anadirTrabajoConCodigo(context, casa: casa),
               ),
-              if (garantiasEnVigor.isNotEmpty) ...[
-                const SizedBox(height: ReparaSpace.s3),
-                TarjetaGarantiasActivas(
-                  key: const ValueKey('inicio-garantias-activas'),
-                  enVigor: garantiasEnVigor.length,
-                  onTap: abrirGarantias,
-                ),
-              ],
+              const SizedBox(height: ReparaSpace.s4),
+              widget.buscador,
             ],
           );
         },
@@ -919,18 +906,18 @@ class _ResumenCasaState extends State<_ResumenCasa> {
 /// Enlace de «Tus accesos rápidos» a la pestaña Casa (antes «Ver más ›»).
 const textoVerTodosAccesos = 'Ver todos ›';
 
-/// «Garantías activas» (referencia del CEO, 2026-12-29): tarjeta azul
-/// marino con la foto de la cabecera atenuada detrás, escudo, el número de
-/// garantías en vigor y «Ver detalles →». Lleva al mismo sitio que la
-/// tarjeta «Garantías» de arriba. Solo se muestra si hay alguna en vigor.
-class TarjetaGarantiasActivas extends StatelessWidget {
-  const TarjetaGarantiasActivas({
-    required this.enVigor,
-    required this.onTap,
-    super.key,
-  });
+/// Texto de ayuda bajo «Código de un profesional».
+const textoAyudaCodigoProfesional =
+    '¿Te ha mandado uno por WhatsApp? Escríbelo aquí';
 
-  final int enVigor;
+/// «Código de un profesional» en Inicio (CEO, 2026-12-29): tarjeta azul
+/// marino con la foto de la cabecera atenuada detrás, llave blanca, el
+/// título, la ayuda y la pastilla «Introducir →». Al tocarla, el canje del
+/// código de siempre. Si falta sitio, el texto baja de línea y la pastilla
+/// mantiene su ancho.
+class TarjetaCodigoProfesional extends StatelessWidget {
+  const TarjetaCodigoProfesional({required this.onTap, super.key});
+
   final VoidCallback onTap;
 
   @override
@@ -939,7 +926,7 @@ class TarjetaGarantiasActivas extends StatelessWidget {
     const sombra = [Shadow(color: Color(0x66000000), blurRadius: 6)];
     return Semantics(
       button: true,
-      label: 'Garantías activas: $enVigor en vigor. Ver detalles',
+      label: '$textoCodigoProfesional. $textoAyudaCodigoProfesional',
       excludeSemantics: true,
       child: Material(
         color: const Color(0xFF13294B),
@@ -977,8 +964,8 @@ class TarjetaGarantiasActivas extends StatelessWidget {
                 child: Row(
                   children: [
                     const Icon(
-                      Icons.verified_user_outlined,
-                      size: 34,
+                      Icons.vpn_key_outlined,
+                      size: 30,
                       color: Colors.white,
                     ),
                     const SizedBox(width: 14),
@@ -987,8 +974,8 @@ class TarjetaGarantiasActivas extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           const Text(
-                            'Garantías activas',
-                            maxLines: 1,
+                            textoCodigoProfesional,
+                            maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               color: Colors.white,
@@ -999,11 +986,11 @@ class TarjetaGarantiasActivas extends StatelessWidget {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            '$enVigor en vigor',
-                            maxLines: 1,
+                            textoAyudaCodigoProfesional,
+                            maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              color: Colors.white.withValues(alpha: 0.9),
+                              color: Colors.white.withValues(alpha: 0.8),
                               fontSize: 13,
                               shadows: sombra,
                             ),
@@ -1011,12 +998,10 @@ class TarjetaGarantiasActivas extends StatelessWidget {
                         ],
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    // Encoge si no cabe (375 pt, texto grande).
-                    Flexible(
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Container(
+                    const SizedBox(width: 10),
+                    // Pastilla de ancho fijo: nunca aplasta el texto.
+                    Container(
+                      key: const ValueKey('inicio-codigo-introducir'),
                       padding: const EdgeInsets.symmetric(
                         horizontal: 10,
                         vertical: 6,
@@ -1029,7 +1014,7 @@ class TarjetaGarantiasActivas extends StatelessWidget {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(
-                            'Ver detalles',
+                            'Introducir',
                             maxLines: 1,
                             style: TextStyle(
                               color: Colors.white,
@@ -1040,8 +1025,6 @@ class TarjetaGarantiasActivas extends StatelessWidget {
                           SizedBox(width: 4),
                           Icon(Icons.arrow_forward, size: 14, color: Colors.white),
                         ],
-                      ),
-                    ),
                       ),
                     ),
                   ],
@@ -1309,8 +1292,8 @@ String fondoTarjetaInicio(int n, {required bool oscuro}) =>
     'assets/images/inicio_tarjeta_${n}_${oscuro ? 'noche' : 'dia'}.jpg';
 
 /// Foto del login según el tema (ver [fondoCabeceraInicio]). La usan
-/// también, como miniatura, los accesos rápidos y, de fondo, la tarjeta
-/// «Garantías activas»: al poner una foto nueva en ese archivo, cambia en
+/// también, como miniatura, el acceso al expediente y, de fondo, la tarjeta
+/// «Código de un profesional»: al poner una foto nueva en ese archivo, cambia en
 /// todos los sitios.
 String fondoCabeceraSegunTema(BuildContext context) =>
     Theme.of(context).brightness == Brightness.dark
