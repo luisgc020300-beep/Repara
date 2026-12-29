@@ -940,7 +940,7 @@ class TarjetaCodigoProfesional extends StatelessWidget {
                 child: Image.asset(
                   fondoCabeceraSegunTema(context),
                   fit: BoxFit.cover,
-                  alignment: const Alignment(0.6, 0),
+                  alignment: alineacionFotoMiniaturaInicio,
                   cacheWidth: 900,
                   errorBuilder: (context, error, stackTrace) =>
                       const SizedBox.shrink(),
@@ -1121,6 +1121,7 @@ class _MiniaturaAcceso extends StatelessWidget {
         child: Image.asset(
           fondoCabeceraSegunTema(context),
           fit: BoxFit.cover,
+          alignment: alineacionFotoMiniaturaInicio,
           cacheWidth: 312,
           errorBuilder: (context, error, stackTrace) => ColoredBox(
             color: context.colors.brandTint,
@@ -1259,12 +1260,23 @@ const String fondoCabeceraInicio = 'assets/images/login_background.jpg';
 // Versión nocturna de la misma foto para modo oscuro (noviembre 2026) --
 // también es la que usa el login en oscuro (main.dart).
 const String fondoCabeceraInicioOscuro =
-    'assets/images/login_background_dark.png';
+    'assets/images/login_background_dark.jpg';
 
 /// Fondo de las cuatro tarjetas de Inicio ([n] de 1 a 4), de día o de noche.
 /// Cambiar la foto = sustituir el archivo.
 String fondoTarjetaInicio(int n, {required bool oscuro}) =>
     'assets/images/inicio_tarjeta_${n}_${oscuro ? 'noche' : 'dia'}.jpg';
+
+/// Encuadre de la foto en la cabecera de Inicio (CEO, 2026-12-29): con las
+/// fotos verticales de la casa, el cielo queda arriba, detrás de «Hola,
+/// <nombre>», y la casa se ve entera (comprobado en una maqueta de
+/// 390x330 pt). La transición desde el login (casa_gate_screen.dart)
+/// termina con este mismo encuadre.
+const Alignment alineacionFotoCabeceraInicio = Alignment(0, -0.6);
+
+/// Encuadre de la foto en las miniaturas horizontales (Expediente) y de
+/// fondo de «Código de un profesional»: centrado en la casa.
+const Alignment alineacionFotoMiniaturaInicio = Alignment(0, -0.4);
 
 /// Foto del login según el tema (ver [fondoCabeceraInicio]). La usan
 /// también, como miniatura, el acceso al expediente y, de fondo, la tarjeta
@@ -1374,10 +1386,8 @@ class _CabeceraNavy extends StatelessWidget {
                 Image.asset(
                   fondoCabeceraSegunTema(context),
                   fit: BoxFit.cover,
-                  // Centrada, como antes del rediseño (CEO, 2026-12-16): con
-                  // topCenter solo se veían el cielo y el árbol, y la casa
-                  // quedaba cortada.
-                  alignment: Alignment.center,
+                  // Ver [alineacionFotoCabeceraInicio] (CEO, 2026-12-29).
+                  alignment: alineacionFotoCabeceraInicio,
                   gaplessPlayback: true,
                   filterQuality: FilterQuality.medium,
                   // Degradado de marca si el recurso no está disponible
