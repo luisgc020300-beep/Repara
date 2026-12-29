@@ -1104,12 +1104,9 @@ class _TarjetaExpediente extends StatelessWidget {
 }
 
 /// Miniatura de un acceso rápido: la foto de la cabecera con las esquinas
-/// redondeadas (referencia del CEO, 2026-12-29). Con [icono], encima un
-/// círculo azul marino con ese icono, para distinguir el acceso.
+/// redondeadas (referencia del CEO, 2026-12-29).
 class _MiniaturaAcceso extends StatelessWidget {
-  const _MiniaturaAcceso({this.icono});
-
-  final IconData? icono;
+  const _MiniaturaAcceso();
 
   static const double ancho = 104;
   static const double alto = 70;
@@ -1121,34 +1118,14 @@ class _MiniaturaAcceso extends StatelessWidget {
       child: SizedBox(
         width: ancho,
         height: alto,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            Image.asset(
-              fondoCabeceraSegunTema(context),
-              fit: BoxFit.cover,
-              cacheWidth: 312,
-              errorBuilder: (context, error, stackTrace) => ColoredBox(
-                color: context.colors.brandTint,
-                child: Icon(Icons.house_outlined, color: context.colors.brand),
-              ),
-            ),
-            if (icono != null) ...[
-              const ColoredBox(color: Color(0x660C182C)),
-              Center(
-                child: Container(
-                  width: 36,
-                  height: 36,
-                  decoration: BoxDecoration(
-                    color: context.colors.brandStrong,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: Colors.white, width: 1.5),
-                  ),
-                  child: Icon(icono, size: 18, color: Colors.white),
-                ),
-              ),
-            ],
-          ],
+        child: Image.asset(
+          fondoCabeceraSegunTema(context),
+          fit: BoxFit.cover,
+          cacheWidth: 312,
+          errorBuilder: (context, error, stackTrace) => ColoredBox(
+            color: context.colors.brandTint,
+            child: Icon(Icons.house_outlined, color: context.colors.brand),
+          ),
         ),
       ),
     );
@@ -1161,14 +1138,12 @@ class _TarjetaAcceso extends StatelessWidget {
     required this.titulo,
     required this.subtitulo,
     required this.onTap,
-    this.iconoSubtitulo = Icons.home_outlined,
     super.key,
   });
 
   final Widget miniatura;
   final String titulo;
   final String subtitulo;
-  final IconData iconoSubtitulo;
   final VoidCallback onTap;
 
   @override
@@ -1201,7 +1176,7 @@ class _TarjetaAcceso extends StatelessWidget {
                       Row(
                         children: [
                           Icon(
-                            iconoSubtitulo,
+                            Icons.home_outlined,
                             size: 15,
                             color: context.colors.inkMuted,
                           ),
