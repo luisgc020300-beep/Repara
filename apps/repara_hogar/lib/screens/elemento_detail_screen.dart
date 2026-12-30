@@ -138,7 +138,6 @@ class ElementoDetailScreen extends StatelessWidget {
                         context,
                         casa: casa,
                         elementoId: elemento.id,
-                        elementoNombre: elemento.nombre,
                       );
                     },
                   ),

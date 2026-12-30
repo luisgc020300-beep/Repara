@@ -25,17 +25,16 @@ import 'package:repara_core/design_tokens.dart';
 import 'package:repara_ui/app_error.dart';
 import '../widgets/boton_ajustes.dart';
 import '../widgets/boton_notificaciones.dart';
-import 'package:repara_ui/ios_list.dart';
 import 'elemento_detail_screen.dart';
-import 'elemento_para_solicitud.dart';
 import 'citas_pendientes_screen.dart';
 import 'expediente_vivienda_screen.dart';
 import 'garantias_proximas_screen.dart';
 import 'gestionar_vivienda_screen.dart';
 import 'codigo_profesional_flow.dart';
 import 'menu_anadir.dart';
-import 'registro_detail_screen.dart' show RegistroDetailScreen;
 import 'revisiones_pendientes_screen.dart';
+import 'trabajo_recibido_flow.dart'
+    show colocarTrabajoRecibido, textoColocar, textoEligeDondeGuardar;
 import 'trabajos_pendientes_screen.dart';
 
 // Rediseño de Inicio (CEO, 2026-12-16, demo aprobada «Repara Hogar ·
@@ -377,7 +376,9 @@ class _SolicitudesProfesionales extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Solicitudes de profesionales',
+                solicitudes.length == 1
+                    ? textoEligeDondeGuardar
+                    : 'Elige dónde guardar estos trabajos',
                 style: Theme.of(context).textTheme.headlineSmall,
               ),
               const SizedBox(height: 8),
@@ -409,138 +410,25 @@ class _SolicitudProfesionalCard extends StatefulWidget {
 class _SolicitudProfesionalCardState extends State<_SolicitudProfesionalCard> {
   bool _respondiendo = false;
 
-  /// Antes de aceptar, el propietario elige a qué Elemento pertenece este
-  /// trabajo -- uno ya existente (p.ej. "Pérgolas", si el trabajo es una
-  /// reparación de algo que ya tenía registrado) o uno nuevo. Sin esto,
-  /// aceptar creaba SIEMPRE un Elemento nuevo con el título del trabajo,
-  /// duplicando Elementos que ya existían (hallazgo de uso real, noviembre
-  /// 2026). Si es nuevo, se pide su nombre y su habitación y el trabajo va
-  /// dentro como evento (prueba del CEO, 2026-12-05: antes el elemento nuevo
-  /// se llamaba como el trabajo, «reparación tele»).
-  Future<void> _elegirElementoYAceptar() async {
-    final elementos = await ElementoService.streamElementos(
-      widget.casa.id,
-    ).first;
-    if (!mounted) return;
-    // "null" explícito = crear uno nuevo; el modal se cierra sin elegir
-    // (pop sin valor) = cancelar, no se acepta nada todavía.
-    final eligeCrearNuevo = Object();
-    final elegido = await showModalBottomSheet<Object?>(
-      context: context,
-      isScrollControlled: true,
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.only(top: ReparaSpace.s3),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: ReparaSpace.s4),
-                child: Text(
-                  '¿A qué elemento pertenece "${widget.solicitud.titulo}"?',
-                  style: Theme.of(ctx).textTheme.titleMedium,
-                ),
-              ),
-              const SizedBox(height: ReparaSpace.s2),
-              ListTile(
-                leading: Icon(Icons.add, color: ctx.colors.brand),
-                title: const Text('Crear un elemento nuevo'),
-                onTap: () => Navigator.pop(ctx, eligeCrearNuevo),
-              ),
-              if (elementos.isNotEmpty) ...[
-                const Divider(height: 1),
-                Flexible(
-                  child: ListView(
-                    shrinkWrap: true,
-                    children: [
-                      for (final e in elementos)
-                        IosRow(
-                          icon: Icons.inventory_2_outlined,
-                          iconColor: ctx.colors.brand,
-                          title: e.nombre,
-                          onTap: () => Navigator.pop(ctx, e.id),
-                        ),
-                    ],
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
-    if (elegido == null || !mounted) return;
-    if (elegido != eligeCrearNuevo) {
-      await _responder(true, elementoId: elegido as String);
-      return;
-    }
-    final List<Habitacion> habitaciones;
-    try {
-      habitaciones = await HabitacionService.streamHabitaciones(
-        widget.casa.id,
-      ).first;
-    } catch (e, st) {
-      if (mounted) {
-        AppError.show(
-          context,
-          'No se pudieron cargar las habitaciones.',
-          error: e,
-          stackTrace: st,
-        );
-      }
-      return;
-    }
-    if (!mounted) return;
-    final nuevo = await pedirNuevoElementoParaSolicitud(
-      context,
-      tituloTrabajo: widget.solicitud.titulo,
-      habitaciones: habitaciones,
-    );
-    if (nuevo == null || !mounted) return;
-    await _responder(
-      true,
-      nuevoElemento: nuevo,
-      ordenHabitacionNueva: habitaciones.length,
-    );
-  }
+  /// Desde 2026-12-30 aceptar es «colocar»: se elige (o se confirma la
+  /// propuesta de) dónde guardarlo, ver trabajo_recibido_flow.dart. Tocar la
+  /// tarjeta abre antes el trabajo completo, con el aviso de que aún no está
+  /// en ningún elemento.
+  Future<void> _colocar({required bool mostrarTrabajo}) => colocarTrabajoRecibido(
+    context,
+    casa: widget.casa,
+    invitacion: widget.solicitud,
+    mostrarTrabajo: mostrarTrabajo,
+    pendiente: true,
+  );
 
-  Future<void> _responder(
-    bool aceptar, {
-    String? elementoId,
-    NuevoElementoSolicitud? nuevoElemento,
-    int ordenHabitacionNueva = 0,
-  }) async {
+  Future<void> _rechazar() async {
     setState(() => _respondiendo = true);
     try {
-      var habitacionId = nuevoElemento?.habitacionId;
-      final habitacionNueva = nuevoElemento?.habitacionNuevaNombre;
-      if (habitacionNueva != null) {
-        habitacionId = await HabitacionService.crear(
-          widget.casa.id,
-          habitacionNueva,
-          orden: ordenHabitacionNueva,
-        );
-      }
-      final vinculo = await InvitacionHogarService.responder(
+      await InvitacionHogarService.responder(
         widget.solicitud.id,
-        aceptar: aceptar,
-        casaId: aceptar ? widget.casa.id : null,
-        elementoId: elementoId,
-        elementoNombre: nuevoElemento?.nombre,
-        habitacionId: habitacionId,
+        aceptar: false,
       );
-      if (aceptar && vinculo != null && mounted) {
-        await Navigator.push<void>(
-          context,
-          MaterialPageRoute(
-            builder: (_) => RegistroDetailScreen(
-              casa: widget.casa,
-              elementoId: vinculo.elementoId,
-              registroId: vinculo.registroId,
-            ),
-          ),
-        );
-      }
     } catch (e, st) {
       if (mounted) {
         AppError.show(
@@ -557,51 +445,60 @@ class _SolicitudProfesionalCardState extends State<_SolicitudProfesionalCard> {
 
   @override
   Widget build(BuildContext context) {
+    final quien = widget.solicitud.profesionalNombre?.trim() ?? '';
     return Card(
       margin: const EdgeInsets.only(bottom: ReparaSpace.s2),
-      child: Padding(
-        padding: const EdgeInsets.all(ReparaSpace.s4),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              widget.solicitud.titulo,
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const SizedBox(height: ReparaSpace.s1),
-            Text(
-              widget.solicitud.profesionalNombre != null
-                  ? 'De ${widget.solicitud.profesionalNombre}. Se guardará en "${widget.casa.nombre}".'
-                  : 'Se guardará en "${widget.casa.nombre}".',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-            const SizedBox(height: ReparaSpace.s3),
-            _respondiendo
-                ? const Center(
-                    child: SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        key: ValueKey('solicitud-${widget.solicitud.id}'),
+        onTap: () => _colocar(mostrarTrabajo: true),
+        child: Padding(
+          padding: const EdgeInsets.all(ReparaSpace.s4),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                widget.solicitud.titulo,
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: ReparaSpace.s1),
+              Text(
+                quien.isNotEmpty
+                    ? 'De $quien. Aún no está en ningún elemento.'
+                    : 'Aún no está en ningún elemento.',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              const SizedBox(height: ReparaSpace.s3),
+              _respondiendo
+                  ? const Center(
+                      child: SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    )
+                  : Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: _rechazar,
+                            child: const Text('Rechazar'),
+                          ),
+                        ),
+                        const SizedBox(width: ReparaSpace.s2),
+                        Expanded(
+                          child: FilledButton(
+                            key: ValueKey(
+                              'solicitud-colocar-${widget.solicitud.id}',
+                            ),
+                            onPressed: () => _colocar(mostrarTrabajo: false),
+                            child: const Text(textoColocar),
+                          ),
+                        ),
+                      ],
                     ),
-                  )
-                : Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: () => _responder(false),
-                          child: const Text('Rechazar'),
-                        ),
-                      ),
-                      const SizedBox(width: ReparaSpace.s2),
-                      Expanded(
-                        child: FilledButton(
-                          onPressed: _elegirElementoYAceptar,
-                          child: const Text('Aceptar'),
-                        ),
-                      ),
-                    ],
-                  ),
-          ],
+            ],
+          ),
         ),
       ),
     );
