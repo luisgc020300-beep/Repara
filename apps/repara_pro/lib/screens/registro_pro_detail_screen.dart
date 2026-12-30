@@ -37,9 +37,9 @@ import 'package:repara_ui/adjunto_ia.dart'
 import 'package:repara_ui/app_dialog.dart';
 import 'package:repara_ui/app_error.dart';
 import 'package:repara_ui/cambio_alcance_section.dart';
-import 'package:repara_ui/cita_section.dart';
 import 'package:repara_ui/documento_ficha.dart';
 import 'package:repara_ui/estado_registro_chip.dart';
+import 'package:repara_ui/foto_ampliada_screen.dart';
 import 'package:repara_ui/ficha_trabajo/actividad_item.dart';
 import 'package:repara_ui/ficha_trabajo/acciones_ficha_trabajo.dart';
 import 'package:repara_ui/ficha_trabajo/ficha_trabajo_widgets.dart';
@@ -53,7 +53,6 @@ import 'package:repara_ui/registro_resumen_pdf.dart';
 import 'package:repara_ui/terminar_trabajo_sheet.dart';
 import 'package:share_plus/share_plus.dart';
 
-import '../widgets/garantia_trabajo_pro.dart';
 import 'citas_pro_screen.dart';
 
 class RegistroProDetailScreen extends StatelessWidget {
@@ -851,13 +850,68 @@ class _FichaProState extends State<_FichaPro> {
     ],
   ];
 
-  /// Pantalla «Información general» (parte A): actividad, estado,
-  /// descripción y garantía, lo que antes vivía en Actividad salvo
-  /// presupuestos y cambios (ahora en su caja).
+  /// Pantalla «Información general» (parte B, CEO 2026-12-30): el trabajo
+  /// (con la garantía que declaró el profesional), fotos y actividad.
   Widget _informacion(BuildContext context, Registro registro) {
+    final fotos = [...registro.fotos, ...registro.fotosFinalizacion];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        // (1) Profesional: en Pro es quien mira, así que no se repite.
+        // (2) El trabajo. Sin enlace al elemento: Pro no lee la casa.
+        const TituloBloqueFicha('El trabajo'),
+        // El estado lo marcan los hechos cuando ya hay presupuesto aceptado
+        // (CEO, 2026-12-22): el desplegable solo queda antes de eso, y nunca
+        // con un estado al que solo se llega con «Finalizar».
+        if (!_estadoControlado(registro.estado) &&
+            !estadoLoMarcanLosHechos(registro)) ...[
+          DropdownButtonFormField<EstadoRegistro>(
+            key: const ValueKey('pro-estado'),
+            initialValue: registro.estado,
+            decoration: const InputDecoration(labelText: 'Estado'),
+            items: _estadosEditables
+                .map(
+                  (e) => DropdownMenuItem(
+                    value: e,
+                    child: Text(nombreEstadoRegistro(e)),
+                  ),
+                )
+                .toList(),
+            onChanged: (v) {
+              if (v != null) {
+                RegistroService.actualizarEstado(
+                  casaId,
+                  elementoId,
+                  registroId,
+                  v,
+                );
+              }
+            },
+          ),
+          const SizedBox(height: 16),
+        ],
+        BloqueElTrabajo(
+          key: const ValueKey('pro-el-trabajo'),
+          registro: registro,
+        ),
+        // (3) Fotos: las del cliente y las del final del trabajo. Las que
+        // añade el profesional van a Documentos, como siempre.
+        const TituloBloqueFicha('Fotos'),
+        BloqueFotosFicha(
+          key: const ValueKey('pro-fotos'),
+          fotos: fotos,
+          antes: registro.fotosCabecera?.antes,
+          despues: registro.fotosCabecera?.despues,
+          onAbrir: (i) => Navigator.push<void>(
+            context,
+            MaterialPageRoute<void>(
+              builder: (_) => FotoAmpliadaScreen(url: fotos[i]),
+            ),
+          ),
+          onAnadir: () => _anadirDocumento(tipo: TipoDocumento.otro),
+        ),
+        // (4) Actividad.
+        const TituloBloqueFicha('Actividad'),
         StreamBuilder<List<HistorialEvento>>(
           key: const ValueKey('pro-actividad-reciente'),
           // Pedido aquí y no guardado en el estado: cada vez que se abre la
@@ -888,51 +942,7 @@ class _FichaProState extends State<_FichaPro> {
             );
           },
         ),
-        const SizedBox(height: 20),
-        // El estado lo marcan los hechos cuando ya hay presupuesto aceptado
-        // (CEO, 2026-12-22): el desplegable solo queda antes de eso, y nunca
-        // con un estado al que solo se llega con «Finalizar».
-        if (!_estadoControlado(registro.estado) &&
-            !estadoLoMarcanLosHechos(registro)) ...[
-          DropdownButtonFormField<EstadoRegistro>(
-            key: const ValueKey('pro-estado'),
-            initialValue: registro.estado,
-            decoration: const InputDecoration(labelText: 'Estado'),
-            items: _estadosEditables
-                .map(
-                  (e) => DropdownMenuItem(
-                    value: e,
-                    child: Text(nombreEstadoRegistro(e)),
-                  ),
-                )
-                .toList(),
-            onChanged: (v) {
-              if (v != null) {
-                RegistroService.actualizarEstado(
-                  casaId,
-                  elementoId,
-                  registroId,
-                  v,
-                );
-              }
-            },
-          ),
-          const SizedBox(height: 20),
-        ],
-        if (registro.descripcion != null) ...[
-          Text(
-            registro.descripcion!,
-            key: const ValueKey('pro-descripcion'),
-            style: Theme.of(context).textTheme.bodyLarge,
-          ),
-          const SizedBox(height: 20),
-        ],
-        // Garantía que declaró el profesional al terminar (prueba del padre
-        // del CEO, diciembre 2026): leída del propio evento.
-        if (GarantiaTrabajoPro.tieneContenido(registro)) ...[
-          GarantiaTrabajoPro(key: const ValueKey('pro-garantia'), registro: registro),
-          const SizedBox(height: 20),
-        ],
+        const SizedBox(height: 16),
         Text(
           'Solo ves este trabajo. No tienes acceso al resto de la casa ni a su historial completo.',
           style: Theme.of(context).textTheme.bodySmall,
@@ -941,60 +951,90 @@ class _FichaProState extends State<_FichaPro> {
     );
   }
 
-  /// Pantalla «Presupuestos»: presupuestos y cambios de presupuesto.
+  /// Pantalla «Presupuestos»: presupuestos y cambios juntos, lo pendiente
+  /// primero, con «+ Nuevo presupuesto» o «+ Cambio de presupuesto».
   Widget _presupuestos(Registro registro) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        PresupuestosSection(
-          key: const ValueKey('pro-presupuestos'),
-          casaId: casaId,
-          elementoId: elementoId,
-          registroId: registroId,
-          rol: RolEnTrabajo.profesional,
-          verificarAcceso: verificarAccesoDocumento,
-          // Se crea desde el botón fijo y desde «Qué toca ahora».
-          accionEnCabecera: false,
-          registroTitulo: registro.titulo,
-          elementoNombre: registro.elementoNombre,
-          // El profesional no tiene acceso de lectura a la casa: casaNombre
-          // queda sin dato aquí, el PDF simplemente omite esa línea.
-          profesionalNombre: registro.listaProfesionales.isNotEmpty
-              ? registro.listaProfesionales.map((p) => p.nombre).join(', ')
-              : null,
-        ),
-        const SizedBox(height: 20),
-        CambiosAlcanceSection(
-          key: const ValueKey('pro-cambios'),
-          casaId: casaId,
-          elementoId: elementoId,
-          registroId: registroId,
-          rol: RolEnTrabajo.profesional,
-          registroCerrado: _cerradoDe(registro),
-          accionEnCabecera: false,
-        ),
+    return SeccionPresupuestosFicha(
+      key: const ValueKey('pro-presupuestos'),
+      rol: RolEnTrabajo.profesional,
+      casaId: casaId,
+      elementoId: elementoId,
+      registro: registro,
+      verificarAcceso: verificarAccesoDocumento,
+      acciones: [
+        if (!_cerradoDe(registro))
+          StreamBuilder<List<Presupuesto>>(
+            stream: PresupuestoService.streamPresupuestos(
+              casaId,
+              elementoId,
+              registroId,
+            ),
+            builder: (context, snap) {
+              final presupuestos = snap.data ?? const <Presupuesto>[];
+              final ultimo = presupuestos.isEmpty ? null : presupuestos.first;
+              final hayAceptado = presupuestos.any(
+                (p) => p.estado == EstadoPresupuesto.aceptado,
+              );
+              final puedeCrear =
+                  ultimo == null || ultimo.estado == EstadoPresupuesto.rechazado;
+              if (hayAceptado) {
+                return BotonAnadirSeccion(
+                  texto: textoAnadirCambio,
+                  onPressed: () => mostrarFormularioCambio(
+                    context,
+                    casaId: casaId,
+                    elementoId: elementoId,
+                    registroId: registroId,
+                  ),
+                );
+              }
+              if (!puedeCrear) return const SizedBox.shrink();
+              return BotonAnadirSeccion(
+                texto: textoAnadirSeccion(
+                  SeccionFichaTrabajo.presupuestos,
+                  RolEnTrabajo.profesional,
+                )!,
+                onPressed: () => mostrarEditorPresupuesto(
+                  context,
+                  casaId: casaId,
+                  elementoId: elementoId,
+                  registroId: registroId,
+                  presupuestoAnteriorId: ultimo?.id,
+                ),
+              );
+            },
+          ),
       ],
     );
   }
 
+  /// Pantalla «Citas», con «+ Nueva cita».
   Widget _citas(Registro registro) {
-    // Cita vive bajo profesionales/{uid}/citas -- un único uid. Con varios
-    // profesionales en el mismo trabajo, profesionalUid queda null.
-    if (registro.profesionalUid == null) {
-      return const EmptyHint(
-        key: ValueKey('pro-cita'),
-        message:
-            'La agenda de citas no está disponible cuando el trabajo lo hacen varios profesionales a la vez.',
-        icon: Icons.event_outlined,
-      );
-    }
-    return CitaSeccion(
+    return SeccionCitasFicha(
       key: const ValueKey('pro-cita'),
-      profesionalUid: registro.profesionalUid!,
-      casaId: casaId,
-      registroId: registroId,
       rol: RolEnTrabajo.profesional,
-      registroCerrado: _cerradoDe(registro),
+      casaId: casaId,
+      registro: registro,
+      acciones: [
+        if (!_cerradoDe(registro) && registro.profesionalUid != null)
+          BotonAnadirSeccion(
+            texto: textoAnadirSeccion(
+              SeccionFichaTrabajo.citas,
+              RolEnTrabajo.profesional,
+            )!,
+            onPressed: () => mostrarEditorCita(
+              context,
+              trabajo: RegistroProRef(
+                casaId: casaId,
+                elementoId: elementoId,
+                elementoNombre: registro.elementoNombre,
+                registroId: registroId,
+                registroTitulo: registro.titulo,
+                casaNombre: '',
+              ),
+            ),
+          ),
+      ],
     );
   }
 
@@ -1002,16 +1042,28 @@ class _FichaProState extends State<_FichaPro> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text('Documentos', style: Theme.of(context).textTheme.headlineSmall),
-            TextButton.icon(
-              onPressed: _anadirDocumento,
-              icon: const Icon(Icons.document_scanner_outlined, size: 18),
-              label: const Text('Añadir'),
-            ),
-          ],
+        StreamBuilder<List<Documento>>(
+          stream: DocumentoService.streamDocumentos(
+            casaId,
+            elementoId: elementoId,
+            registroId: registroId,
+          ),
+          builder: (context, snap) {
+            final n = snap.data?.length ?? 0;
+            return CabeceraSeccionFicha(
+              titulo: 'Documentos',
+              resumen: n == 0 ? null : '$n',
+              acciones: [
+                BotonAnadirSeccion(
+                  texto: textoAnadirSeccion(
+                    SeccionFichaTrabajo.documentos,
+                    RolEnTrabajo.profesional,
+                  )!,
+                  onPressed: _anadirDocumento,
+                ),
+              ],
+            );
+          },
         ),
         StreamBuilder<List<Documento>>(
           key: const ValueKey('pro-documentos'),

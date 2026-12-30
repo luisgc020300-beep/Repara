@@ -133,7 +133,7 @@ void main() {
       // cambios viven en su caja.
       await tester.tap(find.byKey(const ValueKey('ficha-caja-presupuestos')));
       await tester.pumpAndSettle();
-      expect(find.text('Presupuesto #1 · v1'), findsOneWidget);
+      expect(find.byKey(const ValueKey('fila-presupuesto-p1')), findsOneWidget);
 
       // Antes del arreglo, insertar `descripcion` (null -> con valor)
       // desplazaba PresupuestosSection/CambiosAlcanceSection/PagosSection;
@@ -141,8 +141,8 @@ void main() {
       await registroRef.update({'descripcion': 'Revisar termostato'});
       await tester.pumpAndSettle();
 
-      expect(find.text('Presupuesto #1 · v1'), findsOneWidget);
-      expect(find.text('Cambios de presupuesto'), findsOneWidget);
+      expect(find.byKey(const ValueKey('fila-presupuesto-p1')), findsOneWidget);
+      expect(find.text('Aceptado'), findsOneWidget);
       await tester.pageBack();
       await tester.pumpAndSettle();
 
@@ -295,6 +295,75 @@ void main() {
       findsOneWidget,
     );
     expect(find.byKey(const ValueKey('ficha-pro-cabecera')), findsNothing);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    // Sin presupuesto: «Nuevo presupuesto».
+    await tester.tap(find.byKey(const ValueKey('ficha-caja-presupuestos')));
+    await tester.pumpAndSettle();
+    expect(find.text('Nuevo presupuesto'), findsOneWidget);
+    expect(find.text('Cambio de presupuesto'), findsNothing);
+  });
+
+  // Parte B (CEO, 2026-12-30): en cada caja, solo los botones de añadir
+  // de Pro. Con presupuesto aceptado: el cambio, no otro presupuesto; en
+  // Pagos nada; en Citas «Nueva cita»; en Documentos «Añadir documento».
+  testWidgets('pantallas de las cajas: botones de añadir de Pro', (
+    tester,
+  ) async {
+    final db = await _sembrar();
+    _conectarServicios(db);
+    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildReparaLightTheme(),
+        home: const RegistroProDetailScreen(
+          casaId: _casaId,
+          elementoId: _elementoId,
+          registroId: _registroId,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    Future<void> abrirCaja(String nombre) async {
+      await tester.tap(find.byKey(ValueKey('ficha-caja-$nombre')));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> volver() async {
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+    }
+
+    await abrirCaja('presupuestos');
+    expect(find.text('Cambio de presupuesto'), findsOneWidget);
+    expect(find.text('Nuevo presupuesto'), findsNothing);
+    expect(find.textContaining('Presupuestos (500,00 €)'), findsOneWidget);
+    await volver();
+
+    await abrirCaja('pagos');
+    expect(find.byKey(const ValueKey('pro-pagos')), findsOneWidget);
+    expect(find.text('Añadir pago'), findsNothing);
+    await volver();
+
+    await abrirCaja('citas');
+    expect(find.text('Nueva cita'), findsOneWidget);
+    await volver();
+
+    await abrirCaja('documentos');
+    expect(find.text('Añadir documento'), findsOneWidget);
+    await volver();
+
+    // Información general en Pro: el trabajo, fotos y actividad; nunca
+    // valorar (eso es del propietario).
+    await abrirCaja('informacion');
+    expect(find.byKey(const ValueKey('pro-el-trabajo')), findsOneWidget);
+    expect(find.text('Añadir foto'), findsOneWidget);
+    expect(find.text('Valorar el trabajo'), findsNothing);
+    expect(find.text('T-EG-1'), findsOneWidget);
   });
 
   // El escenario de "oyente tardío" (trabajo_pro_agregado.dart ya
