@@ -104,3 +104,42 @@ test('como mucho 50 líneas y textos recortados', () => {
   assert.equal(s.notas, null);
   assert.equal(s.lineas[0].descripcion.length, 200);
 });
+
+// Crear un elemento escaneando su factura, ticket o garantía (CEO,
+// 2026-12-30): elementoSugerido solo de la lista; un producto que no está
+// llega en elementoNuevo.
+test('elementoNuevo: nombre, marca y modelo saneados; sin nombre, null', () => {
+  const s = sanearSugerenciaDocumento(
+    { tipo: 'factura', elementoSugerido: null, elementoNuevo: { nombre: ' Altavoz ', marca: 'Sony', modelo: '' } },
+    { elementos: ['Caldera'] },
+  );
+  assert.deepEqual(s.elementoNuevo, { nombre: 'Altavoz', marca: 'Sony', modelo: null });
+  assert.equal(s.elementoSugerido, null);
+  assert.equal(sanearSugerenciaDocumento({ elementoNuevo: { marca: 'Sony' } }).elementoNuevo, null);
+  assert.equal(sanearSugerenciaDocumento({ elementoNuevo: 'Altavoz' }).elementoNuevo, null);
+});
+
+test('elementoSugerido solo si está en la lista; si no, pasa a elementoNuevo', () => {
+  const enLista = sanearSugerenciaDocumento(
+    { elementoSugerido: 'caldera', elementoNuevo: { nombre: 'Otro' } },
+    { elementos: ['Caldera', 'Horno'] },
+  );
+  assert.equal(enLista.elementoSugerido, 'Caldera');
+  assert.equal(enLista.elementoNuevo, null, 'con un elemento existente no se propone otro');
+
+  const inventado = sanearSugerenciaDocumento(
+    { elementoSugerido: 'Altavoz' },
+    { elementos: ['Caldera'] },
+  );
+  assert.equal(inventado.elementoSugerido, null);
+  assert.deepEqual(inventado.elementoNuevo, { nombre: 'Altavoz', marca: null, modelo: null });
+});
+
+test('recibo de la luz: ni elementoSugerido ni elementoNuevo', () => {
+  const s = sanearSugerenciaDocumento(
+    { tipo: 'factura', proveedor: 'Iberdrola', elementoSugerido: null, elementoNuevo: null },
+    { elementos: ['Caldera'] },
+  );
+  assert.equal(s.elementoSugerido, null);
+  assert.equal(s.elementoNuevo, null);
+});
