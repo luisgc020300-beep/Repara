@@ -6,13 +6,15 @@
 // guardar nada (sección 61: nunca se asume información no confirmada).
 import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math' as math;
-import 'dart:ui' as ui;
+import 'dart:typed_data';
 
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
 import 'package:repara_core/analytics_service.dart';
 import 'package:repara_core/documento.dart';
@@ -910,47 +912,54 @@ PaginaDocumento _paginaDesdeXFile(XFile foto) => PaginaDocumento(
 /// galería (image_picker con maxWidth/maxHeight 1600).
 const int ladoMaximoImagenIA = 1600;
 
-/// Reduce una imagen JPG/PNG a [ladoMaximoImagenIA] px de lado como mucho
-/// (sin dependencias nuevas: dart:ui la decodifica ya a ese tamaño y la
-/// guarda como PNG en un archivo temporal). Se queda con la más pequeña en
-/// bytes de las dos; un PDF, o cualquier fallo, devuelve la página tal cual.
+/// Calidad JPEG de las fotos reducidas para la IA.
+const int calidadJpegImagenIA = 85;
+
+/// Decodifica [bytes] (JPG/PNG), corrige la orientación EXIF, reduce a
+/// [ladoMaximoImagenIA] px de lado como mucho y lo codifica como JPEG de
+/// calidad [calidadJpegImagenIA]. Null si no se puede decodificar. Función
+/// de nivel superior para poder ejecutarla en otro isolate.
+Uint8List? reducirBytesJpegParaIA(Uint8List bytes) {
+  final original = img.decodeImage(bytes);
+  if (original == null) return null;
+  var imagen = img.bakeOrientation(original);
+  final lado = math.max(imagen.width, imagen.height);
+  if (lado > ladoMaximoImagenIA) {
+    final escala = ladoMaximoImagenIA / lado;
+    imagen = img.copyResize(
+      imagen,
+      width: (imagen.width * escala).round(),
+      height: (imagen.height * escala).round(),
+      interpolation: img.Interpolation.average,
+    );
+  }
+  return img.encodeJpg(imagen, quality: calidadJpegImagenIA);
+}
+
+/// Reduce una foto JPG/PNG para la IA (CEO, 2026-12-30): JPEG de calidad
+/// [calidadJpegImagenIA] con [ladoMaximoImagenIA] px de lado como mucho, el
+/// mismo tamaño que la cámara y la galería. Se hace en otro isolate para no
+/// congelar la app con fotos grandes, y se queda con la más pequeña en bytes
+/// (la original o la reducida). Un PDF, o cualquier fallo, devuelve la
+/// página tal cual.
 Future<PaginaDocumento> reducirImagenParaIA(PaginaDocumento pagina) async {
   if (pagina.mediaType == 'application/pdf') return pagina;
   try {
     final bytes = await pagina.archivo.readAsBytes();
-    final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
-    final descriptor = await ui.ImageDescriptor.encoded(buffer);
-    final ancho = descriptor.width;
-    final alto = descriptor.height;
-    if (math.max(ancho, alto) <= ladoMaximoImagenIA) {
-      descriptor.dispose();
-      buffer.dispose();
-      return pagina;
-    }
-    final escala = ladoMaximoImagenIA / math.max(ancho, alto);
-    final codec = await descriptor.instantiateCodec(
-      targetWidth: (ancho * escala).round(),
-      targetHeight: (alto * escala).round(),
-    );
-    final frame = await codec.getNextFrame();
-    final png = await frame.image.toByteData(format: ui.ImageByteFormat.png);
-    frame.image.dispose();
-    codec.dispose();
-    descriptor.dispose();
-    buffer.dispose();
-    if (png == null || png.lengthInBytes >= bytes.length) return pagina;
+    final reducida = await Isolate.run(() => reducirBytesJpegParaIA(bytes));
+    if (reducida == null || reducida.length >= bytes.length) return pagina;
     final salida = File(
-      '${Directory.systemTemp.path}/repara_${DateTime.now().microsecondsSinceEpoch}.png',
+      '${Directory.systemTemp.path}/repara_${DateTime.now().microsecondsSinceEpoch}.jpg',
     );
-    await salida.writeAsBytes(png.buffer.asUint8List(), flush: true);
+    await salida.writeAsBytes(reducida, flush: true);
     final base = pagina.nombre.replaceAll(
       RegExp(r'\.(jpe?g|png)$', caseSensitive: false),
       '',
     );
     return PaginaDocumento(
       archivo: salida,
-      mediaType: 'image/png',
-      nombre: '$base.png',
+      mediaType: 'image/jpeg',
+      nombre: '$base.jpg',
     );
   } catch (_) {
     return pagina;
