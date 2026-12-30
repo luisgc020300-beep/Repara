@@ -29,6 +29,8 @@ import 'package:repara_core/historial_service.dart';
 import 'package:repara_core/invitacion.dart';
 import 'package:repara_core/invitacion_service.dart';
 import 'package:repara_core/pago.dart';
+import 'package:repara_core/perfil_profesional_publico.dart';
+import 'package:repara_core/perfil_profesional_service.dart';
 import 'package:repara_core/presupuesto.dart';
 import 'package:repara_core/presupuesto_service.dart';
 import 'package:repara_core/registro.dart';
@@ -51,9 +53,6 @@ import 'package:repara_ui/ficha_trabajo/acciones_ficha_trabajo.dart';
 import 'package:repara_ui/app_error.dart';
 import '../widgets/documento_abrir.dart';
 import '../widgets/garantia_documento.dart';
-import '../widgets/garantia_profesional.dart';
-import 'package:repara_ui/cambio_alcance_section.dart';
-import 'package:repara_ui/cita_section.dart';
 import 'package:repara_ui/estado_registro_chip.dart';
 import '../widgets/historial_timeline.dart';
 import 'package:repara_ui/ios_list.dart';
@@ -65,7 +64,6 @@ import 'elemento_detail_screen.dart';
 import 'nuevo_registro_screen.dart';
 import 'package:repara_ui/nuevo_documento_flow.dart';
 import 'perfil_profesional_screen.dart';
-import 'package:repara_ui/presupuestos_section.dart';
 import 'registro_pro/actividad_item.dart';
 import 'registro_pro/ficha_pro_widgets.dart';
 import 'registro_pro/fotos_portada_sheet.dart';
@@ -809,7 +807,6 @@ class _CuerpoConProfesionalState extends State<_CuerpoConProfesional> {
   Widget _contenidoSeccion(SeccionFichaTrabajo seccion, Registro registro) {
     final casa = widget.casa;
     final elementoId = widget.elementoId;
-    final registroCerrado = _registroCerrado(registro.estado);
     switch (seccion) {
       case SeccionFichaTrabajo.informacion:
         return _InformacionGeneral(
@@ -823,35 +820,17 @@ class _CuerpoConProfesionalState extends State<_CuerpoConProfesional> {
           onVerHistorial: _verHistorialCompleto,
         );
       case SeccionFichaTrabajo.presupuestos:
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            PresupuestosSection(
-              key: const ValueKey('resumen-presupuestos'),
-              casaId: casa.id,
-              elementoId: elementoId,
-              registroId: registro.id,
-              rol: RolEnTrabajo.propietario,
-              verificarAcceso: verificarAccesoDocumento,
-              registroTitulo: registro.titulo,
-              elementoNombre: registro.elementoNombre,
-              casaNombre: casa.nombre,
-              profesionalNombre: registro.listaProfesionales.isNotEmpty
-                  ? registro.listaProfesionales.map((p) => p.nombre).join(', ')
-                  : null,
-            ),
-            // Cambios de alcance justo debajo del presupuesto (prueba del
-            // padre del CEO, diciembre 2026).
-            const SizedBox(height: 20),
-            CambiosAlcanceSection(
-              key: const ValueKey('resumen-cambios'),
-              casaId: casa.id,
-              elementoId: elementoId,
-              registroId: registro.id,
-              rol: RolEnTrabajo.propietario,
-              registroCerrado: registroCerrado,
-            ),
-          ],
+        // Presupuestos y cambios juntos, lo pendiente primero; el
+        // propietario no añade nada aquí, solo revisa (parte B, CEO
+        // 2026-12-30).
+        return SeccionPresupuestosFicha(
+          key: const ValueKey('hogar-presupuestos'),
+          rol: RolEnTrabajo.propietario,
+          casaId: casa.id,
+          elementoId: elementoId,
+          registro: registro,
+          casaNombre: casa.nombre,
+          verificarAcceso: verificarAccesoDocumento,
         );
       case SeccionFichaTrabajo.pagos:
         return PagosSection(
@@ -865,22 +844,11 @@ class _CuerpoConProfesionalState extends State<_CuerpoConProfesional> {
           onAnadirPago: elegirFormaDeAnadirPago,
         );
       case SeccionFichaTrabajo.citas:
-        // Con varios profesionales en el mismo trabajo (profesionalUid
-        // null) no hay un único profesional cuya agenda consultar.
-        final uid = registro.profesionalUid;
-        if (uid == null) {
-          return const EmptyHint(
-            message:
-                'La agenda de citas no está disponible cuando el trabajo lo hacen varios profesionales a la vez.',
-            icon: Icons.event_outlined,
-          );
-        }
-        return CitaSeccion(
-          profesionalUid: uid,
-          casaId: casa.id,
-          registroId: registro.id,
+        return SeccionCitasFicha(
+          key: const ValueKey('hogar-citas'),
           rol: RolEnTrabajo.propietario,
-          registroCerrado: registroCerrado,
+          casaId: casa.id,
+          registro: registro,
         );
       case SeccionFichaTrabajo.documentos:
         return _DocumentosTab(
@@ -907,12 +875,50 @@ class _CuerpoConProfesionalState extends State<_CuerpoConProfesional> {
     );
   }
 
-  /// La acción de «Qué toca ahora». «Revisar» lleva, por ahora, a
-  /// Presupuestos (la hoja de revisar llega en la parte B).
-  void _accionQueToca(AccionQueToca accion, List<Pago> pagos) {
+  /// «Revisar» de «Qué toca ahora»: la hoja con el presupuesto o el cambio
+  /// pendiente, con confirmación antes de responder (parte B).
+  void _revisarPendiente(
+    List<Presupuesto> presupuestos,
+    List<CambioAlcance> cambios,
+  ) {
+    final registro = widget.registro;
+    final profesional = nombreProfesionalFicha(registro);
+    final presupuesto = presupuestoPorResponder(presupuestos);
+    final cambio = cambioPorResponder(cambios);
+    final RevisionPendiente revision;
+    if (presupuesto != null) {
+      revision = RevisionPendiente.presupuesto(
+        presupuesto,
+        casaId: widget.casa.id,
+        elementoId: widget.elementoId,
+        registroId: registro.id,
+        profesional: profesional,
+      );
+    } else if (cambio != null) {
+      revision = RevisionPendiente.cambio(
+        cambio,
+        casaId: widget.casa.id,
+        elementoId: widget.elementoId,
+        registroId: registro.id,
+        profesional: profesional,
+      );
+    } else {
+      _abrirSeccion(SeccionFichaTrabajo.presupuestos);
+      return;
+    }
+    unawaited(mostrarHojaRevisar(context, revision: revision));
+  }
+
+  /// La acción de «Qué toca ahora».
+  void _accionQueToca(
+    AccionQueToca accion,
+    List<Pago> pagos,
+    List<Presupuesto> presupuestos,
+    List<CambioAlcance> cambios,
+  ) {
     switch (accion) {
       case AccionQueToca.revisarPresupuesto:
-        _abrirSeccion(SeccionFichaTrabajo.presupuestos);
+        _revisarPendiente(presupuestos, cambios);
       case AccionQueToca.verCita:
         _abrirSeccion(SeccionFichaTrabajo.citas);
       case AccionQueToca.apuntarPago:
@@ -1147,7 +1153,8 @@ class _CuerpoConProfesionalState extends State<_CuerpoConProfesional> {
                     const SizedBox(height: 16),
                     TarjetaQueTocaAhora(
                       queToca: queToca,
-                      onAccion: (a) => _accionQueToca(a, pagos),
+                      onAccion: (a) =>
+                          _accionQueToca(a, pagos, presupuestos, cambios),
                     ),
                     const SizedBox(height: 16),
                     CajasFichaTrabajo(
@@ -1216,11 +1223,6 @@ String? _nombreHabitacion(List<Habitacion>? habitaciones, String? id) {
   return null;
 }
 
-bool _registroCerrado(EstadoRegistro e) =>
-    e == EstadoRegistro.terminado ||
-    e == EstadoRegistro.archivado ||
-    e == EstadoRegistro.pendientePago;
-
 /// Historial completo («Ver todo →» de Actividad reciente): el mismo
 /// historial de siempre, con autor y agrupado por día.
 class _HistorialCompletoScreen extends StatelessWidget {
@@ -1253,11 +1255,11 @@ class _HistorialCompletoScreen extends StatelessWidget {
   }
 }
 
-/// Pantalla «Información general» (parte A): lo que antes vivía en la
-/// pestaña Actividad salvo presupuestos y cambios (ahora en su caja) y las
-/// acciones (ahora en la pantalla principal): descripción, actividad
-/// reciente, fotos, profesional, garantía, fin de trabajo y mantenimiento.
-/// Su diseño propio llega en la parte B.
+/// Pantalla «Información general» (parte B, CEO 2026-12-30), en este
+/// orden: (1) Profesional, con Llamar / WhatsApp si se tiene su teléfono y
+/// «Valorar el trabajo» solo con el trabajo terminado; (2) El trabajo:
+/// descripción, elemento · habitación (lleva al elemento), referencia,
+/// inicio, estado y la garantía del profesional; (3) Fotos; (4) Actividad.
 class _InformacionGeneral extends StatefulWidget {
   const _InformacionGeneral({
     required this.casa,
@@ -1282,6 +1284,8 @@ class _InformacionGeneralState extends State<_InformacionGeneral> {
     widget.casa.id,
     widget.elementoId,
   );
+  late final Stream<List<Habitacion>> _habitacionesStream =
+      HabitacionService.streamHabitaciones(widget.casa.id);
   late final Stream<List<HistorialEvento>> _historialStream =
       HistorialService.streamHistorial(
         widget.casa.id,
@@ -1299,25 +1303,42 @@ class _InformacionGeneralState extends State<_InformacionGeneral> {
     final casa = widget.casa;
     final elementoId = widget.elementoId;
     final registro = widget.registro;
-    // Profesionales de contacto del evento (CEO, noviembre 2026). Si ya hay un
-    // profesional vinculado por cuenta (profesionalUid), solo se listan los
-    // de la lista nueva -- el heredado profesionalNombre es justo ese mismo
-    // profesional y ya lo muestra _SeccionInvitarProfesional, así que
-    // listaProfesionales lo duplicaría.
-    final contactosPro = registro.profesionalUid == null
-        ? registro.listaProfesionales
-        : registro.profesionales;
-    // Column, no ListView (CEO, 2026-12-16): todas las secciones se
-    // construyen una vez y mantienen su alto. Cada sección lleva su propia
-    // Key explícita (auditoría de estabilidad, noviembre 2026).
+    // Profesionales de contacto del evento (CEO, noviembre 2026), solo
+    // mientras no hay profesional conectado: con él, su bloque propio.
+    final contactosPro = registro.listaProfesionales;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Con profesional conectado, el propietario no gestiona fases: el
-        // estado lo marcan los hechos (aceptar, finalizar, confirmar) y se
-        // ve en la cabecera (diseño 2026-12-22). El desplegable solo queda
-        // mientras el profesional no está conectado, y nunca con un estado
-        // al que solo se llega con «Finalizar»/«Confirmar».
+        // (1) Profesional.
+        const TituloBloqueFicha('Profesional'),
+        if (registro.profesionalUid != null)
+          _BloqueProfesionalHogar(
+            key: const ValueKey('info-profesional'),
+            casa: casa,
+            elementoId: elementoId,
+            registro: registro,
+          )
+        else ...[
+          if (contactosPro.isNotEmpty) ...[
+            _SeccionProfesionales(
+              key: const ValueKey('resumen-profesionales'),
+              lista: contactosPro,
+              mostrarTitulo: false,
+            ),
+            const SizedBox(height: 12),
+          ],
+          _SeccionInvitarProfesional(
+            key: const ValueKey('resumen-invitar-profesional'),
+            casa: casa,
+            elementoId: elementoId,
+            registro: registro,
+          ),
+        ],
+        // (2) El trabajo.
+        const TituloBloqueFicha('El trabajo'),
+        // Con profesional conectado el estado lo marcan los hechos
+        // (diseño 2026-12-22): el desplegable solo queda mientras no lo
+        // está, y nunca con un estado al que solo se llega con «Finalizar».
         if (!_estadoControlado(registro.estado) &&
             registro.profesionalUid == null) ...[
           DropdownButtonFormField<EstadoRegistro>(
@@ -1343,16 +1364,87 @@ class _InformacionGeneralState extends State<_InformacionGeneral> {
               }
             },
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 16),
         ],
-        if (registro.descripcion != null) ...[
-          Text(
-            registro.descripcion!,
-            key: const ValueKey('resumen-descripcion'),
-            style: Theme.of(context).textTheme.bodyLarge,
+        StreamBuilder<Elemento?>(
+          stream: _elementoStream,
+          builder: (context, elementoSnap) => StreamBuilder<List<Habitacion>>(
+            stream: _habitacionesStream,
+            builder: (context, habitacionesSnap) => BloqueElTrabajo(
+              key: const ValueKey('info-el-trabajo'),
+              registro: registro,
+              habitacion: _nombreHabitacion(
+                habitacionesSnap.data,
+                elementoSnap.data?.habitacionId,
+              ),
+              onTapElemento: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) =>
+                      ElementoDetailScreen(casa: casa, elementoId: elementoId),
+                ),
+              ),
+            ),
           ),
-          const SizedBox(height: 20),
-        ],
+        ),
+        // Garantía de un documento subido aquí (CEO, 2026-12-23), solo si
+        // el profesional no declaró la suya (esa ya va arriba).
+        if (!registro.tieneGarantiaDeclarada)
+          StreamBuilder<List<Documento>>(
+            key: const ValueKey('resumen-garantia-hasta'),
+            stream: _documentosStream,
+            builder: (context, snap) {
+              final documentos = snap.data ?? const <Documento>[];
+              final g = garantiaVigenteDeTrabajo(registro, documentos);
+              if (g == null) return const SizedBox.shrink();
+              return Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: FilaGarantiaTrabajo(
+                  registro: registro,
+                  documentos: documentos,
+                ),
+              );
+            },
+          ),
+        const SizedBox(height: 16),
+        StreamBuilder<Elemento?>(
+          key: const ValueKey('resumen-mantenimiento'),
+          stream: _elementoStream,
+          builder: (context, snap) => _TarjetaMantenimiento(
+            casa: casa,
+            elementoId: elementoId,
+            elemento: snap.data,
+          ),
+        ),
+        // (3) Fotos.
+        const TituloBloqueFicha('Fotos'),
+        BloqueFotosFicha(
+          key: const ValueKey('info-fotos'),
+          fotos: registro.fotos,
+          antes: registro.fotosCabecera?.antes,
+          despues: registro.fotosCabecera?.despues,
+          onAbrir: (i) => abrirGaleriaFotosRegistro(
+            context,
+            casaId: casa.id,
+            elementoId: elementoId,
+            registro: registro,
+            indiceInicial: i,
+          ),
+          onAnadir: () => anadirFotosRegistro(
+            context,
+            casaId: casa.id,
+            elementoId: elementoId,
+            registro: registro,
+          ),
+          onElegirPortada: () => mostrarFotosPortadaSheet(
+            context,
+            casaId: casa.id,
+            elementoId: elementoId,
+            registro: registro,
+          ),
+        ),
+        // (4) Actividad.
+        const TituloBloqueFicha('Actividad'),
         StreamBuilder<List<HistorialEvento>>(
           key: const ValueKey('actividad-reciente'),
           stream: _historialStream,
@@ -1367,85 +1459,156 @@ class _InformacionGeneralState extends State<_InformacionGeneral> {
             onTapItem: widget.onAbrirActividad,
           ),
         ),
-        if (registro.fotos.isNotEmpty)
-          Padding(
-            key: const ValueKey('actividad-fotos'),
-            padding: const EdgeInsets.only(top: 12),
-            child: TarjetaFotosTrabajoPro(
-              fotos: registro.fotos,
-              onAbrir: (i) => abrirGaleriaFotosRegistro(
-                context,
-                casaId: casa.id,
-                elementoId: elementoId,
-                registro: registro,
-                indiceInicial: i,
-              ),
-              onAnadir: () => anadirFotosRegistro(
-                context,
-                casaId: casa.id,
-                elementoId: elementoId,
-                registro: registro,
+      ],
+    );
+  }
+}
+
+/// Teléfono del profesional conectado que el propietario ya tiene: el de
+/// su contacto vinculado a la cuenta (profesionalUidVinculado) o, si no,
+/// el que se apuntó en el propio trabajo. Nunca el de la ficha privada del
+/// profesional.
+String? telefonoProfesionalHogar(Registro registro, List<Contacto> contactos) {
+  final uid = registro.profesionalUid;
+  if (uid != null) {
+    for (final c in contactos) {
+      if (c.profesionalUidVinculado == uid && c.telefono.trim().isNotEmpty) {
+        return c.telefono.trim();
+      }
+    }
+  }
+  for (final p in registro.listaProfesionales) {
+    final t = p.telefono?.trim();
+    if (t != null && t.isNotEmpty) return t;
+  }
+  return null;
+}
+
+/// Bloque «Profesional» con el profesional conectado: nombre (abre su
+/// perfil), Llamar / WhatsApp y, solo con el trabajo terminado, valorar.
+class _BloqueProfesionalHogar extends StatefulWidget {
+  const _BloqueProfesionalHogar({
+    required this.casa,
+    required this.elementoId,
+    required this.registro,
+    super.key,
+  });
+
+  final Casa casa;
+  final String elementoId;
+  final Registro registro;
+
+  @override
+  State<_BloqueProfesionalHogar> createState() =>
+      _BloqueProfesionalHogarState();
+}
+
+class _BloqueProfesionalHogarState extends State<_BloqueProfesionalHogar> {
+  late final Stream<List<Contacto>> _contactosStream =
+      ContactoService.streamContactos(widget.casa.id);
+  late final Stream<MiValoracion?> _valoracionStream =
+      PerfilProfesionalService.streamMiValoracion(widget.registro.id);
+
+  void _abrirValorar(String nombre) {
+    final registro = widget.registro;
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (ctx) => Scaffold(
+          backgroundColor: ctx.colors.background,
+          appBar: AppBar(title: const Text('Valorar el trabajo')),
+          body: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: SeccionValorarTrabajo(
+              profesionalUid: registro.profesionalUid!,
+              nombreProfesional: nombre,
+              contexto: ContextoValoracion(
+                casaId: widget.casa.id,
+                elementoId: widget.elementoId,
+                registroId: registro.id,
+                tituloTrabajo: registro.titulo,
               ),
             ),
           ),
-        const SizedBox(height: 24),
-        Text(
-          'Profesional',
-          key: const ValueKey('resumen-titulo-profesional'),
-          style: Theme.of(context).textTheme.headlineSmall,
         ),
-        const SizedBox(height: 8),
-        if (contactosPro.isNotEmpty) ...[
-          _SeccionProfesionales(
-            key: const ValueKey('resumen-profesionales'),
-            lista: contactosPro,
-            mostrarTitulo: false,
-          ),
-          const SizedBox(height: 12),
-        ],
-        _SeccionInvitarProfesional(
-          key: const ValueKey('resumen-invitar-profesional'),
-          casa: casa,
-          elementoId: elementoId,
-          registro: registro,
-        ),
-        // «Garantía hasta X» del trabajo: del profesional o de un documento
-        // de garantía subido aquí, la que llegue más lejos (CEO, 2026-12-23).
-        StreamBuilder<List<Documento>>(
-          key: const ValueKey('resumen-garantia-hasta'),
-          stream: _documentosStream,
-          builder: (context, snap) {
-            final documentos = snap.data ?? const <Documento>[];
-            final g = garantiaVigenteDeTrabajo(registro, documentos);
-            if (g == null) return const SizedBox.shrink();
-            return Padding(
-              padding: const EdgeInsets.only(top: 20),
-              child: FilaGarantiaTrabajo(
-                registro: registro,
-                documentos: documentos,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final registro = widget.registro;
+    final nombre = nombreProfesionalFicha(registro) ?? 'Profesional vinculado';
+    final valorar = puedeValorarTrabajo(registro, RolEnTrabajo.propietario);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        IosSection(
+          rows: [
+            IosRow(
+              icon: Icons.verified_user_outlined,
+              iconColor: context.colors.success,
+              title: nombre,
+              subtitle: 'Toca para ver su perfil.',
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => PerfilProfesionalScreen(
+                    profesionalUid: registro.profesionalUid!,
+                    nombreMostrado: nombre,
+                  ),
+                ),
               ),
+            ),
+          ],
+        ),
+        StreamBuilder<List<Contacto>>(
+          stream: _contactosStream,
+          builder: (context, snap) {
+            final telefono = telefonoProfesionalHogar(
+              registro,
+              snap.data ?? const <Contacto>[],
+            );
+            if (telefono == null) return const SizedBox.shrink();
+            return Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: BotonesLlamarWhatsApp(telefono: telefono),
             );
           },
         ),
-        // Garantía, próxima revisión y fotos que declaró el profesional al
-        // terminar en Pro (CEO, 2026-12-10).
-        if (SeccionFinTrabajo.tieneContenido(registro)) ...[
-          const SizedBox(height: 20),
-          SeccionFinTrabajo(
-            key: const ValueKey('resumen-fin-trabajo'),
-            registro: registro,
+        // Valorar solo sobre un trabajo real ya terminado (CLAUDE.md:
+        // valoraciones secundarias). Nunca mientras está en curso.
+        if (valorar)
+          StreamBuilder<MiValoracion?>(
+            stream: _valoracionStream,
+            builder: (context, snap) {
+              final mia = snap.data;
+              return Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: mia == null
+                    ? FilledButton.icon(
+                        key: const ValueKey('info-valorar'),
+                        onPressed: () => _abrirValorar(nombre),
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size.fromHeight(48),
+                        ),
+                        icon: const Icon(Icons.star_outline_rounded),
+                        label: const Text('Valorar el trabajo'),
+                      )
+                    : InkWell(
+                        key: const ValueKey('info-tu-valoracion'),
+                        onTap: () => _abrirValorar(nombre),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          child: Text(
+                            'Tu valoración: ${estrellasValoracion(mia.puntuacion)}',
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                        ),
+                      ),
+              );
+            },
           ),
-        ],
-        const SizedBox(height: 20),
-        StreamBuilder<Elemento?>(
-          key: const ValueKey('resumen-mantenimiento'),
-          stream: _elementoStream,
-          builder: (context, snap) => _TarjetaMantenimiento(
-            casa: casa,
-            elementoId: elementoId,
-            elemento: snap.data,
-          ),
-        ),
       ],
     );
   }
@@ -1807,52 +1970,46 @@ class _DocumentosTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Column, no ListView: vive dentro del scroll de la ficha (rediseño
-    // visual, CEO 2026-12-21), ya no en una página propia del TabBarView.
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              'Documentos',
-              style: Theme.of(context).textTheme.headlineSmall,
+    // Pantalla Documentos (parte B, CEO 2026-12-30): «Documentos (N)» y
+    // «+ Añadir documento». Con el profesional conectado abre lo mismo que
+    // «Otro documento mío» de la hoja de añadir (diseño 2026-12-22); sin
+    // él, escanear como siempre.
+    final anadir = BotonAnadirSeccion(
+      texto: textoAnadirSeccion(
+        SeccionFichaTrabajo.documentos,
+        RolEnTrabajo.propietario,
+      )!,
+      onPressed: () => registro.profesionalUid != null
+          ? iniciarOtroDocumentoMio(
+              context,
+              casaId: casa.id,
+              elementoId: elementoId,
+              registro: registro,
+            )
+          : documentoEnTrabajoHogar(
+              context,
+              casaId: casa.id,
+              elementoId: elementoId,
+              registro: registro,
             ),
-            // Con el profesional conectado, este botón abre lo mismo que
-            // «Otro documento mío» de la hoja de añadir (diseño 2026-12-22).
-            if (registro.profesionalUid != null)
-              TextButton.icon(
-                key: const ValueKey('documentos-otro-documento-mio'),
-                onPressed: () => iniciarOtroDocumentoMio(
-                  context,
-                  casaId: casa.id,
-                  elementoId: elementoId,
-                  registro: registro,
-                ),
-                icon: const Icon(Icons.description_outlined, size: 18),
-                label: const Text(textoOtroDocumentoMio),
-              )
-            else
-              TextButton.icon(
-                onPressed: () => documentoEnTrabajoHogar(
-                  context,
-                  casaId: casa.id,
-                  elementoId: elementoId,
-                  registro: registro,
-                ),
-                icon: const Icon(Icons.document_scanner_outlined, size: 18),
-                label: const Text('Escanear documento'),
-              ),
-          ],
-        ),
-        StreamBuilder<List<Documento>>(
-          stream: DocumentoService.streamDocumentos(
-            casa.id,
-            registroId: registro.id,
-          ),
-          builder: (context, snapshot) {
-            final documentos = snapshot.data ?? [];
+    );
+    return StreamBuilder<List<Documento>>(
+      stream: DocumentoService.streamDocumentos(
+        casa.id,
+        registroId: registro.id,
+      ),
+      builder: (context, snapshot) {
+        final documentos = snapshot.data ?? const <Documento>[];
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            CabeceraSeccionFicha(
+              titulo: 'Documentos',
+              resumen: documentos.isEmpty ? null : '${documentos.length}',
+              acciones: [anadir],
+            ),
+            Builder(
+          builder: (context) {
             if (documentos.isEmpty) {
               return const EmptyHint(
                 message: 'Sin documentos todavía.',
@@ -1897,7 +2054,9 @@ class _DocumentosTab extends StatelessWidget {
             );
           },
         ),
-      ],
+          ],
+        );
+      },
     );
   }
 }

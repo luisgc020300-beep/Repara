@@ -14,6 +14,9 @@ import 'package:repara_core/design_tokens.dart';
 import 'package:repara_core/historial_evento.dart';
 import 'package:repara_core/pago.dart';
 import 'package:repara_core/registro.dart';
+import 'package:repara_hogar/models/contacto.dart';
+import 'package:repara_hogar/screens/registro_detail_screen.dart'
+    show telefonoProfesionalHogar;
 import 'package:repara_hogar/screens/registro_pro/actividad_item.dart';
 import 'package:repara_hogar/screens/registro_pro/ficha_pro_widgets.dart';
 
@@ -302,5 +305,56 @@ void main() {
     await tester.pumpAndSettle();
     expect(lanzada, 'documento');
     expect(find.text('Añadir pago'), findsNothing);
+  });
+
+  // Información general (parte B, CEO 2026-12-30): Llamar / WhatsApp con el
+  // teléfono que el propietario ya tiene, nunca el de la ficha privada.
+  group('teléfono del profesional', () {
+    Registro conectado({List<ProfesionalRegistro> profesionales = const []}) =>
+        Registro(
+          id: 'r1',
+          elementoNombre: 'Grifo',
+          tipo: TipoRegistro.reparacion,
+          esConProfesional: true,
+          titulo: 'Grifo',
+          estado: EstadoRegistro.enCurso,
+          fecha: DateTime(2026, 12, 1),
+          profesionalUid: 'pro-1',
+          profesionales: profesionales,
+        );
+
+    test('el del contacto vinculado a su cuenta', () {
+      final telefono = telefonoProfesionalHogar(conectado(), const [
+        Contacto(
+          id: 'c0',
+          nombre: 'Otro',
+          telefono: '600000000',
+          tipo: TipoContacto.particular,
+        ),
+        Contacto(
+          id: 'c1',
+          nombre: 'Fontanería López',
+          telefono: '612 345 678',
+          tipo: TipoContacto.empresa,
+          profesionalUidVinculado: 'pro-1',
+        ),
+      ]);
+      expect(telefono, '612 345 678');
+    });
+
+    test('si no, el apuntado en el trabajo; si no, ninguno', () {
+      expect(
+        telefonoProfesionalHogar(
+          conectado(
+            profesionales: const [
+              ProfesionalRegistro(nombre: 'López', telefono: '699111222'),
+            ],
+          ),
+          const [],
+        ),
+        '699111222',
+      );
+      expect(telefonoProfesionalHogar(conectado(), const []), isNull);
+    });
   });
 }
