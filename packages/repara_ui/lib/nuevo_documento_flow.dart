@@ -6,6 +6,8 @@
 // guardar nada (sección 61: nunca se asume información no confirmada).
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:file_picker/file_picker.dart';
@@ -47,6 +49,67 @@ typedef ElementoNuevoBorrador = ({
 
 typedef CargarElementosDisponibles =
     Future<List<ElementoResumen>> Function(String casaId);
+
+/// Habitaciones de la casa para elegir dónde va un elemento nuevo creado
+/// desde este flujo (CEO, 2026-12-30). Un stream, no una carga única: una
+/// habitación creada hace un momento tiene que salir. Inyectado por Hogar,
+/// igual que [CargarElementosDisponibles], para que este archivo no dependa
+/// de HabitacionService.
+typedef HabitacionResumen = ({String id, String nombre});
+typedef StreamHabitacionesDisponibles =
+    Stream<List<HabitacionResumen>> Function(String casaId);
+
+/// Texto de las entradas que sirven para crear un elemento escaneando.
+const textoEscanearParaCrearElemento = 'Escanear factura, ticket o garantía';
+
+/// Aviso cuando, al crear un elemento escaneando, la IA no encuentra un
+/// aparato en el documento.
+const textoSinAparatoEnDocumento =
+    'No hemos encontrado un aparato en este documento. Puedes escribir el '
+    'nombre a mano.';
+
+/// Tamaño máximo de un PDF para la IA: más grande no cabe en la petición.
+const int maxBytesPdfParaIA = 4500000;
+const textoPdfDemasiadoGrande =
+    'Este PDF es demasiado grande para que la IA lo lea (máximo 4,5 MB). '
+    'Rellena los datos a mano o súbelo como fotos.';
+
+/// Mensajes de error de la IA (CEO, 2026-12-30): distinguir un archivo que
+/// no vale de un fallo de la IA.
+const textoIAArchivoNoValido =
+    'Este archivo no se puede analizar: formato no admitido o demasiado '
+    'grande. Puedes rellenar los datos a mano.';
+const textoIAFallo =
+    'La IA no ha podido leer el documento. Inténtalo de nuevo o rellena los '
+    'datos a mano.';
+const textoIASinConexion =
+    'No se pudo contactar con el servicio de IA. Puedes rellenar los datos a mano.';
+
+/// Mensaje para un error al pedir la sugerencia a la IA.
+String mensajeErrorIA(Object error) {
+  if (error is FirebaseFunctionsException) {
+    switch (error.code) {
+      case 'resource-exhausted':
+      case 'unavailable':
+        return error.message ?? textoIASinConexion;
+      case 'invalid-argument':
+        return textoIAArchivoNoValido;
+      case 'internal':
+        return textoIAFallo;
+    }
+  }
+  return textoIASinConexion;
+}
+
+/// true si alguna página es un PDF demasiado grande para la IA.
+bool hayPdfDemasiadoGrande(List<PaginaDocumento> paginas) => paginas.any((p) {
+  if (p.mediaType != 'application/pdf') return false;
+  try {
+    return p.archivo.lengthSync() > maxBytesPdfParaIA;
+  } catch (_) {
+    return false;
+  }
+});
 typedef CrearElementoNuevo =
     Future<String> Function(String casaId, ElementoNuevoBorrador borrador);
 
@@ -184,6 +247,10 @@ Future<DocumentoGuardado?> iniciarNuevoDocumento(
   TipoDocumento? tipoInicial,
   CargarElementosDisponibles? cargarElementosDisponibles,
   CrearElementoNuevo? crearElementoNuevo,
+  StreamHabitacionesDisponibles? habitacionesDisponibles,
+  // true desde «Escanear factura, ticket o garantía» del menú de añadir: lo
+  // que se quiere es crear el elemento (CEO, 2026-12-30).
+  bool paraCrearElemento = false,
   CargarProveedoresSugeridos? cargarProveedoresSugeridos,
   CargarContactosDisponibles? cargarContactosDisponibles,
   // Tipos que se pueden elegir (null = todos). En un trabajo con
@@ -259,7 +326,10 @@ Future<DocumentoGuardado?> iniciarNuevoDocumento(
       ),
     ),
   );
+  final pdfGrande = hayPdfDemasiadoGrande(confirmadas);
   try {
+    // Un PDF demasiado grande no se manda: se avisa y se rellena a mano.
+    if (pdfGrande) throw const _PdfDemasiadoGrande();
     // 55s, no 30s: la Cloud Function (classifyDocument) tiene
     // timeoutSeconds: 60 -- con un timeout de cliente más corto que el del
     // servidor, el cliente podía rendirse y mostrar "no se pudo contactar"
@@ -271,19 +341,17 @@ Future<DocumentoGuardado?> iniciarNuevoDocumento(
       elementosDisponibles: elementos.map((e) => e.nombre).toList(),
       contactosDisponibles: contactos.map((c) => c.nombre).toList(),
     ).timeout(const Duration(seconds: 55));
-  } on FirebaseFunctionsException catch (e) {
+  } on _PdfDemasiadoGrande {
+    errorIA = textoPdfDemasiadoGrande;
+  } catch (e, st) {
     // 'resource-exhausted' (límite diario) y 'unavailable' (sin conexión
-    // con la IA, incluido el timeout de 45s contra Anthropic) ya traen un
-    // mensaje claro del propio servidor -- el resto de códigos cae al
-    // genérico de siempre.
-    errorIA =
-        (e.code == 'resource-exhausted' || e.code == 'unavailable') &&
-            e.message != null
-        ? e.message!
-        : 'No se pudo contactar con el servicio de IA. Puedes rellenar los datos a mano.';
-  } catch (e) {
-    errorIA =
-        'No se pudo contactar con el servicio de IA. Puedes rellenar los datos a mano.';
+    // con la IA) traen un mensaje claro del servidor; 'invalid-argument' es
+    // un archivo que no vale; 'internal', que la IA falló (CEO,
+    // 2026-12-30). Nunca en silencio: se registra.
+    if (!(e is FirebaseFunctionsException && e.code == 'resource-exhausted')) {
+      AppError.registrar(e, st);
+    }
+    errorIA = mensajeErrorIA(e);
   } finally {
     if (context.mounted) Navigator.pop(context);
   }
@@ -300,7 +368,7 @@ Future<DocumentoGuardado?> iniciarNuevoDocumento(
   return Navigator.push<DocumentoGuardado>(
     context,
     MaterialPageRoute(
-      builder: (_) => _RevisionDocumentoScreen(
+      builder: (_) => RevisionDocumentoScreen(
         casaId: casaId,
         paginas: confirmadas,
         sugerencia: sugerencia,
@@ -311,6 +379,8 @@ Future<DocumentoGuardado?> iniciarNuevoDocumento(
         habitacionIdInicial: habitacionId,
         tipoInicial: tipoInicial,
         crearElementoNuevo: crearElementoNuevo,
+        habitacionesDisponibles: habitacionesDisponibles,
+        paraCrearElemento: paraCrearElemento,
         cargarProveedoresSugeridos: cargarProveedoresSugeridos,
         tiposPermitidos: tiposPermitidos,
         importeDeReferencia: importeDeReferencia,
@@ -386,7 +456,7 @@ Future<bool> avisoFechaFutura(BuildContext context, DateTime fecha) =>
 /// 2026: "un usuario también puede poner o escanear un presupuesto que le
 /// haya dado un profesional que no use la app -- los mismos campos que un
 /// documento, pero a mano, sin archivo obligatorio"). Mismo formulario de
-/// revisión que el flujo con IA (_RevisionDocumentoScreen), sin páginas ni
+/// revisión que el flujo con IA (RevisionDocumentoScreen), sin páginas ni
 /// sugerencia -- paginas: const [] es la señal de "sin archivo adjunto".
 Future<DocumentoGuardado?> iniciarNuevoDocumentoManual(
   BuildContext context, {
@@ -397,6 +467,7 @@ Future<DocumentoGuardado?> iniciarNuevoDocumentoManual(
   TipoDocumento? tipoInicial,
   CargarElementosDisponibles? cargarElementosDisponibles,
   CrearElementoNuevo? crearElementoNuevo,
+  StreamHabitacionesDisponibles? habitacionesDisponibles,
   CargarProveedoresSugeridos? cargarProveedoresSugeridos,
   CargarContactosDisponibles? cargarContactosDisponibles,
 }) async {
@@ -421,7 +492,7 @@ Future<DocumentoGuardado?> iniciarNuevoDocumentoManual(
   return Navigator.push<DocumentoGuardado>(
     context,
     MaterialPageRoute(
-      builder: (_) => _RevisionDocumentoScreen(
+      builder: (_) => RevisionDocumentoScreen(
         casaId: casaId,
         paginas: const [],
         sugerencia: null,
@@ -432,10 +503,16 @@ Future<DocumentoGuardado?> iniciarNuevoDocumentoManual(
         habitacionIdInicial: habitacionId,
         tipoInicial: tipoInicial,
         crearElementoNuevo: crearElementoNuevo,
+        habitacionesDisponibles: habitacionesDisponibles,
         cargarProveedoresSugeridos: cargarProveedoresSugeridos,
       ),
     ),
   );
+}
+
+/// Señal interna: el PDF no se manda a la IA por tamaño.
+class _PdfDemasiadoGrande implements Exception {
+  const _PdfDemasiadoGrande();
 }
 
 /// Elegir cómo añadir un presupuesto/factura-nota a un evento (CEO,
@@ -656,9 +733,11 @@ Future<void> iniciarEscaneoPago(
   // en marcha) -- no se combinan con Future.wait porque un fallo de
   // clasificar no debe tirar también la subida: aunque la IA no acierte a
   // leer el recibo, el comprobante en sí puede quedar guardado igual.
-  final clasificarFuture = DocumentoService.clasificarConIA(
-    confirmadas,
-  ).timeout(const Duration(seconds: 55));
+  final clasificarFuture = hayPdfDemasiadoGrande(confirmadas)
+      ? Future<SugerenciaIA?>.error(const _PdfDemasiadoGrande())
+      : DocumentoService.clasificarConIA(
+          confirmadas,
+        ).timeout(const Duration(seconds: 55));
   final subirFuture = DocumentoService.subirArchivo(
     casaId,
     confirmadas.first.archivo,
@@ -668,15 +747,13 @@ Future<void> iniciarEscaneoPago(
   );
   try {
     sugerencia = await clasificarFuture;
-  } on FirebaseFunctionsException catch (e) {
-    errorIA =
-        (e.code == 'resource-exhausted' || e.code == 'unavailable') &&
-            e.message != null
-        ? e.message!
-        : 'No se pudo contactar con el servicio de IA. Puedes rellenar los datos a mano.';
-  } catch (e) {
-    errorIA =
-        'No se pudo contactar con el servicio de IA. Puedes rellenar los datos a mano.';
+  } on _PdfDemasiadoGrande {
+    errorIA = textoPdfDemasiadoGrande;
+  } catch (e, st) {
+    if (!(e is FirebaseFunctionsException && e.code == 'resource-exhausted')) {
+      AppError.registrar(e, st);
+    }
+    errorIA = mensajeErrorIA(e);
   }
   try {
     comprobanteUrl = await subirFuture;
@@ -803,7 +880,13 @@ Future<List<PaginaDocumento>?> _elegirPaginas(BuildContext context) async {
                             .toList() ??
                         [];
                     if (paths.isEmpty) return navigator.pop(null);
-                    navigator.pop(paths.map(_paginaDesdeRuta).toList());
+                    // Las fotos subidas como archivo se reducen a 1600 px
+                    // como las de la cámara y la galería (CEO, 2026-12-30).
+                    final paginas = await Future.wait(
+                      paths.map(_paginaDesdeRuta).map(reducirImagenParaIA),
+                    );
+                    if (!ctx.mounted) return;
+                    navigator.pop(paginas);
                   },
                 ),
               ],
@@ -822,6 +905,57 @@ PaginaDocumento _paginaDesdeXFile(XFile foto) => PaginaDocumento(
       : 'image/jpeg',
   nombre: foto.name,
 );
+
+/// Lado máximo de una foto para la IA, el mismo que usan la cámara y la
+/// galería (image_picker con maxWidth/maxHeight 1600).
+const int ladoMaximoImagenIA = 1600;
+
+/// Reduce una imagen JPG/PNG a [ladoMaximoImagenIA] px de lado como mucho
+/// (sin dependencias nuevas: dart:ui la decodifica ya a ese tamaño y la
+/// guarda como PNG en un archivo temporal). Se queda con la más pequeña en
+/// bytes de las dos; un PDF, o cualquier fallo, devuelve la página tal cual.
+Future<PaginaDocumento> reducirImagenParaIA(PaginaDocumento pagina) async {
+  if (pagina.mediaType == 'application/pdf') return pagina;
+  try {
+    final bytes = await pagina.archivo.readAsBytes();
+    final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+    final descriptor = await ui.ImageDescriptor.encoded(buffer);
+    final ancho = descriptor.width;
+    final alto = descriptor.height;
+    if (math.max(ancho, alto) <= ladoMaximoImagenIA) {
+      descriptor.dispose();
+      buffer.dispose();
+      return pagina;
+    }
+    final escala = ladoMaximoImagenIA / math.max(ancho, alto);
+    final codec = await descriptor.instantiateCodec(
+      targetWidth: (ancho * escala).round(),
+      targetHeight: (alto * escala).round(),
+    );
+    final frame = await codec.getNextFrame();
+    final png = await frame.image.toByteData(format: ui.ImageByteFormat.png);
+    frame.image.dispose();
+    codec.dispose();
+    descriptor.dispose();
+    buffer.dispose();
+    if (png == null || png.lengthInBytes >= bytes.length) return pagina;
+    final salida = File(
+      '${Directory.systemTemp.path}/repara_${DateTime.now().microsecondsSinceEpoch}.png',
+    );
+    await salida.writeAsBytes(png.buffer.asUint8List(), flush: true);
+    final base = pagina.nombre.replaceAll(
+      RegExp(r'\.(jpe?g|png)$', caseSensitive: false),
+      '',
+    );
+    return PaginaDocumento(
+      archivo: salida,
+      mediaType: 'image/png',
+      nombre: '$base.png',
+    );
+  } catch (_) {
+    return pagina;
+  }
+}
 
 PaginaDocumento _paginaDesdeRuta(String ruta) {
   final extension = ruta.toLowerCase().split('.').last;
@@ -996,8 +1130,12 @@ class _VistaPreviaScreenState extends State<_VistaPreviaScreen> {
 // =============================================================================
 // PANTALLA DE REVISIÓN: "Hemos preparado el registro de tu documento"
 // =============================================================================
-class _RevisionDocumentoScreen extends StatefulWidget {
-  const _RevisionDocumentoScreen({
+/// Pantalla de revisión del documento antes de guardarlo. Pública solo para
+/// los tests; se abre siempre desde [iniciarNuevoDocumento] o
+/// [iniciarNuevoDocumentoManual].
+@visibleForTesting
+class RevisionDocumentoScreen extends StatefulWidget {
+  const RevisionDocumentoScreen({
     required this.casaId,
     required this.paginas,
     required this.sugerencia,
@@ -1008,6 +1146,8 @@ class _RevisionDocumentoScreen extends StatefulWidget {
     this.habitacionIdInicial,
     this.tipoInicial,
     this.crearElementoNuevo,
+    this.habitacionesDisponibles,
+    this.paraCrearElemento = false,
     this.cargarProveedoresSugeridos,
     this.tiposPermitidos,
     this.importeDeReferencia,
@@ -1026,6 +1166,13 @@ class _RevisionDocumentoScreen extends StatefulWidget {
   final String? registroIdInicial;
   final String? habitacionIdInicial;
   final CrearElementoNuevo? crearElementoNuevo;
+
+  /// Habitaciones para el elemento nuevo; null = no se ofrece elegir.
+  final StreamHabitacionesDisponibles? habitacionesDisponibles;
+
+  /// Se llegó desde «Escanear factura, ticket o garantía»: se quiere crear
+  /// el elemento.
+  final bool paraCrearElemento;
   final CargarProveedoresSugeridos? cargarProveedoresSugeridos;
   // Categoría ya elegida antes de llegar aquí (CEO, noviembre 2026: "Añadir"
   // desde Presupuestos/Facturas-Notas) -- gana sobre la sugerencia de la IA,
@@ -1033,11 +1180,11 @@ class _RevisionDocumentoScreen extends StatefulWidget {
   final TipoDocumento? tipoInicial;
 
   @override
-  State<_RevisionDocumentoScreen> createState() =>
+  State<RevisionDocumentoScreen> createState() =>
       _RevisionDocumentoScreenState();
 }
 
-class _RevisionDocumentoScreenState extends State<_RevisionDocumentoScreen> {
+class _RevisionDocumentoScreenState extends State<RevisionDocumentoScreen> {
   late TipoDocumento _tipo = _tipoValido(
     widget.tipoInicial ?? widget.sugerencia?.tipo ?? TipoDocumento.otro,
   );
@@ -1099,17 +1246,41 @@ class _RevisionDocumentoScreenState extends State<_RevisionDocumentoScreen> {
   late final String? _registroId = widget.registroIdInicial;
   bool _guardando = false;
 
-  // Auto-crear elemento (auditoría de producto, octubre 2026): si la IA
-  // detecta un elemento que no existe todavía en la casa, en vez de perder
-  // esa sugerencia se ofrece crearlo ya con los datos que ya se han
-  // extraído del documento -- un documento nunca debe quedar aislado.
+  // Crear elemento (auditoría de producto, octubre 2026; CEO 2026-12-30):
+  // si la IA lee en el documento un aparato que no está en la casa
+  // (elementoNuevo), o se llegó para crear un elemento, se ofrece crearlo
+  // con los datos del documento. Siempre se puede elegir «+ Crear elemento
+  // nuevo» en el desplegable. El propietario confirma el nombre.
   late bool _crearElementoNuevo =
       widget.elementoIdInicial == null &&
-      widget.sugerencia?.elementoSugerido != null &&
-      _elementoId == null;
+      widget.crearElementoNuevo != null &&
+      _elementoId == null &&
+      (_nombreElementoNuevoSugerido != null || widget.paraCrearElemento);
   late final _nuevoElementoNombreCtrl = TextEditingController(
-    text: widget.sugerencia?.elementoSugerido ?? '',
+    text: _nombreElementoNuevoSugerido ?? '',
   );
+  // Habitación del elemento nuevo («Sin habitación» = null).
+  late String? _habitacionNuevoElemento = widget.habitacionIdInicial;
+  bool _mostrarErrorNombreElemento = false;
+
+  /// Nombre que propone la IA para el elemento nuevo: elementoNuevo o, en
+  /// un servidor antiguo, un elementoSugerido que no está en la lista.
+  String? get _nombreElementoNuevoSugerido {
+    final nuevo = widget.sugerencia?.elementoNuevo;
+    if (nuevo != null) return nuevo.nombreCompleto;
+    final sugerido = widget.sugerencia?.elementoSugerido;
+    if (sugerido != null &&
+        _buscarIdPorNombre(widget.elementos, sugerido) == null) {
+      return sugerido;
+    }
+    return null;
+  }
+
+  /// Habitación con la que se guarda el documento.
+  String? get _habitacionDocumento =>
+      _crearElementoNuevo ? _habitacionNuevoElemento : widget.habitacionIdInicial;
+
+  static const _valorCrearElemento = '__crear_elemento_nuevo__';
 
   static String _formatoImporte(double? v) =>
       v == null ? '' : v.toStringAsFixed(2).replaceAll('.', ',');
@@ -1230,6 +1401,12 @@ class _RevisionDocumentoScreenState extends State<_RevisionDocumentoScreen> {
 
   Future<void> _guardar({required bool comoBorrador}) async {
     if (_guardando) return;
+    // Con «crear elemento nuevo» abierto, hace falta el nombre (para no
+    // crear nada, «No crear, elegir uno que ya existe»).
+    if (_crearElementoNuevo && _nuevoElementoNombreCtrl.text.trim().isEmpty) {
+      setState(() => _mostrarErrorNombreElemento = true);
+      return;
+    }
     // Avisos suaves (diseño 2026-12-22, sección 2.8): nunca bloquean, solo
     // dan la opción de corregir antes de guardar.
     if (!comoBorrador) {
@@ -1287,7 +1464,7 @@ class _RevisionDocumentoScreenState extends State<_RevisionDocumentoScreen> {
           widget.casaId,
           (
             nombre: _nuevoElementoNombreCtrl.text.trim(),
-            habitacionId: widget.habitacionIdInicial,
+            habitacionId: _habitacionNuevoElemento,
             coste: _importe,
             fechaInstalacion: _fecha,
             garantiaHasta: _fechaVencimiento,
@@ -1376,7 +1553,7 @@ class _RevisionDocumentoScreenState extends State<_RevisionDocumentoScreen> {
         archivosAdicionales: urls.skip(1).toList(),
         elementoId: _elementoId,
         registroId: registroId,
-        habitacionId: widget.habitacionIdInicial,
+        habitacionId: _habitacionDocumento,
         estadoIA: comoBorrador ? EstadoIA.pendiente : EstadoIA.confirmado,
         creadoPorIA: widget.sugerencia != null,
       );
@@ -1424,6 +1601,118 @@ class _RevisionDocumentoScreenState extends State<_RevisionDocumentoScreen> {
     } finally {
       if (mounted) setState(() => _guardando = false);
     }
+  }
+
+  /// Bloque «crear elemento nuevo»: de dónde sale el nombre, el nombre, la
+  /// habitación y la vuelta a elegir uno que ya existe.
+  Widget _bloqueCrearElemento(BuildContext context) {
+    final sugerido = _nombreElementoNuevoSugerido;
+    final mensaje = sugerido != null
+        ? 'La IA ha encontrado «$sugerido» en el documento y no está en tu '
+              'casa. Se creará como elemento nuevo con los datos de este '
+              'documento.'
+        : widget.paraCrearElemento && widget.sugerencia != null
+        ? textoSinAparatoEnDocumento
+        : 'Se creará un elemento nuevo con los datos de este documento.';
+    final cargarHabitaciones = widget.habitacionesDisponibles;
+    return Container(
+      key: const ValueKey('revision-crear-elemento'),
+      padding: const EdgeInsets.all(ReparaSpace.s3),
+      decoration: BoxDecoration(
+        color: context.colors.brand.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(ReparaRadius.md),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(
+                sugerido != null
+                    ? Icons.auto_awesome_outlined
+                    : Icons.add_circle_outline,
+                size: 18,
+                color: context.colors.brand,
+              ),
+              const SizedBox(width: ReparaSpace.s2),
+              Expanded(
+                child: Text(
+                  mensaje,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: ReparaSpace.s2),
+          TextField(
+            key: const ValueKey('revision-nombre-elemento'),
+            controller: _nuevoElementoNombreCtrl,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: InputDecoration(
+              labelText: 'Nombre del elemento nuevo',
+              hintText: 'p. ej. Altavoz',
+              isDense: true,
+              errorText: _mostrarErrorNombreElemento
+                  ? 'Escribe el nombre del elemento.'
+                  : null,
+            ),
+            onChanged: (_) {
+              if (_mostrarErrorNombreElemento) {
+                setState(() => _mostrarErrorNombreElemento = false);
+              }
+            },
+          ),
+          if (cargarHabitaciones != null) ...[
+            const SizedBox(height: ReparaSpace.s3),
+            StreamBuilder<List<HabitacionResumen>>(
+              stream: cargarHabitaciones(widget.casaId),
+              builder: (context, snapshot) {
+                final habitaciones = snapshot.data ?? const [];
+                // Mientras no ha llegado la habitación preseleccionada, se
+                // muestra «Sin habitación» sin perder la elección.
+                final existe = habitaciones.any(
+                  (h) => h.id == _habitacionNuevoElemento,
+                );
+                return DropdownButtonFormField<String?>(
+                  key: ValueKey(
+                    'revision-habitacion-${habitaciones.map((h) => h.id).join(',')}',
+                  ),
+                  initialValue: existe ? _habitacionNuevoElemento : null,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Habitación',
+                    isDense: true,
+                  ),
+                  items: [
+                    const DropdownMenuItem(
+                      value: null,
+                      child: Text('Sin habitación'),
+                    ),
+                    for (final h in habitaciones)
+                      DropdownMenuItem(
+                        value: h.id,
+                        child: Text(h.nombre, overflow: TextOverflow.ellipsis),
+                      ),
+                  ],
+                  onChanged: (v) => setState(() => _habitacionNuevoElemento = v),
+                );
+              },
+            ),
+          ],
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              onPressed: () => setState(() {
+                _crearElementoNuevo = false;
+                _mostrarErrorNombreElemento = false;
+              }),
+              child: const Text('No crear, elegir uno que ya existe'),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -1702,55 +1991,12 @@ class _RevisionDocumentoScreenState extends State<_RevisionDocumentoScreen> {
                     ),
                   )
                 else if (_crearElementoNuevo)
-                  Container(
-                    padding: const EdgeInsets.all(ReparaSpace.s3),
-                    decoration: BoxDecoration(
-                      color: context.colors.brand.withValues(alpha: 0.08),
-                      borderRadius: BorderRadius.circular(ReparaRadius.md),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Icon(
-                              Icons.auto_awesome_outlined,
-                              size: 18,
-                              color: context.colors.brand,
-                            ),
-                            const SizedBox(width: ReparaSpace.s2),
-                            Expanded(
-                              child: Text(
-                                'La IA no encontró ningún elemento con este nombre. Se creará uno nuevo con los datos de este documento.',
-                                style: Theme.of(context).textTheme.bodySmall,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: ReparaSpace.s2),
-                        TextField(
-                          controller: _nuevoElementoNombreCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Nombre del elemento nuevo',
-                            isDense: true,
-                          ),
-                        ),
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: TextButton(
-                            onPressed: () =>
-                                setState(() => _crearElementoNuevo = false),
-                            child: const Text(
-                              'No crear, elegir uno que ya existe',
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  )
+                  _bloqueCrearElemento(context)
                 else
                   DropdownButtonFormField<String?>(
+                    key: const ValueKey('revision-elemento'),
                     initialValue: _elementoId,
+                    isExpanded: true,
                     decoration: const InputDecoration(
                       labelText: 'Elemento relacionado (opcional)',
                     ),
@@ -1762,11 +2008,25 @@ class _RevisionDocumentoScreenState extends State<_RevisionDocumentoScreen> {
                       ...widget.elementos.map(
                         (e) => DropdownMenuItem(
                           value: e.id,
-                          child: Text(e.nombre),
+                          child: Text(e.nombre, overflow: TextOverflow.ellipsis),
                         ),
                       ),
+                      // Siempre disponible si se pueden crear elementos
+                      // (CEO, 2026-12-30).
+                      if (widget.crearElementoNuevo != null)
+                        const DropdownMenuItem(
+                          value: _valorCrearElemento,
+                          child: Text('+ Crear elemento nuevo'),
+                        ),
                     ],
-                    onChanged: (v) => setState(() => _elementoId = v),
+                    onChanged: (v) => setState(() {
+                      if (v == _valorCrearElemento) {
+                        _crearElementoNuevo = true;
+                        _elementoId = null;
+                      } else {
+                        _elementoId = v;
+                      }
+                    }),
                   ),
                 if (widget.registroIdInicial != null) ...[
                   const SizedBox(height: ReparaSpace.s3),
