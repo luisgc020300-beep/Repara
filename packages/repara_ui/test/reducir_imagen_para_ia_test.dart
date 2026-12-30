@@ -17,12 +17,20 @@ Future<File> _escribir(String nombre, List<int> bytes) async {
   return f;
 }
 
-/// Imagen con algo de detalle (un PNG liso comprime casi a nada).
+/// Imagen con ruido pseudoaleatorio, como el grano de una foto real: un
+/// patrón regular o un color liso comprime mejor en PNG que en JPEG y la
+/// función, con razón, se quedaría con la original (CI, 2026-12-30).
 img.Image _imagen(int ancho, int alto) {
   final i = img.Image(width: ancho, height: alto);
+  var semilla = 12345;
+  int siguiente() {
+    semilla = (semilla * 1103515245 + 12345) & 0x7fffffff;
+    return (semilla >> 16) & 0xff;
+  }
+
   for (var y = 0; y < alto; y++) {
     for (var x = 0; x < ancho; x++) {
-      i.setPixelRgb(x, y, (x * 7 + y) % 256, (y * 3) % 256, (x ^ y) % 256);
+      i.setPixelRgb(x, y, siguiente(), siguiente(), siguiente());
     }
   }
   return i;
@@ -30,7 +38,7 @@ img.Image _imagen(int ancho, int alto) {
 
 void main() {
   test('una foto grande se reduce a JPEG de 1600 px como mucho', () async {
-    final png = img.encodePng(_imagen(3200, 1000));
+    final png = img.encodePng(_imagen(2400, 800));
     final archivo = await _escribir('factura.png', png);
     final resultado = await reducirImagenParaIA(
       PaginaDocumento(archivo: archivo, mediaType: 'image/png', nombre: 'factura.png'),
@@ -41,7 +49,7 @@ void main() {
     expect(bytes.length, lessThan(png.length));
     final decodificada = img.decodeJpg(bytes)!;
     expect(decodificada.width, 1600);
-    expect(decodificada.height, 500);
+    expect(decodificada.height, 533);
   });
 
   test('reducirBytesJpegParaIA no amplía una foto pequeña', () {
@@ -50,7 +58,21 @@ void main() {
     final d = img.decodeJpg(jpeg)!;
     expect(d.width, 800);
     expect(d.height, 600);
+  });
+
+  test('bytes cortos o raros: null, nunca una excepción', () {
     expect(reducirBytesJpegParaIA(Uint8List.fromList([1, 2, 3])), isNull);
+    expect(reducirBytesJpegParaIA(Uint8List(0)), isNull);
+    expect(
+      reducirBytesJpegParaIA(Uint8List.fromList([0xFF, 0xD8, 0xFF, 0x00])),
+      isNull,
+    );
+  });
+
+  test('un archivo corrupto devuelve la página original', () async {
+    final archivo = await _escribir('rota.jpg', [0xFF, 0xD8, 1, 2, 3]);
+    final pagina = PaginaDocumento(archivo: archivo, mediaType: 'image/jpeg', nombre: 'rota.jpg');
+    expect(identical(await reducirImagenParaIA(pagina), pagina), isTrue);
   });
 
   test('si la reducida no es más pequeña, se queda la original', () async {

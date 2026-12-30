@@ -917,10 +917,31 @@ const int calidadJpegImagenIA = 85;
 
 /// Decodifica [bytes] (JPG/PNG), corrige la orientación EXIF, reduce a
 /// [ladoMaximoImagenIA] px de lado como mucho y lo codifica como JPEG de
-/// calidad [calidadJpegImagenIA]. Null si no se puede decodificar. Función
-/// de nivel superior para poder ejecutarla en otro isolate.
+/// calidad [calidadJpegImagenIA]. Null si no es un JPG/PNG válido o falla
+/// cualquier cosa: nunca lanza. Función de nivel superior para poder
+/// ejecutarla en otro isolate.
+///
+/// Se usa el decodificador concreto (JPEG o PNG, según la cabecera) y no
+/// img.decodeImage, que prueba todos los formatos y con bytes raros o
+/// cortos lanza RangeError desde el de PSD (CI, 2026-12-30).
 Uint8List? reducirBytesJpegParaIA(Uint8List bytes) {
-  final original = img.decodeImage(bytes);
+  try {
+    return _reducirBytesJpeg(bytes);
+  } catch (_) {
+    return null;
+  }
+}
+
+Uint8List? _reducirBytesJpeg(Uint8List bytes) {
+  final img.Decoder decoder;
+  if (img.JpegDecoder().isValidFile(bytes)) {
+    decoder = img.JpegDecoder();
+  } else if (img.PngDecoder().isValidFile(bytes)) {
+    decoder = img.PngDecoder();
+  } else {
+    return null;
+  }
+  final original = decoder.decode(bytes);
   if (original == null) return null;
   var imagen = img.bakeOrientation(original);
   final lado = math.max(imagen.width, imagen.height);
@@ -961,7 +982,13 @@ Future<PaginaDocumento> reducirImagenParaIA(PaginaDocumento pagina) async {
       mediaType: 'image/jpeg',
       nombre: '$base.jpg',
     );
-  } catch (_) {
+  } catch (e, st) {
+    // Se sigue con la página original; nunca en silencio.
+    try {
+      AppError.registrar(e, st);
+    } catch (_) {
+      debugPrint('reducirImagenParaIA: $e');
+    }
     return pagina;
   }
 }
