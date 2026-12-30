@@ -29,6 +29,7 @@ import 'app_dialog.dart';
 import 'app_error.dart';
 import 'autocompletado_texto.dart';
 import 'ios_list.dart';
+import 'nueva_habitacion_dialog.dart';
 import 'pago_detail_screen.dart';
 import 'seccion_formulario.dart';
 
@@ -250,6 +251,7 @@ Future<DocumentoGuardado?> iniciarNuevoDocumento(
   CargarElementosDisponibles? cargarElementosDisponibles,
   CrearElementoNuevo? crearElementoNuevo,
   StreamHabitacionesDisponibles? habitacionesDisponibles,
+  CrearHabitacion? crearHabitacion,
   // true desde «Escanear factura, ticket o garantía» del menú de añadir: lo
   // que se quiere es crear el elemento (CEO, 2026-12-30).
   bool paraCrearElemento = false,
@@ -382,6 +384,7 @@ Future<DocumentoGuardado?> iniciarNuevoDocumento(
         tipoInicial: tipoInicial,
         crearElementoNuevo: crearElementoNuevo,
         habitacionesDisponibles: habitacionesDisponibles,
+        crearHabitacion: crearHabitacion,
         paraCrearElemento: paraCrearElemento,
         cargarProveedoresSugeridos: cargarProveedoresSugeridos,
         tiposPermitidos: tiposPermitidos,
@@ -470,6 +473,7 @@ Future<DocumentoGuardado?> iniciarNuevoDocumentoManual(
   CargarElementosDisponibles? cargarElementosDisponibles,
   CrearElementoNuevo? crearElementoNuevo,
   StreamHabitacionesDisponibles? habitacionesDisponibles,
+  CrearHabitacion? crearHabitacion,
   CargarProveedoresSugeridos? cargarProveedoresSugeridos,
   CargarContactosDisponibles? cargarContactosDisponibles,
 }) async {
@@ -506,6 +510,7 @@ Future<DocumentoGuardado?> iniciarNuevoDocumentoManual(
         tipoInicial: tipoInicial,
         crearElementoNuevo: crearElementoNuevo,
         habitacionesDisponibles: habitacionesDisponibles,
+        crearHabitacion: crearHabitacion,
         cargarProveedoresSugeridos: cargarProveedoresSugeridos,
       ),
     ),
@@ -1183,6 +1188,7 @@ class RevisionDocumentoScreen extends StatefulWidget {
     this.tipoInicial,
     this.crearElementoNuevo,
     this.habitacionesDisponibles,
+    this.crearHabitacion,
     this.paraCrearElemento = false,
     this.cargarProveedoresSugeridos,
     this.tiposPermitidos,
@@ -1205,6 +1211,10 @@ class RevisionDocumentoScreen extends StatefulWidget {
 
   /// Habitaciones para el elemento nuevo; null = no se ofrece elegir.
   final StreamHabitacionesDisponibles? habitacionesDisponibles;
+
+  /// Crea una habitación nueva sin salir del flujo; null = no se ofrece
+  /// «+ Nueva habitación».
+  final CrearHabitacion? crearHabitacion;
 
   /// Se llegó desde «Escanear factura, ticket o garantía»: se quiere crear
   /// el elemento.
@@ -1298,6 +1308,44 @@ class _RevisionDocumentoScreenState extends State<RevisionDocumentoScreen> {
   // Habitación del elemento nuevo («Sin habitación» = null).
   late String? _habitacionNuevoElemento = widget.habitacionIdInicial;
   bool _mostrarErrorNombreElemento = false;
+  // Habitación creada desde aquí, para mostrarla elegida aunque el stream
+  // aún no la haya traído.
+  HabitacionResumen? _habitacionCreada;
+  // Al cancelar o fallar «+ Nueva habitación», el desplegable vuelve a la
+  // elección anterior (se reconstruye con otra clave).
+  int _reinicioSelectorHabitacion = 0;
+
+  Future<void> _nuevaHabitacion(List<HabitacionResumen> existentes) async {
+    final crear = widget.crearHabitacion;
+    if (crear == null) return;
+    final nombre = await pedirNombreNuevaHabitacion(
+      context,
+      nombresExistentes: existentes.map((h) => h.nombre),
+    );
+    if (!mounted) return;
+    if (nombre == null) {
+      setState(() => _reinicioSelectorHabitacion++);
+      return;
+    }
+    try {
+      final id = await crear(widget.casaId, nombre);
+      if (!mounted) return;
+      setState(() {
+        _habitacionCreada = (id: id, nombre: nombre);
+        _habitacionNuevoElemento = id;
+        _reinicioSelectorHabitacion++;
+      });
+    } catch (e, st) {
+      if (!mounted) return;
+      setState(() => _reinicioSelectorHabitacion++);
+      AppError.show(
+        context,
+        'No se pudo crear la habitación. Inténtalo de nuevo.',
+        error: e,
+        stackTrace: st,
+      );
+    }
+  }
 
   /// Nombre que propone la IA para el elemento nuevo: elementoNuevo o, en
   /// un servidor antiguo, un elementoSugerido que no está en la lista.
@@ -1704,7 +1752,13 @@ class _RevisionDocumentoScreenState extends State<RevisionDocumentoScreen> {
             StreamBuilder<List<HabitacionResumen>>(
               stream: cargarHabitaciones(widget.casaId),
               builder: (context, snapshot) {
-                final habitaciones = snapshot.data ?? const [];
+                final creada = _habitacionCreada;
+                final habitaciones = [
+                  ...?snapshot.data,
+                  if (creada != null &&
+                      !(snapshot.data ?? const []).any((h) => h.id == creada.id))
+                    creada,
+                ];
                 // Mientras no ha llegado la habitación preseleccionada, se
                 // muestra «Sin habitación» sin perder la elección.
                 final existe = habitaciones.any(
@@ -1712,7 +1766,8 @@ class _RevisionDocumentoScreenState extends State<RevisionDocumentoScreen> {
                 );
                 return DropdownButtonFormField<String?>(
                   key: ValueKey(
-                    'revision-habitacion-${habitaciones.map((h) => h.id).join(',')}',
+                    'revision-habitacion-$_reinicioSelectorHabitacion-'
+                    '${habitaciones.map((h) => h.id).join(',')}',
                   ),
                   initialValue: existe ? _habitacionNuevoElemento : null,
                   isExpanded: true,
@@ -1720,18 +1775,31 @@ class _RevisionDocumentoScreenState extends State<RevisionDocumentoScreen> {
                     labelText: 'Habitación',
                     isDense: true,
                   ),
+                  // Habitaciones que ya existen, «Sin habitación» y «+ Nueva
+                  // habitación» (CEO, 2026-12-30).
                   items: [
-                    const DropdownMenuItem(
-                      value: null,
-                      child: Text('Sin habitación'),
-                    ),
                     for (final h in habitaciones)
                       DropdownMenuItem(
                         value: h.id,
                         child: Text(h.nombre, overflow: TextOverflow.ellipsis),
                       ),
+                    const DropdownMenuItem(
+                      value: null,
+                      child: Text('Sin habitación'),
+                    ),
+                    if (widget.crearHabitacion != null)
+                      const DropdownMenuItem(
+                        value: valorNuevaHabitacion,
+                        child: Text(textoNuevaHabitacion),
+                      ),
                   ],
-                  onChanged: (v) => setState(() => _habitacionNuevoElemento = v),
+                  onChanged: (v) {
+                    if (v == valorNuevaHabitacion) {
+                      _nuevaHabitacion(habitaciones);
+                      return;
+                    }
+                    setState(() => _habitacionNuevoElemento = v);
+                  },
                 );
               },
             ),

@@ -52,6 +52,7 @@ Future<void> mostrarMenuAnadir(BuildContext context, {required Casa casa}) {
                       cargarElementosDisponibles: _cargarElementosDisponibles,
                       crearElementoNuevo: _crearElementoNuevo,
                       habitacionesDisponibles: habitacionesParaDocumento,
+                      crearHabitacion: crearHabitacionNueva,
                       paraCrearElemento: true,
                       cargarProveedoresSugeridos: _cargarProveedoresSugeridos,
                       cargarContactosDisponibles: _cargarContactosDisponibles,
@@ -118,6 +119,14 @@ Stream<List<HabitacionResumen>> habitacionesParaDocumento(String casaId) =>
     HabitacionService.streamHabitaciones(casaId).map(
       (lista) => [for (final h in lista) (id: h.id, nombre: h.nombre)],
     );
+
+/// Crea una habitación con el mismo orden que «Añadir habitación» de la
+/// pestaña Casa (al final de la lista) y devuelve su id
+/// (CrearHabitacion, nueva_habitacion_dialog.dart).
+Future<String> crearHabitacionNueva(String casaId, String nombre) async {
+  final actuales = await HabitacionService.streamHabitaciones(casaId).first;
+  return HabitacionService.crear(casaId, nombre, orden: actuales.length);
+}
 
 Future<List<ElementoResumen>> _cargarElementosDisponibles(
   String casaId,

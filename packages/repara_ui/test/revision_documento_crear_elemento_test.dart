@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:repara_core/design_tokens.dart';
 import 'package:repara_core/documento.dart';
 import 'package:repara_core/documento_service.dart';
+import 'package:repara_ui/nueva_habitacion_dialog.dart';
 import 'package:repara_ui/nuevo_documento_flow.dart';
 
 Future<String> _crearNoUsado(String casaId, ElementoNuevoBorrador b) async =>
@@ -20,6 +21,7 @@ Future<void> _abrir(
   bool paraCrearElemento = false,
   StreamHabitacionesDisponibles? habitaciones,
   String? habitacionIdInicial,
+  CrearHabitacion? crearHabitacion,
 }) async {
   tester.view.physicalSize = const Size(800 * 3, 3000 * 3);
   tester.view.devicePixelRatio = 3;
@@ -35,6 +37,7 @@ Future<void> _abrir(
         crearElementoNuevo: _crearNoUsado,
         habitacionesDisponibles: habitaciones,
         habitacionIdInicial: habitacionIdInicial,
+        crearHabitacion: crearHabitacion,
         paraCrearElemento: paraCrearElemento,
       ),
     ),
@@ -135,6 +138,86 @@ void main() {
     await tester.tap(find.text('Guardar en el historial'));
     await tester.pumpAndSettle();
     expect(find.text('Escribe el nombre del elemento.'), findsOneWidget);
+  });
+
+  testWidgets('«+ Nueva habitación»: pide el nombre, la crea y queda elegida', (
+    tester,
+  ) async {
+    final habitaciones = StreamController<List<HabitacionResumen>>.broadcast();
+    addTearDown(habitaciones.close);
+    final creadas = <String>[];
+    await _abrir(
+      tester,
+      paraCrearElemento: true,
+      habitaciones: (_) => habitaciones.stream,
+      crearHabitacion: (casaId, nombre) async {
+        creadas.add('$casaId/$nombre');
+        return 'h-nueva';
+      },
+    );
+    habitaciones.add(const [(id: 'h1', nombre: 'Salón')]);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Sin habitación'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(textoNuevaHabitacion).last);
+    await tester.pumpAndSettle();
+    expect(find.text('Nueva habitación'), findsOneWidget);
+
+    // Vacío y repetido no valen.
+    await tester.tap(find.byKey(const ValueKey('nueva-habitacion-crear')));
+    await tester.pumpAndSettle();
+    expect(find.text('Escribe un nombre para la habitación.'), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const ValueKey('nueva-habitacion-nombre')),
+      ' salón ',
+    );
+    await tester.tap(find.byKey(const ValueKey('nueva-habitacion-crear')));
+    await tester.pumpAndSettle();
+    expect(find.text('Ya tienes una habitación con ese nombre.'), findsOneWidget);
+    expect(creadas, isEmpty);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('nueva-habitacion-nombre')),
+      '  Gimnasio ',
+    );
+    await tester.tap(find.byKey(const ValueKey('nueva-habitacion-crear')));
+    await tester.pumpAndSettle();
+    expect(creadas, ['c1/Gimnasio']);
+    // Elegida aunque el stream aún no la haya traído.
+    expect(find.text('Gimnasio'), findsOneWidget);
+  });
+
+  testWidgets('«+ Nueva habitación» cancelada vuelve a la elección anterior', (
+    tester,
+  ) async {
+    final habitaciones = StreamController<List<HabitacionResumen>>.broadcast();
+    addTearDown(habitaciones.close);
+    await _abrir(
+      tester,
+      paraCrearElemento: true,
+      habitaciones: (_) => habitaciones.stream,
+      habitacionIdInicial: 'h1',
+      crearHabitacion: (casaId, nombre) async => 'nunca',
+    );
+    habitaciones.add(const [(id: 'h1', nombre: 'Salón')]);
+    await tester.pumpAndSettle();
+    expect(find.text('Salón'), findsOneWidget);
+    await tester.tap(find.text('Salón'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(textoNuevaHabitacion).last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancelar').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Salón'), findsOneWidget);
+    expect(find.text(textoNuevaHabitacion), findsNothing);
+  });
+
+  test('validarNombreHabitacion', () {
+    expect(validarNombreHabitacion('  ', const []), isNotNull);
+    expect(validarNombreHabitacion('a' * 41, const []), isNotNull);
+    expect(validarNombreHabitacion('COCINA', const ['Cocina']), isNotNull);
+    expect(validarNombreHabitacion(' Gimnasio ', const ['Cocina']), isNull);
   });
 
   test('mensajes de error de la IA', () {
