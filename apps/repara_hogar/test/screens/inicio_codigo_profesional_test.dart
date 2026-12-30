@@ -43,7 +43,10 @@ void main() {
     var toques = 0;
     await _montar(tester, TarjetaCodigoProfesional(onTap: () => toques++));
     expect(find.text('Código de profesional'), findsOneWidget);
-    expect(find.text('¿Te lo han mandado por WhatsApp?'), findsOneWidget);
+    expect(
+      find.text('¿Te ha mandado uno por WhatsApp? Escríbelo aquí'),
+      findsOneWidget,
+    );
     expect(find.text('Introducir'), findsOneWidget);
     expect(find.byIcon(Icons.vpn_key_outlined), findsOneWidget);
     await tester.tap(find.byType(TarjetaCodigoProfesional));
@@ -84,13 +87,36 @@ void main() {
     unaLinea.dispose();
   }
 
-  testWidgets('código de profesional: título y ayuda en una línea', (
-    tester,
-  ) async {
-    await _montar(tester, TarjetaCodigoProfesional(onTap: () {}), escala: 1.3);
-    expectUnaLinea(tester, 'Código de profesional');
-    expectUnaLinea(tester, '¿Te lo han mandado por WhatsApp?');
-  });
+  for (final escala in [1.0, 1.3]) {
+    testWidgets(
+      'código de profesional a 375 pt y texto ×$escala: título en una línea '
+      'sin cortar y ayuda en hasta dos',
+      (tester) async {
+        await _montar(
+          tester,
+          TarjetaCodigoProfesional(onTap: () {}),
+          escala: escala,
+        );
+        expect(tester.takeException(), isNull);
+        final titulo = tester.renderObject<RenderParagraph>(
+          find.byKey(const ValueKey('inicio-codigo-titulo')),
+        );
+        expect(titulo.didExceedMaxLines, isFalse);
+        expectUnaLinea(tester, 'Código de profesional');
+        final ayuda = tester.renderObject<RenderParagraph>(
+          find.text('¿Te ha mandado uno por WhatsApp? Escríbelo aquí'),
+        );
+        final unaLinea = TextPainter(
+          text: ayuda.text,
+          textDirection: TextDirection.ltr,
+          textScaler: ayuda.textScaler,
+          maxLines: 1,
+        )..layout();
+        expect(ayuda.size.height, lessThanOrEqualTo(unaLinea.height * 2 + 1));
+        unaLinea.dispose();
+      },
+    );
+  }
 
   for (final (ancho, escala) in [(320.0, 1.0), (320.0, 1.3), (375.0, 1.3)]) {
     testWidgets(

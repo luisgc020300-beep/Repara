@@ -895,10 +895,11 @@ class _ResumenCasaState extends State<_ResumenCasa> {
 /// Enlace de «Tus accesos rápidos» a la pestaña Casa (antes «Ver más ›»).
 const textoVerTodosAccesos = 'Ver todos ›';
 
-/// Título y ayuda de la tarjeta del código en Inicio (CEO, 2026-12-29:
-/// cortos, en una línea cada uno).
+/// Título y ayuda de la tarjeta del código en Inicio (CEO, 2026-12-30):
+/// título en una línea; la ayuda, hasta dos.
 const textoTituloCodigoInicio = 'Código de profesional';
-const textoAyudaCodigoProfesional = '¿Te lo han mandado por WhatsApp?';
+const textoAyudaCodigoProfesional =
+    '¿Te ha mandado uno por WhatsApp? Escríbelo aquí';
 
 /// «Código de un profesional» en Inicio (CEO, 2026-12-29): tarjeta azul
 /// marino con la foto de la cabecera atenuada detrás, llave blanca, el
@@ -949,11 +950,7 @@ class TarjetaCodigoProfesional extends StatelessWidget {
                   ),
                 ),
               ),
-              // Más o menos el alto de la tarjeta del Expediente (miniatura
-              // de 70 + márgenes).
-              ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 88),
-                child: Padding(
+              Padding(
                 padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
                 child: Row(
                   children: [
@@ -967,21 +964,29 @@ class TarjetaCodigoProfesional extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text(
-                            textoTituloCodigoInicio,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 16,
-                              fontWeight: FontWeight.w700,
-                              shadows: sombra,
+                          // Siempre en una línea: si no cabe, encoge un poco
+                          // en vez de cortarse (CEO, 2026-12-30).
+                          const FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              textoTituloCodigoInicio,
+                              key: ValueKey('inicio-codigo-titulo'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              softWrap: false,
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
+                                shadows: sombra,
+                              ),
                             ),
                           ),
                           const SizedBox(height: 2),
                           Text(
                             textoAyudaCodigoProfesional,
-                            maxLines: 1,
+                            maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               color: Colors.white.withValues(alpha: 0.8),
@@ -1023,7 +1028,6 @@ class TarjetaCodigoProfesional extends StatelessWidget {
                     ),
                   ],
                 ),
-              ),
               ),
             ],
           ),
@@ -1233,10 +1237,13 @@ double _alturaBloqueSaludoCabecera(TextScaler textScaler) =>
     textScaler.scale(15) * 1.35 + // «Tu hogar, siempre en orden»
     14 +
     _altoSelectorVivienda + // selector de vivienda
-    8 + // aire bajo el selector (CEO 2026-12-16: menos que antes, se veía
-    // demasiado espacio en blanco hasta la fila de iconos)
+    _aireBajoSelector + // aire bajo el selector (CEO 2026-12-30)
     radioHojaInicio + // la hoja se monta sobre la foto
     _extraFotoCabecera; // un poco más de foto (CEO, 2026-12-29)
+
+/// Aire entre el selector de vivienda y el arranque de la hoja blanca
+/// (CEO, 2026-12-30: cerca del borde de la foto, sin tocarlo).
+const double _aireBajoSelector = 14;
 
 /// Alto extra de la cabecera expandida para que se vea algo más de la foto
 /// bajo el selector de vivienda (CEO, 2026-12-29). La compacta no cambia.
@@ -1552,7 +1559,7 @@ class _CabeceraNavy extends StatelessWidget {
                                         20,
                                         4,
                                         20,
-                                        8 + radioHojaInicio,
+                                        _aireBajoSelector + radioHojaInicio,
                                       ),
                                       child: Column(
                                         crossAxisAlignment:
@@ -1584,7 +1591,11 @@ class _CabeceraNavy extends StatelessWidget {
                                               shadows: _sombraTexto,
                                             ),
                                           ),
-                                          const SizedBox(height: 14),
+                                          // El selector va abajo, cerca del
+                                          // borde de la foto (CEO,
+                                          // 2026-12-30): el hueco que sobra
+                                          // queda entre el saludo y él.
+                                          const Spacer(),
                                           _SelectorVivienda(casa: casa),
                                         ],
                                       ),
