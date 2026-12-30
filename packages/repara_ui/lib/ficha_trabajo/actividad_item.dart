@@ -54,10 +54,14 @@ class ActividadItem {
 /// sintetiza a partir del estado si no existe ya un evento real de entidad
 /// «registro» (registros cerrados antes de noviembre 2026). Los eventos
 /// llegan ordenados del más reciente al más antiguo (HistorialService).
+///
+/// [rol]: el aviso sintetizado de pago pendiente se escribe desde quien
+/// paga (propietario, «Queda por pagar») o quien cobra (profesional).
 List<ActividadItem> construirActividad(
   Registro registro,
-  List<HistorialEvento> eventos,
-) {
+  List<HistorialEvento> eventos, {
+  RolEnTrabajo rol = RolEnTrabajo.profesional,
+}) {
   final yaTieneEventoDeRegistro = eventos.any(
     (e) => e.entidad == EntidadHistorial.registro,
   );
@@ -79,9 +83,11 @@ List<ActividadItem> construirActividad(
       ),
     if (!yaTieneEventoDeRegistro &&
         registro.estado == EstadoRegistro.pendientePago)
-      const ActividadItem(
+      ActividadItem(
         titulo: 'Trabajo confirmado',
-        subtitulo: 'Pendiente de cobrar del todo',
+        subtitulo: rol == RolEnTrabajo.propietario
+            ? 'Queda por pagar'
+            : 'Pendiente de cobrar del todo',
         icono: Icons.hourglass_top_outlined,
         categoria: CategoriaActividad.registro,
         chip: 'Pago pendiente',

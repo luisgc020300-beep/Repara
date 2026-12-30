@@ -26,6 +26,12 @@ import 'app_error.dart';
 import 'package:repara_core/design_tokens.dart';
 import 'miniatura_documento.dart';
 
+/// Etiqueta del importe en el recibo, desde quien paga (Hogar).
+const textoCantidadPagada = 'CANTIDAD PAGADA';
+
+/// Etiqueta del importe en el recibo, desde quien cobra (Pro).
+const textoCantidadRecibida = 'CANTIDAD RECIBIDA';
+
 class PagoDetailScreen extends StatefulWidget {
   const PagoDetailScreen({
     required this.casaId,
@@ -42,6 +48,7 @@ class PagoDetailScreen extends StatefulWidget {
     this.comprobanteNombreSugerido,
     this.verificarAcceso,
     this.encabezado,
+    this.vistaPagador,
     super.key,
   });
 
@@ -88,6 +95,11 @@ class PagoDetailScreen extends StatefulWidget {
   /// Algo que va encima del recibo, p.ej. el enlace «Ver trabajo T-xxxx»
   /// de Pro (EnlaceVerTrabajo).
   final Widget? encabezado;
+
+  /// Quién mira el recibo (revisión de usabilidad, 2026-12-30): el que paga
+  /// (Hogar) lee «CANTIDAD PAGADA»; el que cobra (Pro), «CANTIDAD
+  /// RECIBIDA». null: se deduce de [editable] (solo Hogar edita pagos).
+  final bool? vistaPagador;
 
   @override
   State<PagoDetailScreen> createState() => _PagoDetailScreenState();
@@ -444,8 +456,14 @@ class _PagoDetailScreenState extends State<PagoDetailScreen> {
             const _LineaPunteada(),
             const SizedBox(height: 18),
 
-            // Cantidad recibida -- la fila más importante del recibo.
-            _filaEtiqueta(context, 'CANTIDAD RECIBIDA'),
+            // Cantidad -- la fila más importante del recibo, dicha desde
+            // quien mira: el que paga o el que cobra.
+            _filaEtiqueta(
+              context,
+              (widget.vistaPagador ?? widget.editable)
+                  ? textoCantidadPagada
+                  : textoCantidadRecibida,
+            ),
             const SizedBox(height: 6),
             widget.editable
                 ? TextField(
