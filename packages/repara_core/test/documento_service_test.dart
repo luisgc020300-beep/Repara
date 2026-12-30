@@ -107,6 +107,55 @@ void main() {
       });
       expect(sugerencia.lineas, isNull);
     });
+
+    // CEO, 2026-12-30: la lectura no puede romperse por un tipo inesperado.
+    test('lectura tolerante: importes como texto, vacíos y tipos raros', () {
+      final sugerencia = SugerenciaIA.fromMap({
+        'tipo': 'factura',
+        'fecha': '',
+        'fechaVencimiento': 12,
+        'proveedor': 42,
+        'importe': '1.234,50 €',
+        'baseImponible': '100',
+        'impuestos': 'no se ve',
+        'numeroReferencia': '  ',
+        'confianza': null,
+        'elementoSugerido': ['raro'],
+      });
+      expect(sugerencia.fecha, isNull);
+      expect(sugerencia.fechaVencimiento, isNull);
+      expect(sugerencia.proveedor, '42');
+      expect(sugerencia.importe, 1234.5);
+      expect(sugerencia.baseImponible, 100);
+      expect(sugerencia.impuestos, isNull);
+      expect(sugerencia.numeroReferencia, isNull);
+      expect(sugerencia.confianza, isNull);
+      expect(sugerencia.elementoSugerido, isNull);
+    });
+
+    test('lee elementoNuevo; sin nombre o mal formado queda en null', () {
+      final s = SugerenciaIA.fromMap({
+        'tipo': 'factura',
+        'elementoNuevo': <Object?, Object?>{
+          'nombre': 'Altavoz',
+          'marca': 'Sony',
+          'modelo': null,
+        },
+      });
+      expect(s.elementoNuevo?.nombre, 'Altavoz');
+      expect(s.elementoNuevo?.marca, 'Sony');
+      expect(s.elementoNuevo?.modelo, isNull);
+      expect(s.elementoNuevo?.nombreCompleto, 'Altavoz Sony');
+      expect(
+        SugerenciaIA.fromMap({'elementoNuevo': {'marca': 'Sony'}}).elementoNuevo,
+        isNull,
+      );
+      expect(
+        SugerenciaIA.fromMap({'elementoNuevo': 'Altavoz'}).elementoNuevo,
+        isNull,
+      );
+      expect(SugerenciaIA.fromMap({}).elementoNuevo, isNull);
+    });
   });
 
   group('streamDocumentos con elemento + registro (consulta de Pro)', () {

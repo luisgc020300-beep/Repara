@@ -46,6 +46,11 @@ dependencies:
   # y exigiría reescribir el flujo.
   google_sign_in: ^6.2.2
   file_picker: ^8.1.4
+  # nuevo_documento_flow.dart: reducir y comprimir a JPEG las fotos que se
+  # suben como archivo antes de mandarlas a la IA (CEO, 2026-12-30). Ya
+  # estaba en el proyecto como dependencia de pdf; la versión la fija el
+  # dependency_overrides de abajo.
+  image: ^4.10.1
   # editor_foto_perfil.dart (mejora de perfiles, noviembre 2026) -- misma
   # versión que la app principal.
   firebase_storage: ^13.0.5

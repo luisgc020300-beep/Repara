@@ -142,9 +142,19 @@ class _CasaTabState extends State<CasaTab> {
                 builder: (context, elemSnapshot) {
                   final elementos = elemSnapshot.data ?? const <Elemento>[];
                   final porHabitacion = <String, List<Elemento>>{};
+                  final idsHabitaciones = {for (final h in habitaciones) h.id};
+                  // Sin habitación (o con una que ya no existe): antes no
+                  // salían en ningún sitio de esta pestaña (CEO,
+                  // 2026-12-30). Mientras cargan las habitaciones no se
+                  // calcula, para no mostrar todo como «sin habitación».
+                  final sinHabitacion = <Elemento>[];
                   for (final e in elementos) {
                     final hid = e.habitacionId;
-                    if (hid != null) (porHabitacion[hid] ??= []).add(e);
+                    if (hid != null && idsHabitaciones.contains(hid)) {
+                      (porHabitacion[hid] ??= []).add(e);
+                    } else if (habSnapshot.hasData) {
+                      sinHabitacion.add(e);
+                    }
                   }
                   final subtituloCasa = habitaciones.isEmpty
                       ? null
@@ -210,6 +220,12 @@ class _CasaTabState extends State<CasaTab> {
                           ),
                         ),
                       ],
+                      if (sinHabitacion.isNotEmpty)
+                        _SinHabitacionCard(
+                          key: const ValueKey('casa-sin-habitacion'),
+                          casa: casa,
+                          elementos: sinHabitacion,
+                        ),
                       const SizedBox(height: 8),
                       SizedBox(
                         width: double.infinity,
@@ -442,6 +458,66 @@ class _HabitacionCard extends StatelessWidget {
 }
 
 enum _AccionHabitacion { renombrar, eliminar }
+
+/// Elementos sin habitación (CEO, 2026-12-30): p. ej. los creados al
+/// escanear una factura sin elegir habitación. Solo se muestra si hay
+/// alguno; se les pone habitación desde su ficha.
+class _SinHabitacionCard extends StatelessWidget {
+  const _SinHabitacionCard({
+    required this.casa,
+    required this.elementos,
+    super.key,
+  });
+
+  final Casa casa;
+  final List<Elemento> elementos;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      margin: const EdgeInsets.only(bottom: ReparaSpace.s2),
+      clipBehavior: Clip.antiAlias,
+      child: Theme(
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          leading: Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: context.colors.surfaceMuted,
+              borderRadius: BorderRadius.circular(ReparaRadius.sm),
+            ),
+            child: Icon(
+              Icons.inventory_2_outlined,
+              size: 19,
+              color: context.colors.inkMuted,
+            ),
+          ),
+          title: Text(
+            'Sin habitación',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          subtitle: Text(
+            '${elementos.length} elemento${elementos.length == 1 ? '' : 's'}',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          childrenPadding: const EdgeInsets.only(bottom: 8),
+          children: [
+            for (var i = 0; i < elementos.length; i++) ...[
+              if (i > 0)
+                Divider(
+                  height: 1,
+                  indent: 56,
+                  color: context.colors.inkMuted.withValues(alpha: 0.14),
+                ),
+              _ElementoDeHabitacionRow(casa: casa, elemento: elementos[i]),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
 
 /// Fila de un elemento dentro de su habitación -- mismo criterio de aviso
 /// (ámbar cuando la garantía está próxima o la revisión pendiente) que la

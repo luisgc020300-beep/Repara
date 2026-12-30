@@ -16,6 +16,7 @@ import '../services/elemento_service.dart';
 import '../widgets/documento_abrir.dart';
 import 'package:repara_ui/ios_list.dart';
 import 'package:repara_ui/nuevo_documento_flow.dart';
+import 'menu_anadir.dart' show crearHabitacionNueva, habitacionesParaDocumento;
 
 class DocumentosCasaScreen extends StatelessWidget {
   const DocumentosCasaScreen({required this.casa, super.key});
@@ -42,6 +43,8 @@ class DocumentosCasaScreen extends StatelessWidget {
           casaId: casa.id,
           cargarElementosDisponibles: _cargarElementosDisponibles,
           crearElementoNuevo: _crearElementoNuevo,
+          habitacionesDisponibles: habitacionesParaDocumento,
+          crearHabitacion: crearHabitacionNueva,
           cargarProveedoresSugeridos: _cargarProveedoresSugeridos,
           cargarContactosDisponibles: _cargarContactosDisponibles,
         ),
