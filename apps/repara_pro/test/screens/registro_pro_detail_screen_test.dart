@@ -129,16 +129,32 @@ void main() {
           .collection('registros')
           .doc(_registroId);
 
+      // Pantalla principal sin pestañas (CEO, 2026-12-30): Presupuestos y
+      // cambios viven en su caja.
+      await tester.tap(find.byKey(const ValueKey('ficha-caja-presupuestos')));
+      await tester.pumpAndSettle();
+      expect(find.text('Presupuesto #1 · v1'), findsOneWidget);
+
       // Antes del arreglo, insertar `descripcion` (null -> con valor)
-      // desplazaba PresupuestosSection/CambiosAlcanceSection/PagosSection
-      // en el ListView; sin Key, Flutter podía perder sus suscripciones.
+      // desplazaba PresupuestosSection/CambiosAlcanceSection/PagosSection;
+      // sin Key, Flutter podía perder sus suscripciones.
       await registroRef.update({'descripcion': 'Revisar termostato'});
       await tester.pumpAndSettle();
 
-      expect(find.text('Revisar termostato'), findsOneWidget);
       expect(find.text('Presupuesto #1 · v1'), findsOneWidget);
       expect(find.text('Cambios de presupuesto'), findsOneWidget);
-      expect(find.text('Pagos'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('ficha-caja-informacion')));
+      await tester.pumpAndSettle();
+      expect(find.text('Revisar termostato'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('ficha-caja-pagos')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('pro-pagos')), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -183,14 +199,31 @@ void main() {
       expect(find.text('EN CURSO'), findsOneWidget);
       expect(find.text('PRESUPUESTADO'), findsNothing);
       expect(find.textContaining('T-EG-1'), findsOneWidget);
+      // Presupuesto aceptado: las tres cifras, desde quien cobra.
+      expect(find.byKey(const ValueKey('ficha-cifras')), findsOneWidget);
+      expect(find.text('Cobrado'), findsOneWidget);
+      expect(find.text('Has pagado'), findsNothing);
+      // «Qué toca ahora»: el cobro pendiente, sin botón (Pro no apunta
+      // pagos) y nunca «valorar».
+      expect(find.text('Cobro pendiente de 500,00 €'), findsOneWidget);
+      expect(find.byKey(const ValueKey('ficha-que-toca-accion')), findsNothing);
+      // Sin pestañas: cinco cajas con su resumen.
+      expect(find.byKey(const ValueKey('segmento-documentos')), findsNothing);
       expect(
-        find.byKey(const ValueKey('ficha-pro-resumen-economico')),
+        find.text('Cobrado 0,00 € · Pendiente 500,00 €'),
         findsOneWidget,
       );
-      // Con presupuesto aceptado, el estado no se elige a mano.
-      expect(find.byKey(const ValueKey('pro-estado')), findsNothing);
-      // «Finalizar» fuera de la hoja: en Actividad (y en el menú ⋮).
+      expect(find.text('Aceptado: 500,00 €'), findsOneWidget);
+      expect(find.text('Sin documentos todavía'), findsOneWidget);
+      // «Finalizar» fuera de la hoja: al pie de la ficha (y en el menú ⋮).
       expect(find.byKey(const ValueKey('pro-finalizar')), findsOneWidget);
+      // Con presupuesto aceptado, el estado no se elige a mano (ni en
+      // Información general).
+      await tester.tap(find.byKey(const ValueKey('ficha-caja-informacion')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('pro-estado')), findsNothing);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
 
       await tester.tap(find.text('Añadir presupuesto, cita o foto'));
       await tester.pumpAndSettle();
@@ -208,6 +241,61 @@ void main() {
       expect(enHoja('Finalizar trabajo'), findsNothing);
     },
   );
+
+  // Pantalla principal (CEO, 2026-12-30): sin presupuesto, una sola línea
+  // en vez de las tres cifras y «Manda el presupuesto» con su botón.
+  testWidgets('sin presupuesto: línea única y «Crear presupuesto»', (
+    tester,
+  ) async {
+    final db = await _sembrar();
+    final registroRef = db
+        .collection('casas')
+        .doc(_casaId)
+        .collection('elementos')
+        .doc(_elementoId)
+        .collection('registros')
+        .doc(_registroId);
+    await registroRef.update({
+      'presupuesto': FieldValue.delete(),
+      'estado': 'nuevo',
+    });
+    await registroRef.collection('presupuestos').doc('p1').delete();
+    _conectarServicios(db);
+    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildReparaLightTheme(),
+        home: const RegistroProDetailScreen(
+          casaId: _casaId,
+          elementoId: _elementoId,
+          registroId: _registroId,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Sin presupuesto todavía'), findsNWidgets(2));
+    expect(find.byKey(const ValueKey('ficha-cifras')), findsNothing);
+    expect(find.text('Manda el presupuesto'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('ficha-que-toca-accion')),
+        matching: find.text('Crear presupuesto'),
+      ),
+      findsOneWidget,
+    );
+
+    // Cada caja abre su pantalla con el AppBar de su nombre.
+    await tester.tap(find.byKey(const ValueKey('ficha-caja-documentos')));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: find.byType(AppBar), matching: find.text('Documentos')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('ficha-pro-cabecera')), findsNothing);
+  });
 
   // El escenario de "oyente tardío" (trabajo_pro_agregado.dart ya
   // suscrito cuando se abre el detalle del mismo trabajo -- el bug real
@@ -279,8 +367,8 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      // Ficha común (CEO, 2026-12-22): los documentos van en su pestaña.
-      await tester.tap(find.byKey(const ValueKey('segmento-documentos')));
+      // Pantalla principal (CEO, 2026-12-30): los documentos, en su caja.
+      await tester.tap(find.byKey(const ValueKey('ficha-caja-documentos')));
       await tester.pumpAndSettle();
     }
 
@@ -401,7 +489,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('segmento-documentos')));
+      await tester.tap(find.byKey(const ValueKey('ficha-caja-documentos')));
       await tester.pumpAndSettle();
 
       final fila = find.byKey(const ValueKey('pro-documento-doc-justificante'));

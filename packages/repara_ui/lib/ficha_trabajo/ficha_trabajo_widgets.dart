@@ -6,12 +6,11 @@
 // Pro, que no lee la casa, la use con un fondo neutro.
 //
 // Piezas visuales de la ficha de un trabajo con profesional
-// (rediseño visual aprobado por el CEO, 2026-12-21, sobre su demo): foto de
-// la vivienda a todo el ancho con el título del trabajo, hoja crema montada
-// encima con Presupuesto / Pagado / Pendiente, control segmentado
-// Actividad · Citas · Pagos · Documentos, línea de tiempo de actividad,
-// tarjetas de último pago / último documento y el botón fijo «Añadir
-// actualización». SOLO presentación: ningún widget de aquí lee ni escribe
+// (rediseño visual aprobado por el CEO, 2026-12-21, sobre su demo): foto
+// a todo el ancho, línea de tiempo de actividad, tarjetas de último pago /
+// último documento / fotos y el botón fijo «Añadir actualización». Desde
+// el 2026-12-30 la pantalla principal no tiene pestañas: cifras, «Qué toca
+// ahora» y cajas viven en ficha_trabajo_principal.dart (exportado aquí). SOLO presentación: ningún widget de aquí lee ni escribe
 // datos por su cuenta -- todo llega ya calculado de _CuerpoConProfesional
 // (registro_detail_screen.dart), con las mismas consultas de siempre.
 // Colores, radios y tipografía solo de design_tokens.dart.
@@ -28,33 +27,23 @@ import '../estado_registro_chip.dart';
 import '../ios_list.dart';
 import '../referencia_trabajo.dart';
 import 'actividad_item.dart';
+import 'ficha_trabajo_principal.dart';
 
-/// Pestañas de la ficha con profesional, en el orden del control segmentado.
-enum PestanaFichaPro { actividad, citas, pagos, documentos }
+export 'ficha_trabajo_principal.dart';
 
-const _etiquetasPestanas = ['Actividad', 'Citas', 'Pagos', 'Documentos'];
-const _iconosPestanas = [
-  Icons.show_chart,
-  Icons.calendar_today_outlined,
-  Icons.payments_outlined,
-  Icons.description_outlined,
-];
-
-/// Pestaña a la que lleva tocar una fila de «Actividad reciente» (null: se
-/// queda en Actividad, donde ya viven presupuesto y cambios de alcance).
-PestanaFichaPro? pestanaDeActividad(CategoriaActividad c) => switch (c) {
-  CategoriaActividad.cita => PestanaFichaPro.citas,
-  CategoriaActividad.pago => PestanaFichaPro.pagos,
-  CategoriaActividad.documento => PestanaFichaPro.documentos,
+/// Caja a la que lleva tocar una fila de «Actividad reciente» (null: la
+/// fila no lleva a ningún sitio).
+SeccionFichaTrabajo? seccionDeActividad(CategoriaActividad c) => switch (c) {
+  CategoriaActividad.presupuesto => SeccionFichaTrabajo.presupuestos,
+  CategoriaActividad.cambio => SeccionFichaTrabajo.presupuestos,
+  CategoriaActividad.cita => SeccionFichaTrabajo.citas,
+  CategoriaActividad.pago => SeccionFichaTrabajo.pagos,
+  CategoriaActividad.documento => SeccionFichaTrabajo.documentos,
   _ => null,
 };
 
-/// Filas que se pueden tocar: las que llevan a otra pestaña y las de
-/// presupuesto y cambios de alcance, que llevan a su sección en Actividad.
-bool actividadNavegable(CategoriaActividad c) =>
-    pestanaDeActividad(c) != null ||
-    c == CategoriaActividad.presupuesto ||
-    c == CategoriaActividad.cambio;
+/// Filas que se pueden tocar: las que llevan a una caja.
+bool actividadNavegable(CategoriaActividad c) => seccionDeActividad(c) != null;
 
 String _fechaCorta(DateTime f) => DateFormat('d MMM yyyy', 'es_ES').format(f);
 String _fechaHora(DateTime f) =>
@@ -85,6 +74,8 @@ class CabeceraTrabajo extends StatelessWidget {
     this.iconoTitular = Icons.home_outlined,
     this.fondoAsset,
     this.onElegirPortada,
+    this.soloFoto = false,
+    this.altura = alturaExpandida,
     super.key,
   });
 
@@ -98,7 +89,17 @@ class CabeceraTrabajo extends StatelessWidget {
   /// barra. null en Pro, que solo la ve.
   final VoidCallback? onElegirPortada;
 
+  /// Pantalla principal nueva (CEO, 2026-12-30): solo la foto, sin
+  /// título ni estado encima -- van debajo, en [BloqueTituloFicha].
+  final bool soloFoto;
+
+  /// Alto de la cabecera desplegada.
+  final double altura;
+
   static const double alturaExpandida = 280;
+
+  /// Alto de la cabecera de solo foto de la pantalla principal.
+  static const double alturaSoloFoto = 200;
 
   static const _sombraTexto = [
     Shadow(color: Color(0x66000000), blurRadius: 10, offset: Offset(0, 1)),
@@ -113,7 +114,7 @@ class CabeceraTrabajo extends StatelessWidget {
     return SliverAppBar(
       key: const ValueKey('ficha-pro-cabecera'),
       pinned: true,
-      expandedHeight: alturaExpandida,
+      expandedHeight: altura,
       backgroundColor: colorBarra,
       foregroundColor: Colors.white,
       systemOverlayStyle: SystemUiOverlayStyle.light,
@@ -210,6 +211,7 @@ class CabeceraTrabajo extends StatelessWidget {
                 ),
               ),
             ),
+            if (!soloFoto)
             Positioned(
               left: ReparaSpace.s5,
               right: ReparaSpace.s5,
@@ -390,247 +392,6 @@ class _PortadaTrabajoState extends State<PortadaTrabajo> {
           ),
         ),
       ],
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Presupuesto / Pagado / Pendiente
-// ---------------------------------------------------------------------------
-
-/// Mismos cálculos que la antigua _TarjetaEconomica: saldo = presupuesto -
-/// pagado (nunca negativo), «Completado» cuando lo pagado cubre el total y
-/// barra de progreso mientras no.
-class ResumenEconomicoPro extends StatelessWidget {
-  const ResumenEconomicoPro({
-    required this.presupuesto,
-    required this.pagado,
-    super.key,
-  });
-
-  final double presupuesto;
-  final double pagado;
-
-  @override
-  Widget build(BuildContext context) {
-    final saldo = (presupuesto - pagado).clamp(0, double.infinity).toDouble();
-    final completo = pagado >= presupuesto;
-    final porcentaje = presupuesto <= 0
-        ? 0.0
-        : (pagado / presupuesto).clamp(0, 1).toDouble();
-    final textTheme = Theme.of(context).textTheme;
-
-    TextStyle importe({Color? color}) => ReparaText.amount(
-      context,
-    ).copyWith(fontSize: 16, fontWeight: FontWeight.w700, color: color);
-
-    Widget columna({
-      required IconData icono,
-      required Color colorIcono,
-      required String etiqueta,
-      required Widget valor,
-    }) => Expanded(
-      child: Column(
-        children: [
-          Icon(icono, size: 20, color: colorIcono),
-          const SizedBox(height: ReparaSpace.s1),
-          Text(
-            etiqueta,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: textTheme.bodySmall,
-          ),
-          const SizedBox(height: 2),
-          valor,
-        ],
-      ),
-    );
-
-    Widget divisor() =>
-        Container(width: 1, height: 44, color: context.colors.border);
-
-    return Container(
-      key: const ValueKey('ficha-pro-resumen-economico'),
-      padding: const EdgeInsets.fromLTRB(
-        ReparaSpace.s2,
-        ReparaSpace.s3,
-        ReparaSpace.s2,
-        ReparaSpace.s3,
-      ),
-      decoration: _decoracionTarjeta(context),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              columna(
-                icono: Icons.receipt_long_outlined,
-                colorIcono: context.colors.brand,
-                etiqueta: 'Presupuesto',
-                valor: ReparaText.amountFit(
-                  '${presupuesto.euros} €',
-                  style: importe(),
-                  alignment: Alignment.center,
-                ),
-              ),
-              divisor(),
-              columna(
-                icono: Icons.check_circle_outline,
-                colorIcono: context.colors.success,
-                etiqueta: 'Pagado',
-                valor: ReparaText.amountFit(
-                  '${pagado.euros} €',
-                  style: importe(color: context.colors.successText),
-                  alignment: Alignment.center,
-                ),
-              ),
-              divisor(),
-              completo
-                  ? columna(
-                      icono: Icons.task_alt,
-                      colorIcono: context.colors.success,
-                      etiqueta: 'Estado',
-                      valor: ReparaText.amountFit(
-                        'Completado',
-                        style: importe(color: context.colors.successText),
-                        alignment: Alignment.center,
-                      ),
-                    )
-                  : columna(
-                      icono: Icons.hourglass_empty_outlined,
-                      colorIcono: context.colors.inkMuted,
-                      etiqueta: 'Pendiente',
-                      valor: ReparaText.amountFit(
-                        '${saldo.euros} €',
-                        style: importe(),
-                        alignment: Alignment.center,
-                      ),
-                    ),
-            ],
-          ),
-          if (!completo) ...[
-            const SizedBox(height: ReparaSpace.s3),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: ReparaSpace.s2),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(ReparaRadius.pill),
-                child: LinearProgressIndicator(
-                  value: porcentaje,
-                  minHeight: 4,
-                  backgroundColor: context.colors.surfaceSunken,
-                  color: context.colors.success,
-                ),
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Control segmentado
-// ---------------------------------------------------------------------------
-
-class SegmentadoFichaPro extends StatelessWidget {
-  const SegmentadoFichaPro({
-    required this.seleccionada,
-    required this.onCambiar,
-    super.key,
-  });
-
-  final PestanaFichaPro seleccionada;
-  final ValueChanged<PestanaFichaPro> onCambiar;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      key: const ValueKey('ficha-pro-segmentado'),
-      padding: const EdgeInsets.all(ReparaSpace.s1),
-      decoration: BoxDecoration(
-        color: context.colors.surface,
-        borderRadius: BorderRadius.circular(ReparaRadius.pill),
-        border: Border.all(color: context.colors.border),
-      ),
-      child: Row(
-        children: [
-          for (final p in PestanaFichaPro.values)
-            Expanded(
-              child: _Segmento(
-                key: ValueKey('segmento-${p.name}'),
-                etiqueta: _etiquetasPestanas[p.index],
-                icono: _iconosPestanas[p.index],
-                seleccionado: p == seleccionada,
-                onTap: () => onCambiar(p),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _Segmento extends StatelessWidget {
-  const _Segmento({
-    required this.etiqueta,
-    required this.icono,
-    required this.seleccionado,
-    required this.onTap,
-    super.key,
-  });
-
-  final String etiqueta;
-  final IconData icono;
-  final bool seleccionado;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final color = seleccionado ? context.colors.brandOn : context.colors.ink;
-    return Semantics(
-      button: true,
-      selected: seleccionado,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          customBorder: const StadiumBorder(),
-          onTap: onTap,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 180),
-            padding: const EdgeInsets.symmetric(
-              vertical: 9,
-              horizontal: ReparaSpace.s1,
-            ),
-            decoration: BoxDecoration(
-              color: seleccionado
-                  ? context.colors.brandStrong
-                  : Colors.transparent,
-              borderRadius: BorderRadius.circular(ReparaRadius.pill),
-            ),
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(icono, size: 15, color: color),
-                  const SizedBox(width: 5),
-                  Text(
-                    etiqueta,
-                    style: TextStyle(
-                      fontFamily: ReparaText.fontFamily,
-                      fontSize: 13,
-                      fontWeight: seleccionado
-                          ? FontWeight.w600
-                          : FontWeight.w500,
-                      color: color,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
     );
   }
 }
