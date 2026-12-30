@@ -149,7 +149,7 @@ class ReparaHogarApp extends StatelessWidget {
             return const LoginScreen(
               app: AppRepara.hogar,
               backgroundImageAsset: 'assets/images/login_background.jpg',
-              backgroundImageAssetDark: 'assets/images/login_background_dark.png',
+              backgroundImageAssetDark: 'assets/images/login_background_dark.jpg',
             );
           },
         ),
