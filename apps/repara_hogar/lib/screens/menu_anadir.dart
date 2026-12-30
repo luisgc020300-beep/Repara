@@ -12,6 +12,7 @@ import 'package:repara_core/design_tokens.dart';
 import 'package:repara_core/documento_service.dart';
 import '../services/contacto_service.dart';
 import '../services/elemento_service.dart';
+import '../services/habitacion_service.dart';
 import 'package:repara_ui/ayuda_primer_uso.dart';
 import 'package:repara_ui/ios_list.dart';
 import 'package:repara_ui/nuevo_documento_flow.dart';
@@ -38,7 +39,10 @@ Future<void> mostrarMenuAnadir(BuildContext context, {required Casa casa}) {
                 IosRow(
                   icon: Icons.document_scanner_outlined,
                   iconColor: ctx.colors.brand,
-                  title: 'Escanear factura o documento',
+                  // Desde aquí se escanea para crear el elemento (CEO,
+                  // 2026-12-30): lo que sirve es su factura, ticket o
+                  // garantía; se elige la habitación en la revisión.
+                  title: textoEscanearParaCrearElemento,
                   subtitle: 'La IA rellena los datos por ti',
                   onTap: () {
                     Navigator.pop(ctx);
@@ -47,6 +51,8 @@ Future<void> mostrarMenuAnadir(BuildContext context, {required Casa casa}) {
                       casaId: casa.id,
                       cargarElementosDisponibles: _cargarElementosDisponibles,
                       crearElementoNuevo: _crearElementoNuevo,
+                      habitacionesDisponibles: habitacionesParaDocumento,
+                      paraCrearElemento: true,
                       cargarProveedoresSugeridos: _cargarProveedoresSugeridos,
                       cargarContactosDisponibles: _cargarContactosDisponibles,
                     );
@@ -105,6 +111,13 @@ Future<void> mostrarMenuAnadir(BuildContext context, {required Casa casa}) {
     ),
   );
 }
+
+/// Habitaciones de la casa para el elemento nuevo del flujo de documento
+/// (StreamHabitacionesDisponibles, nuevo_documento_flow.dart).
+Stream<List<HabitacionResumen>> habitacionesParaDocumento(String casaId) =>
+    HabitacionService.streamHabitaciones(casaId).map(
+      (lista) => [for (final h in lista) (id: h.id, nombre: h.nombre)],
+    );
 
 Future<List<ElementoResumen>> _cargarElementosDisponibles(
   String casaId,
