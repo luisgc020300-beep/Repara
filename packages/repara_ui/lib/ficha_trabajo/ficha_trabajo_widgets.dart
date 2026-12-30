@@ -30,6 +30,9 @@ import 'actividad_item.dart';
 import 'ficha_trabajo_principal.dart';
 
 export 'ficha_trabajo_principal.dart';
+export 'pantallas_seccion_ficha.dart';
+export 'revisar_hoja.dart';
+export 'secciones_ficha.dart';
 
 /// Caja a la que lleva tocar una fila de «Actividad reciente» (null: la
 /// fila no lleva a ningún sitio).
