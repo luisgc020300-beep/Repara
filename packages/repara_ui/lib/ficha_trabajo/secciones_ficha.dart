@@ -58,17 +58,17 @@ class BotonAnadirSeccion extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return OutlinedButton.icon(
+    return OutlinedButton(
       key: ValueKey('anadir-$texto'),
       onPressed: onPressed,
       style: OutlinedButton.styleFrom(
         minimumSize: const Size.fromHeight(48),
+        padding: const EdgeInsets.symmetric(horizontal: ReparaSpace.s3),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(ReparaRadius.sm),
         ),
       ),
-      icon: const Icon(Icons.add, size: 20),
-      label: Text(texto, textAlign: TextAlign.center),
+      child: ContenidoBotonConIcono(icono: Icons.add, texto: texto),
     );
   }
 }
@@ -426,44 +426,92 @@ Uri uriLlamar(String telefono) =>
 Uri uriWhatsApp(String telefono) =>
     Uri.parse('https://wa.me/${telefono.replaceAll(RegExp(r'[^0-9]'), '')}');
 
-/// «Llamar» y «WhatsApp» con el teléfono que ya se tiene guardado.
+/// «Llamar» y «WhatsApp» con el teléfono que ya se tiene guardado. Uno al
+/// lado del otro si caben; con poco ancho o letra grande, uno debajo del
+/// otro (a 320 pt y ×1,3 «WhatsApp» no cabía al lado y desbordaba).
 class BotonesLlamarWhatsApp extends StatelessWidget {
   const BotonesLlamarWhatsApp({required this.telefono, super.key});
 
   final String telefono;
 
+  /// Ancho mínimo (a escala ×1) para ponerlos uno al lado del otro.
+  static const double anchoLadoALado = 300;
+
+  @override
+  Widget build(BuildContext context) {
+    final llamar = OutlinedButton(
+      key: const ValueKey('ficha-llamar'),
+      onPressed: () => launchUrl(uriLlamar(telefono)),
+      style: OutlinedButton.styleFrom(
+        minimumSize: const Size.fromHeight(48),
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+      ),
+      child: const ContenidoBotonConIcono(
+        icono: Icons.call_outlined,
+        texto: 'Llamar',
+      ),
+    );
+    final whatsapp = OutlinedButton(
+      key: const ValueKey('ficha-whatsapp'),
+      onPressed: () => launchUrl(
+        uriWhatsApp(telefono),
+        mode: LaunchMode.externalApplication,
+      ),
+      style: OutlinedButton.styleFrom(
+        minimumSize: const Size.fromHeight(48),
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+      ),
+      child: const ContenidoBotonConIcono(
+        icono: Icons.chat_outlined,
+        texto: 'WhatsApp',
+      ),
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final escala = MediaQuery.textScalerOf(context).scale(1);
+        final ladoALado = constraints.maxWidth / escala >= anchoLadoALado;
+        if (!ladoALado) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              llamar,
+              const SizedBox(height: ReparaSpace.s2),
+              whatsapp,
+            ],
+          );
+        }
+        return Row(
+          children: [
+            Expanded(child: llamar),
+            const SizedBox(width: ReparaSpace.s3),
+            Expanded(child: whatsapp),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// Icono + texto para el hijo de un botón, con el texto flexible: si no
+/// cabe en una línea pasa a dos (entre palabras), nunca desborda.
+class ContenidoBotonConIcono extends StatelessWidget {
+  const ContenidoBotonConIcono({
+    required this.icono,
+    required this.texto,
+    super.key,
+  });
+
+  final IconData icono;
+  final String texto;
+
   @override
   Widget build(BuildContext context) {
     return Row(
+      mainAxisSize: MainAxisSize.min,
       children: [
-        Expanded(
-          child: OutlinedButton.icon(
-            key: const ValueKey('ficha-llamar'),
-            onPressed: () => launchUrl(uriLlamar(telefono)),
-            style: OutlinedButton.styleFrom(
-              minimumSize: const Size.fromHeight(48),
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-            ),
-            icon: const Icon(Icons.call_outlined, size: 18),
-            label: const Text('Llamar'),
-          ),
-        ),
-        const SizedBox(width: ReparaSpace.s3),
-        Expanded(
-          child: OutlinedButton.icon(
-            key: const ValueKey('ficha-whatsapp'),
-            onPressed: () => launchUrl(
-              uriWhatsApp(telefono),
-              mode: LaunchMode.externalApplication,
-            ),
-            style: OutlinedButton.styleFrom(
-              minimumSize: const Size.fromHeight(48),
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-            ),
-            icon: const Icon(Icons.chat_outlined, size: 18),
-            label: const Text('WhatsApp'),
-          ),
-        ),
+        Icon(icono, size: 18),
+        const SizedBox(width: ReparaSpace.s2),
+        Flexible(child: Text(texto, textAlign: TextAlign.center)),
       ],
     );
   }

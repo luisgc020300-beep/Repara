@@ -1586,14 +1586,16 @@ class _BloqueProfesionalHogarState extends State<_BloqueProfesionalHogar> {
               return Padding(
                 padding: const EdgeInsets.only(top: 12),
                 child: mia == null
-                    ? FilledButton.icon(
+                    ? FilledButton(
                         key: const ValueKey('info-valorar'),
                         onPressed: () => _abrirValorar(nombre),
                         style: FilledButton.styleFrom(
                           minimumSize: const Size.fromHeight(48),
                         ),
-                        icon: const Icon(Icons.star_outline_rounded),
-                        label: const Text('Valorar el trabajo'),
+                        child: const ContenidoBotonConIcono(
+                          icono: Icons.star_outline_rounded,
+                          texto: 'Valorar el trabajo',
+                        ),
                       )
                     : InkWell(
                         key: const ValueKey('info-tu-valoracion'),
