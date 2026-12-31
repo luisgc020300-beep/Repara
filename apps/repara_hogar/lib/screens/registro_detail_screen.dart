@@ -1709,7 +1709,6 @@ class _TarjetaMantenimiento extends StatelessWidget {
     required this.casa,
     required this.elementoId,
     required this.elemento,
-    super.key,
   });
 
   final Casa casa;
