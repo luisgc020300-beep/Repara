@@ -332,19 +332,6 @@ void main() {
   });
 
   group('textos de las cifras', () {
-    test('Hogar habla desde quien paga; Pro desde quien cobra', () {
-      expect(etiquetasCifrasFicha(RolEnTrabajo.propietario), [
-        'Presupuesto',
-        'Has pagado',
-        'Te queda',
-      ]);
-      expect(etiquetasCifrasFicha(RolEnTrabajo.profesional), [
-        'Presupuesto',
-        'Cobrado',
-        'Pendiente',
-      ]);
-    });
-
     test('sin presupuesto aceptado: una sola línea', () {
       expect(
         lineaSinPresupuestoAceptado(240),
@@ -500,43 +487,52 @@ void main() {
     });
   });
 
+  // Cifras «como antes» (CEO, 2026-12-31): una tarjeta de tres columnas
+  // con icono, etiqueta e importe y la barra de lo pagado; las mismas
+  // etiquetas en Hogar y Pro.
   group('cifras', () {
-    testWidgets('con presupuesto aceptado: las tres cifras de Hogar', (
-      tester,
-    ) async {
+    for (final rol in RolEnTrabajo.values) {
+      testWidgets('con presupuesto aceptado: la tarjeta de siempre (${rol.name})', (
+        tester,
+      ) async {
+        await _montar(
+          tester,
+          CifrasFichaTrabajo(rol: rol, presupuesto: 405, pagado: 150),
+        );
+        expect(
+          find.byKey(const ValueKey('ficha-pro-resumen-economico')),
+          findsOneWidget,
+        );
+        for (final t in [
+          'Presupuesto',
+          'Pagado',
+          'Pendiente',
+          '405,00 €',
+          '150,00 €',
+          '255,00 €',
+        ]) {
+          expect(find.text(t), findsOneWidget, reason: t);
+        }
+        expect(find.byIcon(Icons.receipt_long_outlined), findsOneWidget);
+        expect(find.byIcon(Icons.check_circle_outline), findsOneWidget);
+        expect(find.byIcon(Icons.hourglass_empty_outlined), findsOneWidget);
+        expect(find.byType(LinearProgressIndicator), findsOneWidget);
+        expect(find.byKey(const ValueKey('ficha-cifras-linea')), findsNothing);
+      });
+    }
+
+    testWidgets('pagado del todo: «Completado» y sin barra', (tester) async {
       await _montar(
         tester,
         const CifrasFichaTrabajo(
           rol: RolEnTrabajo.propietario,
-          presupuesto: 405,
-          pagado: 150,
+          presupuesto: 100,
+          pagado: 120,
         ),
       );
-      for (final t in [
-        'Presupuesto',
-        'Has pagado',
-        'Te queda',
-        '405,00 €',
-        '150,00 €',
-        '255,00 €',
-      ]) {
-        expect(find.text(t), findsOneWidget, reason: t);
-      }
-      expect(find.byKey(const ValueKey('ficha-cifras-linea')), findsNothing);
-    });
-
-    testWidgets('Pro: Presupuesto / Cobrado / Pendiente', (tester) async {
-      await _montar(
-        tester,
-        const CifrasFichaTrabajo(
-          rol: RolEnTrabajo.profesional,
-          presupuesto: 405,
-          pagado: 150,
-        ),
-      );
-      expect(find.text('Cobrado'), findsOneWidget);
-      expect(find.text('Pendiente'), findsOneWidget);
-      expect(find.text('Has pagado'), findsNothing);
+      expect(find.text('Completado'), findsOneWidget);
+      expect(find.text('Pendiente'), findsNothing);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
     });
 
     testWidgets('sin presupuesto aceptado: una línea y ninguna cifra', (
@@ -555,9 +551,11 @@ void main() {
         find.text('Presupuesto 240,00 € · pendiente de aceptar'),
         findsOneWidget,
       );
-      expect(find.byKey(const ValueKey('ficha-cifras')), findsNothing);
-      expect(find.text('Has pagado'), findsNothing);
-      expect(find.text('Te queda'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('ficha-pro-resumen-economico')),
+        findsNothing,
+      );
+      expect(find.text('Pagado'), findsNothing);
     });
   });
 

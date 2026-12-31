@@ -291,13 +291,6 @@ QueTocaAhora calcularQueTocaAhora({
 // Cifras
 // ---------------------------------------------------------------------------
 
-/// Etiquetas de las tres cifras: desde quien paga (Hogar) o quien cobra
-/// (Pro).
-List<String> etiquetasCifrasFicha(RolEnTrabajo rol) =>
-    rol == RolEnTrabajo.propietario
-    ? const ['Presupuesto', 'Has pagado', 'Te queda']
-    : const ['Presupuesto', 'Cobrado', 'Pendiente'];
-
 /// Línea única mientras no hay presupuesto aceptado.
 String lineaSinPresupuestoAceptado(double? presupuestoPorAceptar) =>
     presupuestoPorAceptar != null
@@ -508,8 +501,10 @@ class BloqueTituloFicha extends StatelessWidget {
   }
 }
 
-/// Presupuesto / Has pagado / Te queda (Pro: Presupuesto / Cobrado /
-/// Pendiente) con presupuesto aceptado; sin él, una sola línea.
+/// Cifras de la ficha con presupuesto aceptado: la tarjeta de siempre
+/// (CEO, 2026-12-31: «como antes»), [ResumenEconomicoPro]. Sin presupuesto
+/// aceptado, una sola línea («Presupuesto X € · pendiente de aceptar» o
+/// «Sin presupuesto todavía»). Mismas etiquetas en Hogar y Pro, como antes.
 class CifrasFichaTrabajo extends StatelessWidget {
   const CifrasFichaTrabajo({
     required this.rol,
@@ -530,84 +525,174 @@ class CifrasFichaTrabajo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
     final total = presupuesto;
-    if (total == null) {
-      return Container(
-        key: const ValueKey('ficha-cifras-linea'),
-        padding: const EdgeInsets.symmetric(
-          horizontal: ReparaSpace.s4,
-          vertical: ReparaSpace.s3,
-        ),
-        decoration: BoxDecoration(
-          color: context.colors.surfaceMuted,
-          borderRadius: BorderRadius.circular(ReparaRadius.md),
-        ),
-        child: Text(
-          lineaSinPresupuestoAceptado(presupuestoPorAceptar),
-          style: textTheme.bodyLarge?.copyWith(
-            color: context.colors.ink,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-      );
+    if (total != null) {
+      return ResumenEconomicoPro(presupuesto: total, pagado: pagado);
     }
-    final queda = _quedaPorPagar(total, pagado);
-    final etiquetas = etiquetasCifrasFicha(rol);
-    final valores = [
-      (texto: '${total.euros} €', color: context.colors.ink),
-      (texto: '${pagado.euros} €', color: context.colors.successText),
-      (
-        texto: '${queda.euros} €',
-        color: queda > 0 ? context.colors.warningText : context.colors.ink,
+    return Container(
+      key: const ValueKey('ficha-cifras-linea'),
+      padding: const EdgeInsets.symmetric(
+        horizontal: ReparaSpace.s4,
+        vertical: ReparaSpace.s3,
       ),
-    ];
-    return Row(
-      key: const ValueKey('ficha-cifras'),
-      children: [
-        for (var i = 0; i < 3; i++) ...[
-          if (i > 0) const SizedBox(width: ReparaSpace.s2),
-          Expanded(
-            child: Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: ReparaSpace.s3,
-                vertical: ReparaSpace.s3,
-              ),
-              decoration: BoxDecoration(
-                color: context.colors.surfaceMuted,
-                borderRadius: BorderRadius.circular(ReparaRadius.md),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Encoge en vez de cortar «Has pagado» a mitad de palabra.
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      etiquetas[i],
-                      maxLines: 1,
-                      softWrap: false,
-                      style: textTheme.bodySmall,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  ReparaText.amountFit(
-                    valores[i].texto,
-                    style: ReparaText.amount(context).copyWith(
-                      fontSize: 17,
-                      color: valores[i].color,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ],
+      decoration: BoxDecoration(
+        color: context.colors.surfaceMuted,
+        borderRadius: BorderRadius.circular(ReparaRadius.md),
+      ),
+      child: Text(
+        lineaSinPresupuestoAceptado(presupuestoPorAceptar),
+        style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+          color: context.colors.ink,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
     );
   }
 }
+
+/// Presupuesto / Pagado / Pendiente en una tarjeta de tres columnas con
+/// icono, etiqueta e importe, y la barra de lo pagado debajo (la de antes
+/// del rediseño del 2026-12-30). Mismas cuentas que la antigua
+/// _TarjetaEconomica: saldo = presupuesto - pagado (nunca negativo),
+/// «Completado» cuando lo pagado cubre el total y barra mientras no.
+class ResumenEconomicoPro extends StatelessWidget {
+  const ResumenEconomicoPro({
+    required this.presupuesto,
+    required this.pagado,
+    super.key,
+  });
+
+  final double presupuesto;
+  final double pagado;
+
+  @override
+  Widget build(BuildContext context) {
+    final saldo = (presupuesto - pagado).clamp(0, double.infinity).toDouble();
+    final completo = pagado >= presupuesto;
+    final porcentaje = presupuesto <= 0
+        ? 0.0
+        : (pagado / presupuesto).clamp(0, 1).toDouble();
+    final textTheme = Theme.of(context).textTheme;
+
+    TextStyle importe({Color? color}) => ReparaText.amount(
+      context,
+    ).copyWith(fontSize: 16, fontWeight: FontWeight.w700, color: color);
+
+    Widget columna({
+      required IconData icono,
+      required Color colorIcono,
+      required String etiqueta,
+      required Widget valor,
+    }) => Expanded(
+      child: Column(
+        children: [
+          Icon(icono, size: 20, color: colorIcono),
+          const SizedBox(height: ReparaSpace.s1),
+          // Encoge en vez de cortar «Presupuesto» a mitad de palabra con
+          // letra grande en pantallas estrechas.
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              etiqueta,
+              maxLines: 1,
+              softWrap: false,
+              style: textTheme.bodySmall,
+            ),
+          ),
+          const SizedBox(height: 2),
+          valor,
+        ],
+      ),
+    );
+
+    Widget divisor() =>
+        Container(width: 1, height: 44, color: context.colors.border);
+
+    return Container(
+      key: const ValueKey('ficha-pro-resumen-economico'),
+      padding: const EdgeInsets.fromLTRB(
+        ReparaSpace.s2,
+        ReparaSpace.s3,
+        ReparaSpace.s2,
+        ReparaSpace.s3,
+      ),
+      decoration: BoxDecoration(
+        color: context.colors.surface,
+        borderRadius: BorderRadius.circular(ReparaRadius.md),
+        border: Border.all(color: context.colors.border),
+      ),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              columna(
+                icono: Icons.receipt_long_outlined,
+                colorIcono: context.colors.brand,
+                etiqueta: 'Presupuesto',
+                valor: ReparaText.amountFit(
+                  '${presupuesto.euros} €',
+                  style: importe(),
+                  alignment: Alignment.center,
+                ),
+              ),
+              divisor(),
+              columna(
+                icono: Icons.check_circle_outline,
+                colorIcono: context.colors.success,
+                etiqueta: 'Pagado',
+                valor: ReparaText.amountFit(
+                  '${pagado.euros} €',
+                  style: importe(color: context.colors.successText),
+                  alignment: Alignment.center,
+                ),
+              ),
+              divisor(),
+              completo
+                  ? columna(
+                      icono: Icons.task_alt,
+                      colorIcono: context.colors.success,
+                      etiqueta: 'Estado',
+                      valor: ReparaText.amountFit(
+                        'Completado',
+                        style: importe(color: context.colors.successText),
+                        alignment: Alignment.center,
+                      ),
+                    )
+                  : columna(
+                      icono: Icons.hourglass_empty_outlined,
+                      colorIcono: context.colors.inkMuted,
+                      etiqueta: 'Pendiente',
+                      valor: ReparaText.amountFit(
+                        '${saldo.euros} €',
+                        style: importe(),
+                        alignment: Alignment.center,
+                      ),
+                    ),
+            ],
+          ),
+          if (!completo) ...[
+            const SizedBox(height: ReparaSpace.s3),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: ReparaSpace.s2),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(ReparaRadius.pill),
+                child: LinearProgressIndicator(
+                  value: porcentaje,
+                  minHeight: 4,
+                  backgroundColor: context.colors.surfaceSunken,
+                  color: context.colors.success,
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// «23 dic».
+String fechaDiaMes(DateTime f) => '${f.day} ${_mesesCortos[f.month - 1]}';
 
 /// Tarjeta «Qué toca ahora»: el texto y, si lo hay, un único botón. «Todo
 /// al día» va en pequeño y discreto.

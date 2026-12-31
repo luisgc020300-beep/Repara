@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:repara_core/cambio_alcance.dart';
 import 'package:repara_core/cita.dart';
 import 'package:repara_core/design_tokens.dart';
+import 'package:repara_core/documento.dart';
 import 'package:repara_core/presupuesto.dart';
 import 'package:repara_core/registro.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -36,6 +37,24 @@ String? textoAnadirSeccion(SeccionFichaTrabajo s, RolEnTrabajo rol) {
     SeccionFichaTrabajo.pagos => hogar ? 'Añadir pago' : null,
     SeccionFichaTrabajo.citas => hogar ? null : 'Nueva cita',
     SeccionFichaTrabajo.documentos => 'Añadir documento',
+  };
+}
+
+/// Qué abre un botón de añadir. El botón fijo de abajo y el botón de cada
+/// caja lanzan el mismo destino con la misma función (CEO, 2026-12-31: una
+/// sola manera de añadir cada cosa).
+enum DestinoAnadir { pago, documento, foto, presupuesto, cita }
+
+/// Destino del botón de añadir de cada caja ([textoAnadirSeccion]); en
+/// «Información general» es el de Fotos.
+DestinoAnadir? destinoAnadirSeccion(SeccionFichaTrabajo s, RolEnTrabajo rol) {
+  final hogar = rol == RolEnTrabajo.propietario;
+  return switch (s) {
+    SeccionFichaTrabajo.informacion => DestinoAnadir.foto,
+    SeccionFichaTrabajo.presupuestos => hogar ? null : DestinoAnadir.presupuesto,
+    SeccionFichaTrabajo.pagos => hogar ? DestinoAnadir.pago : null,
+    SeccionFichaTrabajo.citas => hogar ? null : DestinoAnadir.cita,
+    SeccionFichaTrabajo.documentos => DestinoAnadir.documento,
   };
 }
 
@@ -244,7 +263,7 @@ class _FilaFicha extends StatelessWidget {
   const _FilaFicha({
     required this.icono,
     required this.titulo,
-    required this.onTap,
+    this.onTap,
     this.subtitulo,
     this.importe,
     this.trailing,
@@ -258,7 +277,9 @@ class _FilaFicha extends StatelessWidget {
   final String? importe;
   final Widget? trailing;
   final bool resaltada;
-  final VoidCallback onTap;
+
+  /// null: la fila no se toca y no lleva chevron.
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -322,7 +343,10 @@ class _FilaFicha extends StatelessWidget {
                   style: ReparaText.amount(context).copyWith(fontSize: 15),
                 ),
               ],
-              Icon(Icons.chevron_right, color: context.colors.inkMuted),
+              if (onTap != null)
+                Icon(Icons.chevron_right, color: context.colors.inkMuted)
+              else
+                const SizedBox(width: ReparaSpace.s2),
             ],
           ),
         ),
@@ -343,16 +367,21 @@ List<Cita> ordenarCitasFicha(List<Cita> citas) {
   return [...porFecha.where(espera), ...porFecha.where((c) => !espera(c))];
 }
 
+/// Lista de citas. Solo se tocan las que tienen algo que hacer
+/// ([esTocable]); las demás (confirmadas, pasadas…) van sin chevron: no
+/// hay un detalle que repita lo mismo (CEO, 2026-12-31).
 class ListaCitasFicha extends StatelessWidget {
   const ListaCitasFicha({
     required this.citas,
     required this.onTap,
+    required this.esTocable,
     super.key,
   });
 
   /// Ya ordenadas ([ordenarCitasFicha]).
   final List<Cita> citas;
   final ValueChanged<Cita> onTap;
+  final bool Function(Cita) esTocable;
 
   @override
   Widget build(BuildContext context) {
@@ -374,13 +403,57 @@ class ListaCitasFicha extends StatelessWidget {
             trailing: EtiquetaEstadoCita(estado: c.estado, compacta: true),
             resaltada:
                 !c.completada && c.estado == EstadoCita.pendienteConfirmacion,
-            onTap: () => onTap(c),
+            onTap: esTocable(c) ? () => onTap(c) : null,
           ),
           const SizedBox(height: ReparaSpace.s2),
         ],
       ],
     );
   }
+}
+
+// ---------------------------------------------------------------------------
+// Nombres de los documentos
+// ---------------------------------------------------------------------------
+
+/// Título de un documento en la ficha (CEO, 2026-12-31: que siempre diga
+/// qué es): la etiqueta de su origen si la tiene («Justificante de pago ·
+/// 3.000,00 €», «Cambio · Válvula», «Presupuesto», «Fin de trabajo»); si
+/// no, «<Tipo> · <fecha corta>» («Factura · 23 dic», «Otro documento · 23
+/// dic»). Nunca el proveedor ni un nombre de archivo (van debajo).
+String tituloDocumentoFicha(Documento d) {
+  if (d.origen == OrigenDocumento.pago) {
+    final importe = d.importe;
+    return importe == null
+        ? 'Justificante de pago'
+        : 'Justificante de pago · ${importe.euros} €';
+  }
+  final deOrigen = tituloDeOrigenDocumento(d);
+  if (deOrigen != null) return deOrigen;
+  final tipo = d.tipo == TipoDocumento.otro
+      ? 'Otro documento'
+      : nombreTipoDocumento(d.tipo);
+  final fecha = d.fecha ?? d.createdAt;
+  return fecha == null ? tipo : '$tipo · ${fechaDiaMes(fecha)}';
+}
+
+/// Lo que va debajo, en pequeño: el proveedor (o el nombre del archivo si
+/// lo escribió una persona) solo si añade algo al título, y quién lo subió
+/// ([autor]: «Subido por ti», «Del profesional»…). null si no hay nada.
+String? subtituloDocumentoFicha(Documento d, {String? autor}) {
+  final titulo = tituloDocumentoFicha(d);
+  final proveedor = d.proveedor?.trim() ?? '';
+  final archivo = d.nombreArchivo.trim();
+  final quien = proveedor.isNotEmpty
+      ? proveedor
+      : (archivo.isNotEmpty && !esNombreArchivoTecnico(archivo)
+            ? archivo
+            : '');
+  final partes = [
+    if (quien.isNotEmpty && !titulo.contains(quien)) quien,
+    if (autor != null && autor.isNotEmpty) autor,
+  ];
+  return partes.isEmpty ? null : partes.join(' · ');
 }
 
 // ---------------------------------------------------------------------------

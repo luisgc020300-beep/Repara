@@ -172,13 +172,21 @@ class SeccionPresupuestosFicha extends StatelessWidget {
   }
 }
 
-/// Pantalla Citas.
+/// Pantalla Citas. Sin detalle que repita la lista (CEO, 2026-12-31):
+/// - Hogar: la cita que espera respuesta abre la hoja «Revisar» (aceptar o
+///   rechazar con confirmación; desde ella, «Proponer otra fecha»). Las
+///   demás no se tocan.
+/// - Pro: las que tienen algo que hacer: responder a la fecha que propone
+///   el cliente (tarjeta de siempre) o editar una cita futura
+///   ([onEditarCita]). Las pasadas o completadas no se tocan.
 class SeccionCitasFicha extends StatelessWidget {
   const SeccionCitasFicha({
     required this.rol,
     required this.casaId,
     required this.registro,
     this.acciones = const [],
+    this.onEditarCita,
+    this.ahora,
     super.key,
   });
 
@@ -189,13 +197,36 @@ class SeccionCitasFicha extends StatelessWidget {
   /// Botones de añadir (solo Pro).
   final List<Widget> acciones;
 
+  /// Solo Pro: abre el editor de la cita (cambiar o cancelar).
+  final ValueChanged<Cita>? onEditarCita;
+
+  /// Solo tests.
+  final DateTime? ahora;
+
   bool get _cerrado =>
       registro.estado == EstadoRegistro.terminado ||
       registro.estado == EstadoRegistro.archivado ||
       registro.estado == EstadoRegistro.pendientePago;
 
+  bool _pasada(Cita c) {
+    final hoy = ahora ?? DateTime.now();
+    return c.fecha.isBefore(DateTime(hoy.year, hoy.month, hoy.day));
+  }
+
+  /// true si tocar la cita lleva a algo que hacer.
+  bool esTocable(Cita c) {
+    if (_cerrado || c.completada) return false;
+    if (rol == RolEnTrabajo.propietario) {
+      return c.estado == EstadoCita.pendienteConfirmacion;
+    }
+    if (c.estado == EstadoCita.contrapropuestaPropietario) return true;
+    return onEditarCita != null &&
+        c.estado != EstadoCita.rechazada &&
+        !_pasada(c);
+  }
+
   void _abrir(BuildContext context, String profesionalUid, Cita cita) {
-    void detalle() => abrirDetalleFicha(
+    void tarjeta() => abrirDetalleFicha(
       context,
       titulo: 'Cita',
       hijo: CitaCard(
@@ -205,9 +236,7 @@ class SeccionCitasFicha extends StatelessWidget {
         registroCerrado: _cerrado,
       ),
     );
-    final espera =
-        !cita.completada && cita.estado == EstadoCita.pendienteConfirmacion;
-    if (rol == RolEnTrabajo.propietario && espera && !_cerrado) {
+    if (rol == RolEnTrabajo.propietario) {
       mostrarHojaRevisar(
         context,
         revision: RevisionPendiente.cita(
@@ -215,11 +244,15 @@ class SeccionCitasFicha extends StatelessWidget {
           profesionalUid: profesionalUid,
           profesional: nombreProfesionalFicha(registro),
         ),
-        accionSecundaria: (texto: 'Proponer otra fecha', onTap: detalle),
+        accionSecundaria: (texto: 'Proponer otra fecha', onTap: tarjeta),
       );
       return;
     }
-    detalle();
+    if (cita.estado == EstadoCita.contrapropuestaPropietario) {
+      tarjeta();
+      return;
+    }
+    onEditarCita?.call(cita);
   }
 
   @override
@@ -257,6 +290,7 @@ class SeccionCitasFicha extends StatelessWidget {
             ),
             ListaCitasFicha(
               citas: citas,
+              esTocable: esTocable,
               onTap: (c) => _abrir(context, uid, c),
             ),
           ],

@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:repara_core/cambio_alcance.dart';
 import 'package:repara_core/cita.dart';
 import 'package:repara_core/design_tokens.dart';
+import 'package:repara_core/documento.dart';
 import 'package:repara_core/presupuesto.dart';
 import 'package:repara_core/registro.dart';
 import 'package:repara_ui/ficha_trabajo/ficha_trabajo_widgets.dart';
@@ -561,6 +562,7 @@ void main() {
                 onTap: (_) {},
               ),
               ListaCitasFicha(
+                esTocable: (_) => true,
                 citas: ordenarCitasFicha([
                   Cita(
                     id: 'x',
@@ -583,5 +585,209 @@ void main() {
         expect(find.text('Añadir foto'), findsOneWidget);
       });
     }
+  });
+
+  // Ajustes del CEO (2026-12-31).
+  group('una sola manera de añadir', () {
+    test('cada caja lanza su destino según el papel', () {
+      const hogar = RolEnTrabajo.propietario;
+      const pro = RolEnTrabajo.profesional;
+      expect(destinoAnadirSeccion(SeccionFichaTrabajo.pagos, hogar), DestinoAnadir.pago);
+      expect(
+        destinoAnadirSeccion(SeccionFichaTrabajo.documentos, hogar),
+        DestinoAnadir.documento,
+      );
+      expect(
+        destinoAnadirSeccion(SeccionFichaTrabajo.informacion, hogar),
+        DestinoAnadir.foto,
+      );
+      expect(destinoAnadirSeccion(SeccionFichaTrabajo.presupuestos, hogar), isNull);
+      expect(destinoAnadirSeccion(SeccionFichaTrabajo.citas, hogar), isNull);
+      expect(destinoAnadirSeccion(SeccionFichaTrabajo.pagos, pro), isNull);
+      expect(
+        destinoAnadirSeccion(SeccionFichaTrabajo.presupuestos, pro),
+        DestinoAnadir.presupuesto,
+      );
+      expect(destinoAnadirSeccion(SeccionFichaTrabajo.citas, pro), DestinoAnadir.cita);
+      // Hay botón exactamente donde hay destino (fotos van aparte).
+      for (final rol in RolEnTrabajo.values) {
+        for (final s in SeccionFichaTrabajo.values) {
+          if (s == SeccionFichaTrabajo.informacion) continue;
+          expect(
+            textoAnadirSeccion(s, rol) == null,
+            destinoAnadirSeccion(s, rol) == null,
+            reason: '${s.name} ${rol.name}',
+          );
+        }
+      }
+    });
+
+    testWidgets('el botón de añadir es el mismo en todas las cajas', (
+      tester,
+    ) async {
+      final pulsados = <String>[];
+      await _montar(
+        tester,
+        Column(
+          children: [
+            for (final t in ['Añadir pago', 'Añadir documento', 'Nueva cita'])
+              CabeceraSeccionFicha(
+                titulo: 'Caja',
+                acciones: [
+                  BotonAnadirSeccion(texto: t, onPressed: () => pulsados.add(t)),
+                ],
+              ),
+          ],
+        ),
+        tema: buildReparaDarkTheme(),
+      );
+      expect(find.byType(OutlinedButton), findsNWidgets(3));
+      expect(find.byIcon(Icons.add), findsNWidgets(3));
+      final anchos = [
+        for (final t in ['Añadir pago', 'Añadir documento', 'Nueva cita'])
+          tester.getSize(find.byKey(ValueKey('anadir-$t'))).width,
+      ];
+      expect(anchos.toSet(), hasLength(1));
+      await tester.tap(find.text('Añadir documento'));
+      expect(pulsados, ['Añadir documento']);
+    });
+  });
+
+  group('nombres de los documentos', () {
+    Documento doc({
+      TipoDocumento tipo = TipoDocumento.otro,
+      OrigenDocumento origen = OrigenDocumento.manual,
+      String nombreArchivo = 'IMG_1234.jpg',
+      String? proveedor,
+      double? importe,
+      String? descripcion,
+    }) => Documento(
+      id: 'd',
+      url: '',
+      nombreArchivo: nombreArchivo,
+      tipo: tipo,
+      fecha: DateTime(2026, 12, 23),
+      proveedor: proveedor,
+      importe: importe,
+      descripcionTrabajo: descripcion,
+      origen: origen,
+    );
+
+    test('siempre dice qué es: «<Tipo> · <fecha>»', () {
+      expect(
+        tituloDocumentoFicha(
+          doc(tipo: TipoDocumento.factura, proveedor: 'ELECTRONIC SOLUTION TECHNOLOGY'),
+        ),
+        'Factura · 23 dic',
+      );
+      expect(tituloDocumentoFicha(doc(tipo: TipoDocumento.garantia)), 'Garantía · 23 dic');
+      expect(tituloDocumentoFicha(doc()), 'Otro documento · 23 dic');
+    });
+
+    test('o la etiqueta de su origen', () {
+      expect(
+        tituloDocumentoFicha(
+          doc(origen: OrigenDocumento.pago, importe: 3000, descripcion: 'Pago: Señal'),
+        ),
+        'Justificante de pago · 3.000,00 €',
+      );
+      expect(
+        tituloDocumentoFicha(
+          doc(origen: OrigenDocumento.cambio, descripcion: 'Cambio: Válvula'),
+        ),
+        'Cambio · Válvula',
+      );
+      expect(
+        tituloDocumentoFicha(doc(origen: OrigenDocumento.presupuesto)),
+        'Presupuesto',
+      );
+    });
+
+    test('debajo: proveedor si aporta y quién lo subió; nunca IMG_…', () {
+      expect(
+        subtituloDocumentoFicha(
+          doc(tipo: TipoDocumento.factura, proveedor: 'Espacio Multimedia SL'),
+          autor: 'Subido por ti',
+        ),
+        'Espacio Multimedia SL · Subido por ti',
+      );
+      expect(subtituloDocumentoFicha(doc(), autor: 'Del profesional'), 'Del profesional');
+      expect(subtituloDocumentoFicha(doc()), isNull);
+      expect(
+        subtituloDocumentoFicha(doc(nombreArchivo: 'garantia lavadora.pdf')),
+        'garantia lavadora.pdf',
+      );
+    });
+  });
+
+  group('citas: solo se toca lo que tiene algo que hacer', () {
+    final ahora = DateTime(2026, 12, 30);
+    Cita cita(EstadoCita estado, DateTime fecha, {bool completada = false}) => Cita(
+      id: '${estado.name}-${fecha.day}',
+      titulo: 'Visita',
+      fecha: fecha,
+      estado: estado,
+      completada: completada,
+    );
+    final futura = DateTime(2027, 1, 7, 10);
+    final pasada = DateTime(2026, 12, 1, 10);
+
+    test('Hogar: solo la que espera respuesta', () {
+      final s = SeccionCitasFicha(
+        rol: RolEnTrabajo.propietario,
+        casaId: 'c',
+        registro: _registro(),
+        ahora: ahora,
+      );
+      expect(s.esTocable(cita(EstadoCita.pendienteConfirmacion, futura)), isTrue);
+      expect(s.esTocable(cita(EstadoCita.confirmada, futura)), isFalse);
+      expect(s.esTocable(cita(EstadoCita.confirmada, pasada)), isFalse);
+      expect(
+        s.esTocable(
+          cita(EstadoCita.pendienteConfirmacion, futura, completada: true),
+        ),
+        isFalse,
+      );
+      // Trabajo cerrado: nada que responder.
+      final cerrado = SeccionCitasFicha(
+        rol: RolEnTrabajo.propietario,
+        casaId: 'c',
+        registro: _registro(estado: EstadoRegistro.terminado),
+        ahora: ahora,
+      );
+      expect(
+        cerrado.esTocable(cita(EstadoCita.pendienteConfirmacion, futura)),
+        isFalse,
+      );
+    });
+
+    test('Pro: responder a otra fecha o editar una futura; nunca una pasada', () {
+      final s = SeccionCitasFicha(
+        rol: RolEnTrabajo.profesional,
+        casaId: 'c',
+        registro: _registro(),
+        onEditarCita: (_) {},
+        ahora: ahora,
+      );
+      expect(s.esTocable(cita(EstadoCita.contrapropuestaPropietario, futura)), isTrue);
+      expect(s.esTocable(cita(EstadoCita.confirmada, futura)), isTrue);
+      expect(s.esTocable(cita(EstadoCita.confirmada, pasada)), isFalse);
+      expect(s.esTocable(cita(EstadoCita.rechazada, futura)), isFalse);
+    });
+
+    testWidgets('una cita que no se toca no lleva chevron', (tester) async {
+      await _montar(
+        tester,
+        ListaCitasFicha(
+          citas: [
+            cita(EstadoCita.pendienteConfirmacion, futura),
+            cita(EstadoCita.confirmada, DateTime(2027, 1, 8, 9)),
+          ],
+          esTocable: (c) => c.estado == EstadoCita.pendienteConfirmacion,
+          onTap: (_) {},
+        ),
+      );
+      expect(find.byIcon(Icons.chevron_right), findsOneWidget);
+    });
   });
 }
