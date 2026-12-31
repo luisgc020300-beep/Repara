@@ -199,10 +199,18 @@ void main() {
       expect(find.text('EN CURSO'), findsOneWidget);
       expect(find.text('PRESUPUESTADO'), findsNothing);
       expect(find.textContaining('T-EG-1'), findsOneWidget);
-      // Presupuesto aceptado: las tres cifras, desde quien cobra.
-      expect(find.byKey(const ValueKey('ficha-cifras')), findsOneWidget);
-      expect(find.text('Cobrado'), findsOneWidget);
-      expect(find.text('Has pagado'), findsNothing);
+      // Cabecera como antes (CEO, 2026-12-31): título, «ELEMENTO · TIPO»,
+      // estado, fecha y referencia SOBRE la foto; sin bloque debajo.
+      expect(find.byKey(const ValueKey('ficha-pro-titulo')), findsOneWidget);
+      expect(find.text('CALDERA · REPARACIÓN'), findsOneWidget);
+      expect(find.byKey(const ValueKey('ficha-bloque-titulo')), findsNothing);
+      // Presupuesto aceptado: la tarjeta de cifras de siempre.
+      expect(
+        find.byKey(const ValueKey('ficha-pro-resumen-economico')),
+        findsOneWidget,
+      );
+      expect(find.text('Pagado'), findsOneWidget);
+      expect(find.text('Pendiente'), findsOneWidget);
       // «Qué toca ahora»: el cobro pendiente, sin botón (Pro no apunta
       // pagos) y nunca «valorar».
       expect(find.text('Cobro pendiente de 500,00 €'), findsOneWidget);
@@ -277,7 +285,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Sin presupuesto todavía'), findsNWidgets(2));
-    expect(find.byKey(const ValueKey('ficha-cifras')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('ficha-pro-resumen-economico')),
+      findsNothing,
+    );
     expect(find.text('Manda el presupuesto'), findsOneWidget);
     expect(
       find.descendant(
@@ -453,12 +464,29 @@ void main() {
       // `.euros`, nunca '320 €' redondeado.
       expect(find.text('320,50 €'), findsOneWidget);
       expect(find.text('320 €'), findsNothing);
+      // Siempre dice qué es (CEO, 2026-12-31): «<Tipo> · <fecha>», y
+      // debajo el proveedor y quién lo subió.
       expect(
-        find.text('Presupuesto: Cambio de grifo · $textoSubidoPorCliente'),
+        find.descendant(
+          of: filaCliente,
+          matching: find.text('Presupuesto · 3 dic'),
+        ),
         findsOneWidget,
       );
-      // Lo tuyo no lleva «Subido por el cliente».
-      expect(find.text('Fin de trabajo'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: filaCliente,
+          matching: find.text('Fontanería Paco · $textoSubidoPorCliente'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: filaPro,
+          matching: find.text('Otro documento · 10 dic'),
+        ),
+        findsOneWidget,
+      );
       // Ya no son filas muertas: chevron y ≥ 48 px.
       expect(
         find.descendant(of: filaPro, matching: find.byIcon(Icons.chevron_right)),
@@ -504,7 +532,7 @@ void main() {
     });
 
     // CEO, 2026-12-11: título legible y el dinero del pago en la ficha.
-    testWidgets('justificante de pago: título «Justificante · concepto» y la ficha enseña el importe del pago', (
+    testWidgets('justificante de pago: título «Justificante de pago» y la ficha enseña el importe del pago', (
       tester,
     ) async {
       final db = await _sembrar();
@@ -563,7 +591,7 @@ void main() {
 
       final fila = find.byKey(const ValueKey('pro-documento-doc-justificante'));
       expect(
-        find.descendant(of: fila, matching: find.text('Justificante · Señal')),
+        find.descendant(of: fila, matching: find.text('Justificante de pago')),
         findsOneWidget,
       );
       // La descripción no se repite debajo; solo quién lo subió.

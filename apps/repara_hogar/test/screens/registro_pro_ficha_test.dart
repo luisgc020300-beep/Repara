@@ -16,7 +16,7 @@ import 'package:repara_core/pago.dart';
 import 'package:repara_core/registro.dart';
 import 'package:repara_hogar/models/contacto.dart';
 import 'package:repara_hogar/screens/registro_detail_screen.dart'
-    show telefonoProfesionalHogar;
+    show destinosHojaAnadirHogar, telefonoProfesionalHogar;
 import 'package:repara_hogar/screens/registro_pro/actividad_item.dart';
 import 'package:repara_hogar/screens/registro_pro/ficha_pro_widgets.dart';
 
@@ -147,10 +147,10 @@ void main() {
     });
   });
 
-  // Las cifras de la pantalla principal (CEO, 2026-12-30): desde quien
-  // paga en Hogar, y solo con presupuesto aceptado.
+  // Las cifras de la pantalla principal «como antes» (CEO, 2026-12-31):
+  // la tarjeta de tres columnas, y solo con presupuesto aceptado.
   group('CifrasFichaTrabajo', () {
-    testWidgets('Presupuesto / Has pagado / Te queda con las cuentas de siempre', (
+    testWidgets('Presupuesto / Pagado / Pendiente con las cuentas de siempre', (
       tester,
     ) async {
       await tester.pumpWidget(
@@ -163,14 +163,12 @@ void main() {
         ),
       );
       expect(find.text('Presupuesto'), findsOneWidget);
-      expect(find.text('Has pagado'), findsOneWidget);
-      expect(find.text('Te queda'), findsOneWidget);
+      expect(find.text('Pagado'), findsOneWidget);
+      expect(find.text('Pendiente'), findsOneWidget);
       expect(find.text('7.861,67 €'), findsOneWidget);
       expect(find.text('3.661,67 €'), findsOneWidget);
       expect(find.text('4.200,00 €'), findsOneWidget);
-      // Nada escrito desde quien cobra.
-      expect(find.text('Cobrado'), findsNothing);
-      expect(find.text('Pendiente'), findsNothing);
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
     });
 
     testWidgets('sin presupuesto aceptado: una sola línea', (tester) async {
@@ -184,7 +182,7 @@ void main() {
         ),
       );
       expect(find.text('Sin presupuesto todavía'), findsOneWidget);
-      expect(find.text('Has pagado'), findsNothing);
+      expect(find.text('Pagado'), findsNothing);
     });
 
     testWidgets('se pinta en modo oscuro', (tester) async {
@@ -356,5 +354,28 @@ void main() {
       );
       expect(telefonoProfesionalHogar(conectado(), const []), isNull);
     });
+  });
+
+  // Una sola manera de añadir (CEO, 2026-12-31): el botón fijo y el botón
+  // de cada caja lanzan el mismo destino, que abre la misma función
+  // (_anadir en registro_detail_screen.dart).
+  group('botón fijo y botones de las cajas', () {
+    for (final conectado in [true, false]) {
+      test('lo que añade cada caja está en la hoja (conectado: $conectado)', () {
+        final hoja = destinosHojaAnadirHogar(conectado: conectado);
+        expect(hoja.toSet(), {
+          DestinoAnadir.pago,
+          DestinoAnadir.documento,
+          DestinoAnadir.foto,
+        });
+        for (final s in SeccionFichaTrabajo.values) {
+          final destino = destinoAnadirSeccion(s, RolEnTrabajo.propietario);
+          if (destino != null) expect(hoja, contains(destino), reason: s.name);
+        }
+        // Hogar nunca sube presupuestos ni citas desde la ficha.
+        expect(hoja, isNot(contains(DestinoAnadir.presupuesto)));
+        expect(hoja, isNot(contains(DestinoAnadir.cita)));
+      });
+    }
   });
 }

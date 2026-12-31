@@ -658,15 +658,35 @@ class _FichaProState extends State<_FichaPro> {
       case SeccionFichaTrabajo.presupuestos:
         return _presupuestos(registro);
       case SeccionFichaTrabajo.pagos:
-        return PagosSection(
-          key: const ValueKey('pro-pagos'),
-          casaId: casaId,
-          elementoId: elementoId,
-          registroId: registroId,
-          registroTitulo: registro.titulo,
-          presupuesto: registro.presupuesto,
-          rol: RolEnTrabajo.profesional,
-          verificarAcceso: verificarAccesoDocumento,
+        // Misma cabecera que el resto de cajas; Pro solo ve los pagos.
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            StreamBuilder<List<Pago>>(
+              stream: PagoService.streamPagos(casaId, elementoId, registroId),
+              builder: (context, snap) {
+                final total = (snap.data ?? const <Pago>[]).fold<double>(
+                  0,
+                  (a, p) => a + p.importe,
+                );
+                return CabeceraSeccionFicha(
+                  titulo: 'Pagos',
+                  resumen: total > 0 ? '${total.euros} €' : null,
+                );
+              },
+            ),
+            PagosSection(
+              key: const ValueKey('pro-pagos'),
+              casaId: casaId,
+              elementoId: elementoId,
+              registroId: registroId,
+              registroTitulo: registro.titulo,
+              presupuesto: registro.presupuesto,
+              rol: RolEnTrabajo.profesional,
+              verificarAcceso: verificarAccesoDocumento,
+              mostrarCabecera: false,
+            ),
+          ],
         );
       case SeccionFichaTrabajo.citas:
         return _citas(registro);
@@ -752,15 +772,11 @@ class _FichaProState extends State<_FichaPro> {
                       : registro.elementoNombre,
                   iconoTitular: iconoTipoRegistro(registro.tipo),
                   menu: _menu(),
-                  soloFoto: true,
-                  altura: CabeceraTrabajo.alturaSoloFoto,
                 ),
                 SliverPadding(
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
                   sliver: SliverList(
                     delegate: SliverChildListDelegate([
-                      BloqueTituloFicha(registro: registro),
-                      const SizedBox(height: 16),
                       ..._avisos(registro),
                       CifrasFichaTrabajo(
                         rol: RolEnTrabajo.profesional,
@@ -910,8 +926,8 @@ class _FichaProState extends State<_FichaPro> {
           ),
           onAnadir: () => _anadirDocumento(tipo: TipoDocumento.otro),
         ),
-        // (4) Actividad.
-        const TituloBloqueFicha('Actividad'),
+        // (4) Actividad: el título lo pone «Actividad reciente».
+        const SizedBox(height: 24),
         StreamBuilder<List<HistorialEvento>>(
           key: const ValueKey('pro-actividad-reciente'),
           // Pedido aquí y no guardado en el estado: cada vez que se abre la
@@ -1015,6 +1031,8 @@ class _FichaProState extends State<_FichaPro> {
       rol: RolEnTrabajo.profesional,
       casaId: casaId,
       registro: registro,
+      // Editar o cancelar una cita futura: la acción real del detalle.
+      onEditarCita: (cita) => mostrarEditorCita(context, cita: cita),
       acciones: [
         if (!_cerradoDe(registro) && registro.profesionalUid != null)
           BotonAnadirSeccion(
@@ -1091,19 +1109,12 @@ class _FichaProState extends State<_FichaPro> {
                 // Registro compartido (CEO, diciembre 2026):
                 // distinguir lo que sube el cliente de lo tuyo.
                 final subidoPor = textoSubidoPor(d, miUid: miUid);
-                final titulo = tituloVisibleDocumento(d);
-                // Si el título ya sale de la descripción («Cambio ·
-                // …»), no se repite debajo. El presupuesto solo lleva
-                // su tipo como título: su detalle va aquí debajo.
-                final descripcion = titulo == tituloDeOrigenDocumento(d)
-                    ? (d.origen == OrigenDocumento.presupuesto
-                          ? detalleDeOrigenDocumento(d)
-                          : '')
-                    : d.descripcionTrabajo?.trim() ?? '';
-                final subtitulo = [
-                  if (descripcion.isNotEmpty) descripcion,
-                  if (subidoPor == textoSubidoPorCliente) textoSubidoPorCliente,
-                ].join(' · ');
+                // Siempre dice qué es («Factura · 23 dic»,
+                // «Justificante de pago · 400,00 €»…; CEO, 2026-12-31);
+                // debajo, proveedor si aporta y quién lo subió.
+                final titulo = tituloDocumentoFicha(d);
+                final subtitulo =
+                    subtituloDocumentoFicha(d, autor: subidoPor) ?? '';
                 return IosRow(
                   key: ValueKey('pro-documento-${d.id}'),
                   icon: Icons.insert_drive_file_outlined,

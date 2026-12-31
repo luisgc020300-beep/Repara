@@ -818,6 +818,7 @@ class _CuerpoConProfesionalState extends State<_CuerpoConProfesional> {
             if (destino != null) _abrirSeccion(destino);
           },
           onVerHistorial: _verHistorialCompleto,
+          onAnadirFotos: () => _anadir(DestinoAnadir.foto, const []),
         );
       case SeccionFichaTrabajo.presupuestos:
         // Presupuestos y cambios juntos, lo pendiente primero; el
@@ -833,15 +834,46 @@ class _CuerpoConProfesionalState extends State<_CuerpoConProfesional> {
           verificarAcceso: verificarAccesoDocumento,
         );
       case SeccionFichaTrabajo.pagos:
-        return PagosSection(
-          casaId: casa.id,
-          elementoId: elementoId,
-          registroId: registro.id,
-          registroTitulo: registro.titulo,
-          presupuesto: registro.presupuesto,
-          rol: RolEnTrabajo.propietario,
-          verificarAcceso: verificarAccesoDocumento,
-          onAnadirPago: elegirFormaDeAnadirPago,
+        // Cabecera y «+ Añadir pago» comunes a todas las cajas (CEO,
+        // 2026-12-31); el botón hace lo mismo que el del botón fijo.
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            StreamBuilder<List<Pago>>(
+              stream: PagoService.streamPagos(
+                casa.id,
+                elementoId,
+                registro.id,
+              ),
+              builder: (context, snap) {
+                final pagos = snap.data ?? const <Pago>[];
+                final total = pagos.fold<double>(0, (a, p) => a + p.importe);
+                return CabeceraSeccionFicha(
+                  titulo: 'Pagos',
+                  resumen: total > 0 ? '${total.euros} €' : null,
+                  acciones: [
+                    BotonAnadirSeccion(
+                      texto: textoAnadirSeccion(
+                        SeccionFichaTrabajo.pagos,
+                        RolEnTrabajo.propietario,
+                      )!,
+                      onPressed: () => _anadir(DestinoAnadir.pago, pagos),
+                    ),
+                  ],
+                );
+              },
+            ),
+            PagosSection(
+              casaId: casa.id,
+              elementoId: elementoId,
+              registroId: registro.id,
+              registroTitulo: registro.titulo,
+              presupuesto: registro.presupuesto,
+              rol: RolEnTrabajo.propietario,
+              verificarAcceso: verificarAccesoDocumento,
+              mostrarCabecera: false,
+            ),
+          ],
         );
       case SeccionFichaTrabajo.citas:
         return SeccionCitasFicha(
@@ -855,6 +887,7 @@ class _CuerpoConProfesionalState extends State<_CuerpoConProfesional> {
           casa: casa,
           elementoId: elementoId,
           registro: registro,
+          onAnadir: () => _anadir(DestinoAnadir.documento, const []),
         );
     }
   }
@@ -936,62 +969,84 @@ class _CuerpoConProfesionalState extends State<_CuerpoConProfesional> {
   /// profesional conectado (contacto o invitación pendiente) sigue
   /// pudiendo subirlo todo, como hasta ahora.
   void _mostrarAnadirActualizacion(List<Pago> pagos) {
-    final casa = widget.casa;
-    final elementoId = widget.elementoId;
-    final registro = widget.registro;
-    final conectado = registro.profesionalUid != null;
-    final pago = AccionAnadir(
-      icono: Icons.payments_outlined,
-      titulo: 'Añadir pago',
-      subtitulo: conectado
-          ? 'Con o sin justificante. Cuenta en «Has pagado» y «Te queda».'
-          : null,
-      onTap: () => _apuntarPago(pagos),
-    );
-    final fotos = AccionAnadir(
-      icono: Icons.add_a_photo_outlined,
-      titulo: 'Añadir fotos',
-      subtitulo: conectado ? 'Se guardan en el trabajo.' : null,
-      onTap: () => unawaited(
-        anadirFotosRegistro(
-          context,
-          casaId: casa.id,
-          elementoId: elementoId,
-          registro: registro,
-        ),
+    final conectado = widget.registro.profesionalUid != null;
+    AccionAnadir accion(DestinoAnadir d) => switch (d) {
+      DestinoAnadir.pago => AccionAnadir(
+        icono: Icons.payments_outlined,
+        titulo: 'Añadir pago',
+        subtitulo: conectado
+            ? 'Con o sin justificante. Cuenta en Pagado y Pendiente.'
+            : null,
+        onTap: () => _anadir(d, pagos),
       ),
-    );
+      DestinoAnadir.foto => AccionAnadir(
+        icono: Icons.add_a_photo_outlined,
+        titulo: 'Añadir fotos',
+        subtitulo: conectado ? 'Se guardan en el trabajo.' : null,
+        onTap: () => _anadir(d, pagos),
+      ),
+      _ => conectado
+          ? AccionAnadir(
+              icono: Icons.description_outlined,
+              titulo: textoOtroDocumentoMio,
+              subtitulo: textoAyudaOtroDocumentoMio,
+              onTap: () => _anadir(d, pagos),
+            )
+          : AccionAnadir(
+              icono: Icons.document_scanner_outlined,
+              titulo: 'Escanear documento',
+              onTap: () => _anadir(d, pagos),
+            ),
+    };
     mostrarHojaAnadirActualizacion(
       context,
       nota: conectado ? textoNotaPapelesProfesional : null,
-      acciones: conectado
-          ? [
-              pago,
-              fotos,
-              AccionAnadir(
-                icono: Icons.description_outlined,
-                titulo: textoOtroDocumentoMio,
-                subtitulo: textoAyudaOtroDocumentoMio,
-                onTap: () => unawaited(_otroDocumentoMio(context, registro)),
-              ),
-            ]
-          : [
-              pago,
-              AccionAnadir(
-                icono: Icons.document_scanner_outlined,
-                titulo: 'Escanear documento',
-                onTap: () => unawaited(
-                  documentoEnTrabajoHogar(
-                    context,
-                    casaId: casa.id,
-                    elementoId: elementoId,
-                    registro: registro,
-                  ),
-                ),
-              ),
-              fotos,
-            ],
+      acciones: [
+        for (final d in destinosHojaAnadirHogar(conectado: conectado))
+          accion(d),
+      ],
     );
+  }
+
+  /// Única puerta de cada «añadir» del trabajo (CEO, 2026-12-31): la usan
+  /// el botón fijo de abajo y el botón de cada caja, así que añaden lo
+  /// mismo y en el mismo sitio. Con el profesional conectado, el documento
+  /// es «Otro documento mío» (nunca presupuestos: los emite el
+  /// profesional, decisión del 2026-12-22); sin él, escanear como siempre.
+  void _anadir(DestinoAnadir destino, List<Pago> pagos) {
+    final casa = widget.casa;
+    final elementoId = widget.elementoId;
+    final registro = widget.registro;
+    switch (destino) {
+      case DestinoAnadir.pago:
+        _apuntarPago(pagos);
+      case DestinoAnadir.foto:
+        unawaited(
+          anadirFotosRegistro(
+            context,
+            casaId: casa.id,
+            elementoId: elementoId,
+            registro: registro,
+          ),
+        );
+      case DestinoAnadir.documento:
+        if (registro.profesionalUid != null) {
+          unawaited(_otroDocumentoMio(context, registro));
+        } else {
+          unawaited(
+            documentoEnTrabajoHogar(
+              context,
+              casaId: casa.id,
+              elementoId: elementoId,
+              registro: registro,
+            ),
+          );
+        }
+      case DestinoAnadir.presupuesto:
+      case DestinoAnadir.cita:
+        // Solo Pro: en Hogar no hay botón que lleve aquí.
+        break;
+    }
   }
 
   Future<void> _otroDocumentoMio(BuildContext context, Registro registro) =>
@@ -1081,7 +1136,6 @@ class _CuerpoConProfesionalState extends State<_CuerpoConProfesional> {
                 casa: casa,
                 registro: registro,
                 menu: widget.menu,
-                soloFoto: true,
                 // El propietario elige la portada (antes/después).
                 onElegirPortada: () => mostrarFotosPortadaSheet(
                   context,
@@ -1096,12 +1150,6 @@ class _CuerpoConProfesionalState extends State<_CuerpoConProfesional> {
                 // puede cambiar con la ficha abierta).
                 sliver: SliverList(
                   delegate: SliverChildListDelegate([
-                    BloqueTituloFicha(
-                      registro: registro,
-                      profesional: profesional,
-                      habitacion: habitacion,
-                    ),
-                    const SizedBox(height: 16),
                     if (registro.estado == EstadoRegistro.pendienteConfirmacion)
                       Padding(
                         key: const ValueKey('aviso-pendiente-confirmacion'),
@@ -1214,6 +1262,42 @@ class _CuerpoConProfesionalState extends State<_CuerpoConProfesional> {
   }
 }
 
+/// Lo que ofrece el botón fijo «Añadir pago, documento o foto», en orden.
+/// Cada destino lo abre la misma función que el botón de su caja
+/// (destinoAnadirSeccion), así que añaden lo mismo y en el mismo sitio.
+List<DestinoAnadir> destinosHojaAnadirHogar({required bool conectado}) =>
+    conectado
+    ? const [DestinoAnadir.pago, DestinoAnadir.foto, DestinoAnadir.documento]
+    : const [DestinoAnadir.pago, DestinoAnadir.documento, DestinoAnadir.foto];
+
+/// Subtítulo de un documento en la lista del trabajo (Hogar): proveedor si
+/// aporta, autoría y, si una factura supera el presupuesto, el aviso.
+String? subtituloDocumentoTrabajoHogar(
+  Documento d, {
+  required String? miUid,
+  String? profesionalUid,
+  double? presupuesto,
+}) {
+  final base = subtituloDocumentoFicha(
+    d,
+    autor: textoSubidoPorEnHogar(
+      d,
+      miUid: miUid,
+      profesionalUid: profesionalUid,
+    ),
+  );
+  final lineas = [
+    ?base,
+    if (facturaSuperaPresupuesto(
+      tipo: d.tipo,
+      importe: d.importe,
+      referencia: presupuesto,
+    ))
+      '¿Es de otro gasto? Supera el presupuesto (${presupuesto!.euros} €)',
+  ];
+  return lineas.isEmpty ? null : lineas.join('\n');
+}
+
 /// Nombre de la habitación del elemento, si se conoce.
 String? _nombreHabitacion(List<Habitacion>? habitaciones, String? id) {
   if (id == null || habitaciones == null) return null;
@@ -1267,6 +1351,7 @@ class _InformacionGeneral extends StatefulWidget {
     required this.registro,
     required this.onAbrirActividad,
     required this.onVerHistorial,
+    required this.onAnadirFotos,
   });
 
   final Casa casa;
@@ -1274,6 +1359,9 @@ class _InformacionGeneral extends StatefulWidget {
   final Registro registro;
   final ValueChanged<ActividadItem> onAbrirActividad;
   final VoidCallback onVerHistorial;
+
+  /// La misma acción que «Añadir fotos» del botón fijo.
+  final VoidCallback onAnadirFotos;
 
   @override
   State<_InformacionGeneral> createState() => _InformacionGeneralState();
@@ -1430,12 +1518,7 @@ class _InformacionGeneralState extends State<_InformacionGeneral> {
             registro: registro,
             indiceInicial: i,
           ),
-          onAnadir: () => anadirFotosRegistro(
-            context,
-            casaId: casa.id,
-            elementoId: elementoId,
-            registro: registro,
-          ),
+          onAnadir: widget.onAnadirFotos,
           onElegirPortada: () => mostrarFotosPortadaSheet(
             context,
             casaId: casa.id,
@@ -1443,8 +1526,8 @@ class _InformacionGeneralState extends State<_InformacionGeneral> {
             registro: registro,
           ),
         ),
-        // (4) Actividad.
-        const TituloBloqueFicha('Actividad'),
+        // (4) Actividad: el título lo pone «Actividad reciente».
+        const SizedBox(height: 24),
         StreamBuilder<List<HistorialEvento>>(
           key: const ValueKey('actividad-reciente'),
           stream: _historialStream,
@@ -1964,11 +2047,15 @@ class _DocumentosTab extends StatelessWidget {
     required this.casa,
     required this.elementoId,
     required this.registro,
+    required this.onAnadir,
   });
 
   final Casa casa;
   final String elementoId;
   final Registro registro;
+
+  /// La misma acción que el documento del botón fijo (_anadir).
+  final VoidCallback onAnadir;
 
   @override
   Widget build(BuildContext context) {
@@ -1981,19 +2068,7 @@ class _DocumentosTab extends StatelessWidget {
         SeccionFichaTrabajo.documentos,
         RolEnTrabajo.propietario,
       )!,
-      onPressed: () => registro.profesionalUid != null
-          ? iniciarOtroDocumentoMio(
-              context,
-              casaId: casa.id,
-              elementoId: elementoId,
-              registro: registro,
-            )
-          : documentoEnTrabajoHogar(
-              context,
-              casaId: casa.id,
-              elementoId: elementoId,
-              registro: registro,
-            ),
+      onPressed: onAnadir,
     );
     return StreamBuilder<List<Documento>>(
       stream: DocumentoService.streamDocumentos(
@@ -2026,11 +2101,13 @@ class _DocumentosTab extends StatelessWidget {
                       key: ValueKey('hogar-documento-${d.id}'),
                       icon: Icons.insert_drive_file_outlined,
                       iconColor: context.colors.brand,
-                      title: tituloVisibleDocumento(d),
-                      // Autoría (diseño 2026-12-22): «Del profesional»,
-                      // «Subido por ti» o «Subido en casa»; y el aviso
-                      // suave si una factura supera el presupuesto.
-                      subtitle: subtituloDocumentoEnHogar(
+                      // Siempre dice qué es («Factura · 23 dic»,
+                      // «Justificante de pago · 3.000,00 €»…; CEO,
+                      // 2026-12-31). Debajo, proveedor si aporta y autoría
+                      // (diseño 2026-12-22), y el aviso suave si una
+                      // factura supera el presupuesto.
+                      title: tituloDocumentoFicha(d),
+                      subtitle: subtituloDocumentoTrabajoHogar(
                         d,
                         miUid: miUid,
                         profesionalUid: registro.profesionalUid,
