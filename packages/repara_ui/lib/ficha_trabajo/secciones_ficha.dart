@@ -338,9 +338,14 @@ class _FilaFicha extends StatelessWidget {
               ),
               if (importe != null) ...[
                 const SizedBox(width: ReparaSpace.s2),
-                Text(
-                  importe!,
-                  style: ReparaText.amount(context).copyWith(fontSize: 15),
+                // Flexible: con letra grande el importe encoge (nunca se
+                // corta) en vez de empujar la fila fuera de la pantalla.
+                Flexible(
+                  child: ReparaText.amountFit(
+                    importe!,
+                    style: ReparaText.amount(context).copyWith(fontSize: 15),
+                    alignment: Alignment.centerRight,
+                  ),
                 ),
               ],
               if (onTap != null)

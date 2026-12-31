@@ -61,6 +61,22 @@ Presupuesto _presupuesto(String id, EstadoPresupuesto estado) => Presupuesto(
   total: 242,
 );
 
+/// Como tester.takeException(), pero si hay un error lo imprime entero
+/// (widget, línea de creación, restricciones) para que el log del CI diga
+/// qué ha desbordado. La comprobación sigue igual de estricta.
+Object? _excepcionConDiagnostico(WidgetTester tester) {
+  final e = tester.takeException();
+  if (e is FlutterError) {
+    debugPrint(e.toStringDeep());
+    for (final d in e.diagnostics) {
+      debugPrint(d.toStringDeep());
+    }
+  } else if (e != null) {
+    debugPrint('$e');
+  }
+  return e;
+}
+
 Future<void> _montar(
   WidgetTester tester,
   Widget hijo, {
@@ -493,7 +509,7 @@ void main() {
           escala: 1.3,
           ancho: ancho,
         );
-        expect(tester.takeException(), isNull);
+        expect(_excepcionConDiagnostico(tester), isNull);
       });
     }
   });
@@ -579,7 +595,7 @@ void main() {
           escala: 1.3,
           ancho: ancho,
         );
-        expect(tester.takeException(), isNull);
+        expect(_excepcionConDiagnostico(tester), isNull);
         expect(find.text('Antes'), findsOneWidget);
         expect(find.text('Después'), findsOneWidget);
         expect(find.text('Añadir foto'), findsOneWidget);
