@@ -385,6 +385,29 @@ class DocumentoService {
     await _col(casaId).doc(documentoId).delete();
   }
 
+  /// El profesional borra un documento que subió él (CEO, 2027-01-01:
+  /// documento equivocado, MB-12). Las reglas solo lo permiten si
+  /// `createdBy` es él y es de su trabajo. El archivo se borra solo si el
+  /// documento es manual: los de un cambio, un presupuesto o un pago
+  /// comparten la URL con ese registro y se quedarían sin foto. Un archivo
+  /// que no se pueda borrar (subidas antiguas sin autoría) no impide borrar
+  /// el documento.
+  static Future<void> eliminarDocumentoPropio(
+    String casaId,
+    Documento documento,
+  ) async {
+    await _col(casaId).doc(documento.id).delete();
+    if (documento.origen != OrigenDocumento.manual) return;
+    for (final url in [documento.url, ...documento.archivosAdicionales]) {
+      if (url.isEmpty) continue;
+      try {
+        await FirebaseStorage.instance.refFromURL(url).delete();
+      } catch (e, st) {
+        debugPrint('eliminarDocumentoPropio: archivo no borrado: $e\n$st');
+      }
+    }
+  }
+
   /// Heurística simple de duplicado (sección 10 del spec): mismo proveedor,
   /// mismo importe (±1 céntimo) y misma fecha exacta. No es infalible --
   /// solo evita el caso más común de volver a escanear la misma factura sin

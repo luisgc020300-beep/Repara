@@ -333,4 +333,25 @@ void main() {
       expect(registrados, isEmpty);
     });
   });
+
+  group('documentoSubidoPorMi (Pro solo elimina lo suyo)', () {
+    Documento doc(String? autor) => Documento(
+      id: 'd1',
+      url: '',
+      nombreArchivo: 'f.pdf',
+      tipo: TipoDocumento.otro,
+      createdBy: autor,
+    );
+
+    test('lo subió él: sí', () {
+      expect(documentoSubidoPorMi(doc('pro-1'), 'pro-1'), isTrue);
+    });
+
+    test('del propietario, sin autor o sin sesión: no', () {
+      expect(documentoSubidoPorMi(doc('dueno'), 'pro-1'), isFalse);
+      expect(documentoSubidoPorMi(doc(null), 'pro-1'), isFalse);
+      expect(documentoSubidoPorMi(doc('pro-1'), null), isFalse);
+      expect(documentoSubidoPorMi(doc('pro-1'), ''), isFalse);
+    });
+  });
 }

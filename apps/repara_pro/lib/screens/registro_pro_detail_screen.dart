@@ -1066,6 +1066,33 @@ class _FichaProState extends State<_FichaPro> {
     );
   }
 
+  /// Borra un documento que subió el propio profesional, con confirmación.
+  Future<void> _eliminarDocumento(BuildContext context, Documento d) async {
+    final confirmar = await AppDialog.confirmText(
+      context,
+      title: '¿Eliminar este documento?',
+      message:
+          'Tu cliente dejará de verlo. No cambia importes ni el trabajo.',
+      confirmLabel: 'Eliminar',
+    );
+    if (!confirmar || !context.mounted) return;
+    try {
+      await DocumentoService.eliminarDocumentoPropio(casaId, d);
+      if (context.mounted) {
+        AppError.showSuccess(context, 'Documento eliminado.');
+      }
+    } catch (e, st) {
+      if (context.mounted) {
+        AppError.show(
+          context,
+          'No se pudo eliminar el documento.',
+          error: e,
+          stackTrace: st,
+        );
+      }
+    }
+  }
+
   Widget _documentos(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1112,7 +1139,7 @@ class _FichaProState extends State<_FichaPro> {
             }
             // Cada fila abre la ficha del documento, solo lectura
             // (CEO, 2026-12-10: «una lista en la que no puedes
-            // entrar»). Pro nunca edita ni borra documentos.
+            // entrar»). Pro no edita documentos; solo borra los suyos.
             final miUid = DocumentoService.uidActual;
             return IosSection(
               rows: documentos.map((d) {
@@ -1154,6 +1181,19 @@ class _FichaProState extends State<_FichaPro> {
                         casaId: casaId,
                         subidoPor: subidoPor,
                         verificarAcceso: verificarAccesoDocumento,
+                        // Solo lo que subió él (documento equivocado,
+                        // CEO 2027-01-01); nunca lo del propietario.
+                        acciones: documentoSubidoPorMi(d, miUid)
+                            ? [
+                                AccionDocumento(
+                                  icono: Icons.delete_outline,
+                                  titulo: 'Eliminar',
+                                  destructiva: true,
+                                  alPulsar: () =>
+                                      _eliminarDocumento(context, d),
+                                ),
+                              ]
+                            : const [],
                       ),
                     ),
                   ),
