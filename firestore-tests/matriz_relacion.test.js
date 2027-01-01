@@ -63,12 +63,27 @@ describe('documentos: lectura por actor', () => {
 });
 
 describe('documentos: editar y borrar', () => {
+  // Cambio de producto aprobado por el CEO el 2027-01-01 (MB-12): el
+  // profesional ya puede BORRAR un documento que subió él a su trabajo.
+  // Editar sigue prohibido, y borrar los del dueño también.
   for (const uid of [PRO, OTRO, EXTRANO]) {
-    it(`DENY ${uid} edita o borra un documento (también el suyo)`, async () => {
+    it(`DENY ${uid} edita un documento (también el suyo)`, async () => {
       await assertFails(updateDoc(doc(como(uid), `casas/${CASA}/documentos/d-pro`), { importe: 1 }));
-      await assertFails(deleteDoc(doc(como(uid), `casas/${CASA}/documentos/d-pro`)));
     });
   }
+  for (const uid of [OTRO, EXTRANO]) {
+    it(`DENY ${uid} borra el documento del Pro`, async () => assertFails(deleteDoc(doc(como(uid), `casas/${CASA}/documentos/d-pro`))));
+  }
+  it('ALLOW Pro borra un documento que subió él a su trabajo', async () => assertSucceeds(
+    deleteDoc(doc(como(PRO), `casas/${CASA}/documentos/d-pro`))));
+  it('DENY Pro borra un documento del dueño', async () => assertFails(
+    deleteDoc(doc(como(PRO), `casas/${CASA}/documentos/d-dueno`))));
+  it('DENY Pro borra un documento suyo de un trabajo que ya no es suyo', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore(), RUTA_REG), { profesionalUid: OTRO });
+    });
+    await assertFails(deleteDoc(doc(como(PRO), `casas/${CASA}/documentos/d-pro`)));
+  });
   it('DENY Pro mueve su documento fuera del trabajo', async () => assertFails(
     updateDoc(doc(como(PRO), `casas/${CASA}/documentos/d-pro`), { registroId: null })));
   it('ALLOW miembro borra un documento del dueño', async () => assertSucceeds(
@@ -106,7 +121,26 @@ describe('valoraciones', () => {
   });
 });
 
+describe('valoraciones: lectura de otros', () => {
+  it('DENY consultar la valoración inexistente de otra persona', async () => {
+    await assertFails(getDoc(doc(como(EXTRANO), `valoraciones/${REG}_${DUENO}`)));
+  });
+  it('ALLOW el dueño lee su valoración ya creada; DENY un extraño', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), `valoraciones/${REG}_${DUENO}`), { propietarioUid: DUENO, profesionalUid: PRO, puntuacion: 5 });
+    });
+    await assertSucceeds(getDoc(doc(como(DUENO), `valoraciones/${REG}_${DUENO}`)));
+    await assertSucceeds(getDoc(doc(como(PRO), `valoraciones/${REG}_${DUENO}`)));
+    await assertFails(getDoc(doc(como(EXTRANO), `valoraciones/${REG}_${DUENO}`)));
+  });
+});
+
 describe('campos que deben ser del servidor', () => {
+  for (const [campo, valor] of [['fotosFinalizacion', ['x']], ['deshacerFinalizacion', null], ['casaId', 'otra']]) {
+    it(`DENY un miembro escribe «${campo}»`, async () => assertFails(updateDoc(doc(como(DUENO), RUTA_REG), { [campo]: valor })));
+  }
+  it('ALLOW un miembro sigue editando título y descripción', async () => assertSucceeds(
+    updateDoc(doc(como(DUENO), RUTA_REG), { titulo: 'Nuevo', descripcion: null })));
   // FALLO conocido: X7 (auditoría Firebase 2027-01-01)
   for (const [campo, valor] of [['esConProfesional', false], ['garantiaDeclaradaPor', { uid: PRO, nombre: 'x' }]]) {
     it(`DENY un miembro escribe «${campo}»`, async () => assertFails(updateDoc(doc(como(DUENO), RUTA_REG), { [campo]: valor })));
