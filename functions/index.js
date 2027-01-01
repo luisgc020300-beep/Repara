@@ -4142,6 +4142,7 @@ Devuelve EXCLUSIVAMENTE un objeto JSON con esta forma exacta, sin texto adiciona
   "garantiaTexto": "texto literal sobre garantía si aparece, o null",
   "observaciones": "cualquier detalle relevante que no encaje en los campos anteriores, o null",
   "elementoSugerido": "uno de los nombres EXACTOS de la lista de elementos, o null",
+  "elementoNuevo": {"nombre": "nombre corto del aparato o producto, p. ej. Altavoz", "marca": "marca o null", "modelo": "modelo o null"} o null,
   "proveedorSugerido": "uno de los nombres EXACTOS de la lista de contactos, o null",
   "confianza": "alta|media|baja",
   "titulo": "título breve (máximo 8 palabras) del trabajo o del cambio que describe el documento, o null",
@@ -4156,6 +4157,7 @@ Reglas estrictas:
 - "importe" es el total final del documento, no un subtotal.
 - La fecha es la del documento (emisión/factura), nunca la de hoy.
 - "elementoSugerido" debe ser EXACTAMENTE uno de los nombres de la lista de abajo, o null si ninguno encaja -- nunca inventes un nombre nuevo aquí.
+- "elementoNuevo" solo si el documento es una factura, ticket, garantía o manual de un aparato, mueble o producto concreto que NO está en la lista de elementos: su nombre corto en español (p. ej. "Altavoz", "Lavadora"), y marca y modelo solo si se leen. Si el documento no describe un producto concreto (luz, agua, seguro, contrato, un servicio sin aparato) o el producto ya está en la lista (entonces va en "elementoSugerido"), "elementoNuevo" es null.
 - "proveedorSugerido" debe ser EXACTAMENTE uno de los nombres de la lista de contactos de abajo, o null si ninguno encaja razonablemente o la lista está vacía -- nunca inventes un nombre nuevo aquí. Tolera diferencias pequeñas de mayúsculas, espacios o errores de OCR entre el "proveedor" que extraes del documento y el nombre del contacto, pero si dudas entre varios contactos o el parecido es solo superficial, usa null en vez de arriesgar una coincidencia equivocada -- "proveedor" (el texto libre) nunca depende de este campo, ya lo rellenas igual.
 - "confianza" baja significa que la imagen es difícil de leer o el documento es ambiguo.
 - "garantiaMeses" y "revisionMeses" solo si el documento los dice expresamente (p. ej. "garantía de 2 años" = 24, "revisión anual" = 12); si no aparecen, null.
@@ -4231,7 +4233,9 @@ Contactos ya guardados en esta casa: ${listaContactos.length ? listaContactos.jo
     // Solo se sanean los campos nuevos (lineas/titulo/descripcion/notas,
     // garantiaMeses/revisionMeses);
     // el resto llega igual que siempre (ver sugerencia_documento.js).
-    if (parsed) return { ok: true, sugerencia: sanearSugerenciaDocumento(parsed) };
+    if (parsed) {
+      return { ok: true, sugerencia: sanearSugerenciaDocumento(parsed, { elementos: listaElementos }) };
+    }
 
     // Si el modelo no devuelve JSON válido, no se revienta la función -- el
     // cliente cae al flujo de clasificación manual (ver estadoIA en

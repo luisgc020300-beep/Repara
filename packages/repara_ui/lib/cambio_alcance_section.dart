@@ -104,7 +104,7 @@ class CambiosAlcanceSection extends StatelessWidget {
               )
             else
               ...cambios.map(
-                (c) => _CambioCard(
+                (c) => CambioAlcanceCard(
                   casaId: casaId,
                   elementoId: elementoId,
                   registroId: registroId,
@@ -152,14 +152,17 @@ Future<void> mostrarFormularioCambio(
   );
 }
 
-class _CambioCard extends StatefulWidget {
-  const _CambioCard({
+/// Tarjeta de un cambio de presupuesto (pública desde el 2026-12-30: la
+/// pantalla Presupuestos de la ficha la abre como detalle).
+class CambioAlcanceCard extends StatefulWidget {
+  const CambioAlcanceCard({
     required this.casaId,
     required this.elementoId,
     required this.registroId,
     required this.cambio,
     required this.rol,
     this.registroCerrado = false,
+    super.key,
   });
 
   final String casaId;
@@ -170,10 +173,10 @@ class _CambioCard extends StatefulWidget {
   final bool registroCerrado;
 
   @override
-  State<_CambioCard> createState() => _CambioCardState();
+  State<CambioAlcanceCard> createState() => _CambioCardState();
 }
 
-class _CambioCardState extends State<_CambioCard> {
+class _CambioCardState extends State<CambioAlcanceCard> {
   // Mismo motivo que _PresupuestoCardState en presupuestos_section.dart: el
   // servidor ya bloquea una segunda respuesta (transacción con comprobación
   // de estado), pero sin este guard un doble toque en una conexión lenta

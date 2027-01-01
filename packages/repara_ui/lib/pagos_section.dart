@@ -57,6 +57,7 @@ class PagosSection extends StatelessWidget {
     required this.rol,
     this.verificarAcceso,
     this.onAnadirPago,
+    this.mostrarCabecera = true,
     super.key,
   });
 
@@ -69,6 +70,10 @@ class PagosSection extends StatelessWidget {
   final VerificarAccesoDocumento? verificarAcceso;
   final IniciarAnadirPago? onAnadirPago;
 
+  /// false en la pantalla Pagos de la ficha (2026-12-31): allí la cabecera
+  /// y el botón «+ Añadir pago» son los comunes de todas las cajas.
+  final bool mostrarCabecera;
+
   @override
   Widget build(BuildContext context) {
     final editable = rol == RolEnTrabajo.propietario;
@@ -80,6 +85,7 @@ class PagosSection extends StatelessWidget {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (mostrarCabecera)
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [

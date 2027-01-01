@@ -246,4 +246,53 @@ void main() {
       expect(fake.ultimaUrlLanzada, isNull);
     },
   );
+
+  // Revisión de usabilidad (2026-12-30): el recibo se lee desde quien
+  // mira -- el propietario paga, el profesional recibe.
+  group('etiqueta del importe', () {
+    Future<void> montar(
+      WidgetTester tester, {
+      required bool editable,
+      bool? vistaPagador,
+    }) => tester.pumpWidget(
+      envolver(
+        PagoDetailScreen(
+          casaId: _casaId,
+          elementoId: _elementoId,
+          registroId: _registroId,
+          registroTitulo: 'Caldera',
+          presupuesto: null,
+          editable: editable,
+          vistaPagador: vistaPagador,
+          pago: Pago(id: 'pago000001', fecha: DateTime(2026, 10, 1), importe: 120),
+        ),
+      ),
+    );
+
+    testWidgets('quien paga (Hogar, editable) lee «CANTIDAD PAGADA»', (
+      tester,
+    ) async {
+      await montar(tester, editable: true);
+      await tester.pumpAndSettle();
+      expect(find.text(textoCantidadPagada), findsOneWidget);
+      expect(find.text(textoCantidadRecibida), findsNothing);
+    });
+
+    testWidgets('Hogar en solo lectura también: «CANTIDAD PAGADA»', (
+      tester,
+    ) async {
+      await montar(tester, editable: false, vistaPagador: true);
+      await tester.pumpAndSettle();
+      expect(find.text(textoCantidadPagada), findsOneWidget);
+    });
+
+    testWidgets('quien cobra (Pro, solo lectura) lee «CANTIDAD RECIBIDA»', (
+      tester,
+    ) async {
+      await montar(tester, editable: false);
+      await tester.pumpAndSettle();
+      expect(find.text(textoCantidadRecibida), findsOneWidget);
+      expect(find.text(textoCantidadPagada), findsNothing);
+    });
+  });
 }

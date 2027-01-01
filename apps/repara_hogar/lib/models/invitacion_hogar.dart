@@ -27,13 +27,20 @@ class InvitacionHogar {
     required this.estado,
     this.descripcion,
     this.presupuestoEstimado,
+    this.fechaProgramada,
     this.createdAt,
   });
 
   final String id;
   final String titulo;
   final String? descripcion;
+  /// Importe que estimó el profesional: solo informativo, el propietario
+  /// no lo ha aprobado (ver BUG-01 en responderInvitacionHogar).
   final double? presupuestoEstimado;
+
+  /// Cita del trabajo si el profesional la tenía puesta (la copia
+  /// canjearCodigoInvitacionHogar desde el trabajo privado).
+  final DateTime? fechaProgramada;
   final String propietarioUid;
   final String profesionalUid;
   final String? profesionalNombre;
@@ -49,6 +56,10 @@ class InvitacionHogar {
       titulo: data['titulo'] as String? ?? '',
       descripcion: data['descripcion'] as String?,
       presupuestoEstimado: (data['presupuestoEstimado'] as num?)?.toDouble(),
+      fechaProgramada: switch (data['fechaProgramada']) {
+        final Timestamp t => t.toDate(),
+        _ => null,
+      },
       propietarioUid: data['propietarioUid'] as String? ?? '',
       profesionalUid: data['profesionalUid'] as String? ?? '',
       profesionalNombre: data['profesionalNombre'] as String?,

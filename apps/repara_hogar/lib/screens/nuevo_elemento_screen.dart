@@ -27,6 +27,7 @@ import 'package:repara_core/sugerencias_recientes.dart';
 import 'package:repara_ui/app_error.dart';
 import 'package:repara_ui/autocompletado_texto.dart';
 import 'package:repara_ui/confirmar_salida_formulario.dart';
+import 'package:repara_ui/nueva_habitacion_dialog.dart';
 import 'package:repara_ui/seccion_formulario.dart';
 
 class NuevoElementoScreen extends StatefulWidget {
@@ -77,6 +78,50 @@ class _NuevoElementoScreenState extends State<NuevoElementoScreen> {
   late DateTime? _garantiaHasta = widget.existente?.garantiaHasta;
   late String? _habitacionId =
       widget.existente?.habitacionId ?? widget.habitacionIdInicial;
+  // «+ Nueva habitación» sin salir de la pantalla (CEO, 2026-12-30): la
+  // creada se muestra elegida aunque el stream aún no la haya traído, y al
+  // cancelar o fallar el desplegable vuelve a la elección anterior.
+  Habitacion? _habitacionCreada;
+  int _reinicioUbicacion = 0;
+
+  Future<void> _nuevaHabitacion(List<Habitacion> existentes) async {
+    final nombre = await pedirNombreNuevaHabitacion(
+      context,
+      nombresExistentes: existentes.map((h) => h.nombre),
+    );
+    if (!mounted) return;
+    if (nombre == null) {
+      setState(() => _reinicioUbicacion++);
+      return;
+    }
+    try {
+      // Mismo orden que «Añadir habitación» de la pestaña Casa: al final.
+      final id = await HabitacionService.crear(
+        widget.casa.id,
+        nombre,
+        orden: existentes.length,
+      );
+      if (!mounted) return;
+      setState(() {
+        _habitacionCreada = Habitacion(
+          id: id,
+          nombre: nombre,
+          orden: existentes.length,
+        );
+        _habitacionId = id;
+        _reinicioUbicacion++;
+      });
+    } catch (e, st) {
+      if (!mounted) return;
+      setState(() => _reinicioUbicacion++);
+      AppError.show(
+        context,
+        'No se pudo crear la habitación. Inténtalo de nuevo.',
+        error: e,
+        stackTrace: st,
+      );
+    }
+  }
   bool _guardando = false;
   bool _sugiriendo = false;
   // Se pone a true justo antes del pop que sigue a un guardado con éxito --
@@ -346,9 +391,25 @@ class _NuevoElementoScreenState extends State<NuevoElementoScreen> {
                 StreamBuilder<List<Habitacion>>(
                   stream: HabitacionService.streamHabitaciones(widget.casa.id),
                   builder: (context, snapshot) {
-                    final habitaciones = snapshot.data ?? [];
+                    final creada = _habitacionCreada;
+                    final habitaciones = [
+                      ...?snapshot.data,
+                      if (creada != null &&
+                          !(snapshot.data ?? const <Habitacion>[]).any(
+                            (h) => h.id == creada.id,
+                          ))
+                        creada,
+                    ];
+                    final existe =
+                        _habitacionId == null ||
+                        habitaciones.any((h) => h.id == _habitacionId);
                     return DropdownButtonFormField<String?>(
-                      initialValue: _habitacionId,
+                      key: ValueKey(
+                        'ubicacion-$_reinicioUbicacion-'
+                        '${habitaciones.map((h) => h.id).join(',')}',
+                      ),
+                      initialValue: existe ? _habitacionId : null,
+                      isExpanded: true,
                       decoration: const InputDecoration(labelText: 'Ubicación'),
                       items: [
                         const DropdownMenuItem(
@@ -358,11 +419,21 @@ class _NuevoElementoScreenState extends State<NuevoElementoScreen> {
                         ...habitaciones.map(
                           (h) => DropdownMenuItem(
                             value: h.id,
-                            child: Text(h.nombre),
+                            child: Text(h.nombre, overflow: TextOverflow.ellipsis),
                           ),
                         ),
+                        const DropdownMenuItem(
+                          value: valorNuevaHabitacion,
+                          child: Text(textoNuevaHabitacion),
+                        ),
                       ],
-                      onChanged: (v) => setState(() => _habitacionId = v),
+                      onChanged: (v) {
+                        if (v == valorNuevaHabitacion) {
+                          _nuevaHabitacion(habitaciones);
+                          return;
+                        }
+                        setState(() => _habitacionId = v);
+                      },
                     );
                   },
                 ),

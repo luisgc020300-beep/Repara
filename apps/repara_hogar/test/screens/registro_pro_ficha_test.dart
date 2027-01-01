@@ -3,9 +3,10 @@
 // Ficha visual del trabajo con profesional (rediseño del CEO, 2026-12-21):
 // la actividad reciente sale de los mismos eventos del historial (con el
 // cierre sintetizado solo para registros antiguos), el resumen económico
-// hace las mismas cuentas que la antigua _TarjetaEconomica, el control
-// segmentado cambia de pestaña y la hoja «Añadir actualización» solo lanza
-// las acciones que se le pasan. Piezas sin Firebase: se montan sueltas.
+// hace las mismas cuentas que la antigua _TarjetaEconomica (ahora las
+// cifras de la pantalla principal, 2026-12-30), cada fila de actividad
+// lleva a su caja y la hoja «Añadir actualización» solo lanza las acciones
+// que se le pasan. Piezas sin Firebase: se montan sueltas.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -13,6 +14,9 @@ import 'package:repara_core/design_tokens.dart';
 import 'package:repara_core/historial_evento.dart';
 import 'package:repara_core/pago.dart';
 import 'package:repara_core/registro.dart';
+import 'package:repara_hogar/models/contacto.dart';
+import 'package:repara_hogar/screens/registro_detail_screen.dart'
+    show destinosHojaAnadirHogar, telefonoProfesionalHogar;
 import 'package:repara_hogar/screens/registro_pro/actividad_item.dart';
 import 'package:repara_hogar/screens/registro_pro/ficha_pro_widgets.dart';
 
@@ -102,74 +106,99 @@ void main() {
       expect(items.single.tono, TonoActividad.aviso);
     });
 
-    test('cita, pago y documento llevan a su pestaña; el resto no', () {
-      expect(pestanaDeActividad(CategoriaActividad.cita), PestanaFichaPro.citas);
-      expect(pestanaDeActividad(CategoriaActividad.pago), PestanaFichaPro.pagos);
-      expect(
-        pestanaDeActividad(CategoriaActividad.documento),
-        PestanaFichaPro.documentos,
+    test('el propietario lee «Queda por pagar», el profesional el cobro', () {
+      final hogar = construirActividad(
+        _registro(EstadoRegistro.pendientePago),
+        const [],
+        rol: RolEnTrabajo.propietario,
       );
-      expect(pestanaDeActividad(CategoriaActividad.presupuesto), isNull);
-      expect(pestanaDeActividad(CategoriaActividad.cambio), isNull);
-      // Presupuesto y cambios se pueden tocar: llevan a su sección.
+      expect(hogar.single.subtitulo, 'Queda por pagar');
+      final pro = construirActividad(
+        _registro(EstadoRegistro.pendientePago),
+        const [],
+      );
+      expect(pro.single.subtitulo, 'Pendiente de cobrar del todo');
+    });
+
+    test('presupuesto, cambio, cita, pago y documento llevan a su caja', () {
+      expect(
+        seccionDeActividad(CategoriaActividad.presupuesto),
+        SeccionFichaTrabajo.presupuestos,
+      );
+      expect(
+        seccionDeActividad(CategoriaActividad.cambio),
+        SeccionFichaTrabajo.presupuestos,
+      );
+      expect(
+        seccionDeActividad(CategoriaActividad.cita),
+        SeccionFichaTrabajo.citas,
+      );
+      expect(
+        seccionDeActividad(CategoriaActividad.pago),
+        SeccionFichaTrabajo.pagos,
+      );
+      expect(
+        seccionDeActividad(CategoriaActividad.documento),
+        SeccionFichaTrabajo.documentos,
+      );
+      expect(seccionDeActividad(CategoriaActividad.registro), isNull);
       expect(actividadNavegable(CategoriaActividad.cambio), isTrue);
       expect(actividadNavegable(CategoriaActividad.registro), isFalse);
     });
   });
 
-  group('ResumenEconomicoPro', () {
-    testWidgets('presupuesto, pagado y pendiente con las cuentas de siempre', (
+  // Las cifras de la pantalla principal «como antes» (CEO, 2026-12-31):
+  // la tarjeta de tres columnas, y solo con presupuesto aceptado.
+  group('CifrasFichaTrabajo', () {
+    testWidgets('Presupuesto / Pagado / Pendiente con las cuentas de siempre', (
       tester,
     ) async {
       await tester.pumpWidget(
-        _app(const ResumenEconomicoPro(presupuesto: 7861.67, pagado: 3661.67)),
+        _app(
+          const CifrasFichaTrabajo(
+            rol: RolEnTrabajo.propietario,
+            presupuesto: 7861.67,
+            pagado: 3661.67,
+          ),
+        ),
       );
       expect(find.text('Presupuesto'), findsOneWidget);
+      expect(find.text('Pagado'), findsOneWidget);
+      expect(find.text('Pendiente'), findsOneWidget);
       expect(find.text('7.861,67 €'), findsOneWidget);
       expect(find.text('3.661,67 €'), findsOneWidget);
-      expect(find.text('Pendiente'), findsOneWidget);
       expect(find.text('4.200,00 €'), findsOneWidget);
       expect(find.byType(LinearProgressIndicator), findsOneWidget);
     });
 
-    testWidgets('pagado del todo: «Completado» y sin barra', (tester) async {
+    testWidgets('sin presupuesto aceptado: una sola línea', (tester) async {
       await tester.pumpWidget(
-        _app(const ResumenEconomicoPro(presupuesto: 100, pagado: 120)),
+        _app(
+          const CifrasFichaTrabajo(
+            rol: RolEnTrabajo.propietario,
+            presupuesto: null,
+            pagado: 0,
+          ),
+        ),
       );
-      expect(find.text('Completado'), findsOneWidget);
-      expect(find.text('Pendiente'), findsNothing);
-      expect(find.byType(LinearProgressIndicator), findsNothing);
+      expect(find.text('Sin presupuesto todavía'), findsOneWidget);
+      expect(find.text('Pagado'), findsNothing);
     });
 
     testWidgets('se pinta en modo oscuro', (tester) async {
       await tester.pumpWidget(
         _app(
-          const ResumenEconomicoPro(presupuesto: 100, pagado: 20),
+          const CifrasFichaTrabajo(
+            rol: RolEnTrabajo.propietario,
+            presupuesto: 100,
+            pagado: 20,
+          ),
           tema: buildReparaDarkTheme(),
         ),
       );
       expect(tester.takeException(), isNull);
       expect(find.text('80,00 €'), findsOneWidget);
     });
-  });
-
-  testWidgets('el control segmentado avisa de la pestaña elegida', (
-    tester,
-  ) async {
-    PestanaFichaPro? elegida;
-    await tester.pumpWidget(
-      _app(
-        SegmentadoFichaPro(
-          seleccionada: PestanaFichaPro.actividad,
-          onCambiar: (p) => elegida = p,
-        ),
-      ),
-    );
-    for (final t in ['Actividad', 'Citas', 'Pagos', 'Documentos']) {
-      expect(find.text(t), findsOneWidget);
-    }
-    await tester.tap(find.text('Pagos'));
-    expect(elegida, PestanaFichaPro.pagos);
   });
 
   group('ActividadRecientePro', () {
@@ -274,5 +303,79 @@ void main() {
     await tester.pumpAndSettle();
     expect(lanzada, 'documento');
     expect(find.text('Añadir pago'), findsNothing);
+  });
+
+  // Información general (parte B, CEO 2026-12-30): Llamar / WhatsApp con el
+  // teléfono que el propietario ya tiene, nunca el de la ficha privada.
+  group('teléfono del profesional', () {
+    Registro conectado({List<ProfesionalRegistro> profesionales = const []}) =>
+        Registro(
+          id: 'r1',
+          elementoNombre: 'Grifo',
+          tipo: TipoRegistro.reparacion,
+          esConProfesional: true,
+          titulo: 'Grifo',
+          estado: EstadoRegistro.enCurso,
+          fecha: DateTime(2026, 12, 1),
+          profesionalUid: 'pro-1',
+          profesionales: profesionales,
+        );
+
+    test('el del contacto vinculado a su cuenta', () {
+      final telefono = telefonoProfesionalHogar(conectado(), const [
+        Contacto(
+          id: 'c0',
+          nombre: 'Otro',
+          telefono: '600000000',
+          tipo: TipoContacto.particular,
+        ),
+        Contacto(
+          id: 'c1',
+          nombre: 'Fontanería López',
+          telefono: '612 345 678',
+          tipo: TipoContacto.empresa,
+          profesionalUidVinculado: 'pro-1',
+        ),
+      ]);
+      expect(telefono, '612 345 678');
+    });
+
+    test('si no, el apuntado en el trabajo; si no, ninguno', () {
+      expect(
+        telefonoProfesionalHogar(
+          conectado(
+            profesionales: const [
+              ProfesionalRegistro(nombre: 'López', telefono: '699111222'),
+            ],
+          ),
+          const [],
+        ),
+        '699111222',
+      );
+      expect(telefonoProfesionalHogar(conectado(), const []), isNull);
+    });
+  });
+
+  // Una sola manera de añadir (CEO, 2026-12-31): el botón fijo y el botón
+  // de cada caja lanzan el mismo destino, que abre la misma función
+  // (_anadir en registro_detail_screen.dart).
+  group('botón fijo y botones de las cajas', () {
+    for (final conectado in [true, false]) {
+      test('lo que añade cada caja está en la hoja (conectado: $conectado)', () {
+        final hoja = destinosHojaAnadirHogar(conectado: conectado);
+        expect(hoja.toSet(), {
+          DestinoAnadir.pago,
+          DestinoAnadir.documento,
+          DestinoAnadir.foto,
+        });
+        for (final s in SeccionFichaTrabajo.values) {
+          final destino = destinoAnadirSeccion(s, RolEnTrabajo.propietario);
+          if (destino != null) expect(hoja, contains(destino), reason: s.name);
+        }
+        // Hogar nunca sube presupuestos ni citas desde la ficha.
+        expect(hoja, isNot(contains(DestinoAnadir.presupuesto)));
+        expect(hoja, isNot(contains(DestinoAnadir.cita)));
+      });
+    }
   });
 }

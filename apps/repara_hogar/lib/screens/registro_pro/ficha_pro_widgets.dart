@@ -21,6 +21,7 @@ class CabeceraTrabajoPro extends StatelessWidget {
     required this.registro,
     required this.menu,
     this.onElegirPortada,
+    this.soloFoto = false,
     super.key,
   });
 
@@ -28,6 +29,10 @@ class CabeceraTrabajoPro extends StatelessWidget {
   final Registro registro;
   final Widget menu;
   final VoidCallback? onElegirPortada;
+
+  /// Pantalla principal nueva (CEO, 2026-12-30): solo la foto, más baja;
+  /// título y estado van debajo (BloqueTituloFicha).
+  final bool soloFoto;
 
   static const double alturaExpandida = CabeceraTrabajo.alturaExpandida;
 
@@ -38,5 +43,9 @@ class CabeceraTrabajoPro extends StatelessWidget {
     menu: menu,
     fondoAsset: fondoCabeceraSegunTema(context),
     onElegirPortada: onElegirPortada,
+    soloFoto: soloFoto,
+    altura: soloFoto
+        ? CabeceraTrabajo.alturaSoloFoto
+        : CabeceraTrabajo.alturaExpandida,
   );
 }

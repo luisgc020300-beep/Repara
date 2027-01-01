@@ -61,6 +61,8 @@ Future<void> abrirDestinoNotificacionHogar(
           registroTitulo: registro.titulo,
           presupuesto: registro.presupuesto,
           editable: false,
+          // Lo ve el propietario: quien paga.
+          vistaPagador: true,
           pago: pago,
           verificarAcceso: verificarAccesoDocumento,
         ),
