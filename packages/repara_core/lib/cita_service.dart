@@ -111,7 +111,29 @@ class CitaService {
   static Future<void> actualizar(String citaId, Cita cita) async {
     final col = _col();
     if (col == null) return;
-    await col.doc(citaId).update(cita.toMap());
+    // toMap() omite los campos vacíos: sin esto, quitar la hora de fin, la
+    // descripción o el trabajo enlazado no los borraba (QA 2027-01-01, X8).
+    await col.doc(citaId).update(datosParaActualizarCita(cita));
+  }
+
+  /// Mapa de `update()` de una cita editada: lo que falte se borra.
+  @visibleForTesting
+  static Map<String, dynamic> datosParaActualizarCita(Cita cita) {
+    final datos = cita.toMap();
+    for (final clave in const [
+      'descripcion',
+      'horaFin',
+      'casaId',
+      'elementoId',
+      'registroId',
+      'registroTitulo',
+      'casaNombre',
+      'fechaPropuesta',
+      'horaFinPropuesta',
+    ]) {
+      datos.putIfAbsent(clave, () => FieldValue.delete());
+    }
+    return datos;
   }
 
   static Future<void> marcarCompletada(String citaId, bool completada) async {
@@ -159,6 +181,9 @@ class CitaService {
           'horaFin': FieldValue.delete(),
         'fechaPropuesta': FieldValue.delete(),
         'horaFinPropuesta': FieldValue.delete(),
+        // La fecha propuesta por el cliente lleva hora: una cita «todo el
+        // día» deja de serlo, o la hora aceptada desaparecía (MB-02).
+        'todoElDia': false,
         'estado': EstadoCita.confirmada.name,
       });
     } else {
