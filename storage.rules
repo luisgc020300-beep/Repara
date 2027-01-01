@@ -72,7 +72,7 @@ service firebase.storage {
     match /casas/{casaId}/documentos/porRegistro/{elementoId}/{registroId}/{allPaths=**} {
       allow read: if isMember(casaId) || esProfesionalDelRegistro(casaId, elementoId, registroId);
       allow create: if tamanoDocumentoValido() && (isMember(casaId)
-          || (esProfesionalDelRegistro(casaId, elementoId, registroId) && autoriaProValida()));
+          || (resource == null && esProfesionalDelRegistro(casaId, elementoId, registroId) && autoriaProValida()));
       allow update: if isMember(casaId) && tamanoDocumentoValido();
       allow delete: if isMember(casaId)
           || (esProfesionalDelRegistro(casaId, elementoId, registroId) && subidoPorMi());
@@ -83,7 +83,7 @@ service firebase.storage {
     match /casas/{casaId}/elementos/{elementoId}/registros/{registroId}/cambiosAlcance/{allPaths=**} {
       allow read: if isMember(casaId) || esProfesionalDelRegistro(casaId, elementoId, registroId);
       allow create: if tamanoDocumentoValido() && (isMember(casaId)
-          || (esProfesionalDelRegistro(casaId, elementoId, registroId) && autoriaProValida()));
+          || (resource == null && esProfesionalDelRegistro(casaId, elementoId, registroId) && autoriaProValida()));
       allow update: if isMember(casaId) && tamanoDocumentoValido();
       allow delete: if isMember(casaId)
           || (esProfesionalDelRegistro(casaId, elementoId, registroId) && subidoPorMi());
