@@ -19,6 +19,9 @@ import 'package:image_picker/image_picker.dart';
 import 'package:repara_core/analytics_service.dart';
 import 'package:repara_core/documento.dart';
 import 'package:repara_core/documento_service.dart';
+import 'package:repara_core/importe_entrada.dart';
+import 'package:repara_core/pago.dart';
+import 'package:repara_core/pago_service.dart';
 import 'package:repara_core/registro.dart';
 
 import 'package:repara_core/registro_service.dart';
@@ -28,6 +31,7 @@ import 'abrir_protegido.dart';
 import 'app_dialog.dart';
 import 'app_error.dart';
 import 'autocompletado_texto.dart';
+import 'importe_se_guardara.dart';
 import 'ios_list.dart';
 import 'nueva_habitacion_dialog.dart';
 import 'pago_detail_screen.dart';
@@ -1292,6 +1296,20 @@ class _RevisionDocumentoScreenState extends State<RevisionDocumentoScreen> {
   late final String? _registroId = widget.registroIdInicial;
   bool _guardando = false;
 
+  /// Errores de los importes al guardar: antes «1.200,50» se perdía sin
+  /// avisar (QA 2027-01-01, B-03).
+  final Map<TextEditingController, String?> _erroresImporte = {};
+
+  /// «¿Ya está pagada?» (QA 2027-01-01, B-04): una factura escaneada casi
+  /// siempre está pagada ya; antes el evento nacía «pendiente de pago» y le
+  /// decía al usuario que debía algo que ya había pagado. Sí por defecto.
+  bool _yaPagada = true;
+
+  /// Evento y elemento ya creados en un intento anterior que falló después
+  /// (p. ej. al subir el archivo): el reintento los reutiliza en vez de
+  /// duplicarlos (QA 2027-01-01, J-05).
+  String? _registroCreadoEnIntento;
+
   // Crear elemento (auditoría de producto, octubre 2026; CEO 2026-12-30):
   // si la IA lee en el documento un aparato que no está en la casa
   // (elementoNuevo), o se llegó para crear un elemento, se ofrece crearlo
@@ -1367,7 +1385,7 @@ class _RevisionDocumentoScreenState extends State<RevisionDocumentoScreen> {
   static const _valorCrearElemento = '__crear_elemento_nuevo__';
 
   static String _formatoImporte(double? v) =>
-      v == null ? '' : v.toStringAsFixed(2).replaceAll('.', ',');
+      v == null ? '' : importeParaEditar(v);
 
   static String? _buscarIdPorNombre(
     List<ElementoResumen> lista,
@@ -1478,13 +1496,41 @@ class _RevisionDocumentoScreenState extends State<RevisionDocumentoScreen> {
     });
   }
 
-  double? get _importe =>
-      double.tryParse(_importeCtrl.text.replaceAll(',', '.'));
+  double? get _importe => importeDe(_importeCtrl.text);
+
+  /// Se creará un evento nuevo al guardar (documento sin evento, pero con
+  /// elemento): es cuando tiene sentido preguntar si ya está pagada.
+  bool get _creaEventoNuevo =>
+      _registroId == null && (_elementoId != null || _crearElementoNuevo);
+
+  bool get _preguntarSiPagada =>
+      _creaEventoNuevo &&
+      (_tipo == TipoDocumento.factura ||
+          _tipo == TipoDocumento.justificante) &&
+      (_importe ?? 0) > 0;
+
+  bool _validarImportes() {
+    var ok = true;
+    setState(() {
+      for (final c in [_baseCtrl, _impuestosCtrl, _importeCtrl]) {
+        _erroresImporte[c] = validarImporte(c.text);
+        if (_erroresImporte[c] != null) ok = false;
+      }
+    });
+    return ok;
+  }
+
+  void _limpiarErrorImporte(TextEditingController c) {
+    if (_erroresImporte[c] != null) {
+      setState(() => _erroresImporte[c] = null);
+    }
+  }
   String? get _proveedor =>
       _proveedorCtrl.text.trim().isEmpty ? null : _proveedorCtrl.text.trim();
 
   Future<void> _guardar({required bool comoBorrador}) async {
     if (_guardando) return;
+    if (!_validarImportes()) return;
     // Con «crear elemento nuevo» abierto, hace falta el nombre (para no
     // crear nada, «No crear, elegir uno que ya existe»).
     if (_crearElementoNuevo && _nuevoElementoNombreCtrl.text.trim().isEmpty) {
@@ -1555,6 +1601,8 @@ class _RevisionDocumentoScreenState extends State<RevisionDocumentoScreen> {
             profesionalNombre: _proveedor,
           ),
         );
+        // Ya existe: si algo falla después, el reintento no lo duplica.
+        _crearElementoNuevo = false;
       }
 
       final urls = <String>[];
@@ -1577,9 +1625,10 @@ class _RevisionDocumentoScreenState extends State<RevisionDocumentoScreen> {
       // quede reflejado en el historial del elemento (octubre 2026, fusión
       // Elemento/Trabajo/Evento). Un documento sin elemento sigue sin tener
       // registro -- se archiva igualmente en Documentos, sin historial.
-      String? registroId = _registroId;
+      String? registroId = _registroId ?? _registroCreadoEnIntento;
       final crearRegistroNuevo =
           !comoBorrador && registroId == null && _elementoId != null;
+      final registrarPago = crearRegistroNuevo && _preguntarSiPagada && _yaPagada;
       if (crearRegistroNuevo) {
         registroId = await RegistroService.crear(
           widget.casaId,
@@ -1603,6 +1652,7 @@ class _RevisionDocumentoScreenState extends State<RevisionDocumentoScreen> {
           ),
           createdBy: uid,
         );
+        _registroCreadoEnIntento = registroId;
       }
 
       final documento = Documento(
@@ -1623,8 +1673,8 @@ class _RevisionDocumentoScreenState extends State<RevisionDocumentoScreen> {
             : _numeroCtrl.text.trim(),
         fechaVencimiento: _fechaVencimiento,
         nifCif: _nifCtrl.text.trim().isEmpty ? null : _nifCtrl.text.trim(),
-        baseImponible: double.tryParse(_baseCtrl.text.replaceAll(',', '.')),
-        impuestos: double.tryParse(_impuestosCtrl.text.replaceAll(',', '.')),
+        baseImponible: importeDe(_baseCtrl.text),
+        impuestos: importeDe(_impuestosCtrl.text),
         descripcionTrabajo: _descripcionCtrl.text.trim().isEmpty
             ? null
             : _descripcionCtrl.text.trim(),
@@ -1661,11 +1711,39 @@ class _RevisionDocumentoScreenState extends State<RevisionDocumentoScreen> {
         );
       }
 
+      // Factura ya pagada (B-04): se registra su pago, con la propia
+      // factura como comprobante. El servidor pasa el evento a terminado.
+      // Si falla, el documento ya está guardado: se avisa, sin deshacer.
+      var pagoFallido = false;
+      if (registrarPago) {
+        try {
+          await PagoService.crear(
+            widget.casaId,
+            _elementoId!,
+            registroId!,
+            Pago(
+              id: '',
+              fecha: _fechaPagoFactura(_fecha),
+              importe: _importe!,
+              concepto: nombreTipoDocumento(_tipo),
+              comprobante: urls.isEmpty ? null : urls.first,
+            ),
+            clientRequestId: 'factura-$documentoId',
+          );
+        } catch (e, st) {
+          AppError.registrar(e, st);
+          pagoFallido = true;
+        }
+      }
+
       if (mounted) {
         AppError.showSuccess(
           context,
           comoBorrador
               ? 'Guardado como borrador.'
+              : pagoFallido
+              ? 'Documento guardado, pero no se pudo apuntar el pago. '
+                    'Apúntalo desde el evento.'
               : 'Documento archivado en el historial.',
         );
         Navigator.pop<DocumentoGuardado>(context, (
@@ -2017,8 +2095,11 @@ class _RevisionDocumentoScreenState extends State<RevisionDocumentoScreen> {
                         keyboardType: const TextInputType.numberWithOptions(
                           decimal: true,
                         ),
-                        decoration: const InputDecoration(
+                        onChanged: (_) => _limpiarErrorImporte(_baseCtrl),
+                        decoration: InputDecoration(
                           labelText: 'Base imponible (€)',
+                          errorText: _erroresImporte[_baseCtrl],
+                          errorMaxLines: 3,
                         ),
                       ),
                     ),
@@ -2029,8 +2110,11 @@ class _RevisionDocumentoScreenState extends State<RevisionDocumentoScreen> {
                         keyboardType: const TextInputType.numberWithOptions(
                           decimal: true,
                         ),
-                        decoration: const InputDecoration(
+                        onChanged: (_) => _limpiarErrorImporte(_impuestosCtrl),
+                        decoration: InputDecoration(
                           labelText: 'Impuestos (€)',
+                          errorText: _erroresImporte[_impuestosCtrl],
+                          errorMaxLines: 3,
                         ),
                       ),
                     ),
@@ -2043,10 +2127,31 @@ class _RevisionDocumentoScreenState extends State<RevisionDocumentoScreen> {
                     decimal: true,
                   ),
                   style: const TextStyle(fontWeight: FontWeight.w700),
-                  decoration: const InputDecoration(
+                  onChanged: (_) {
+                    _limpiarErrorImporte(_importeCtrl);
+                    // Para mostrar u ocultar «¿Ya está pagada?».
+                    setState(() {});
+                  },
+                  decoration: InputDecoration(
                     labelText: 'Importe total (€)',
+                    errorText: _erroresImporte[_importeCtrl],
+                    errorMaxLines: 2,
                   ),
                 ),
+                ImporteSeGuardara(controller: _importeCtrl),
+                if (_preguntarSiPagada)
+                  SwitchListTile(
+                    key: const ValueKey('documento-ya-pagada'),
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('¿Ya está pagada?'),
+                    subtitle: Text(
+                      _yaPagada
+                          ? 'Se apuntará el pago y no quedará nada pendiente.'
+                          : 'Quedará pendiente de pago.',
+                    ),
+                    value: _yaPagada,
+                    onChanged: (v) => setState(() => _yaPagada = v),
+                  ),
               ],
             ),
             const SizedBox(height: ReparaSpace.s4),
@@ -2315,4 +2420,12 @@ Future<List<String>?> elegirYSubirArchivosAdjuntos(
     );
   }
   return urls;
+}
+
+/// Fecha del pago de una factura ya pagada: la de la factura, pero nunca
+/// futura (el pago ya se hizo).
+DateTime _fechaPagoFactura(DateTime? fechaFactura) {
+  final ahora = DateTime.now();
+  if (fechaFactura == null || fechaFactura.isAfter(ahora)) return ahora;
+  return fechaFactura;
 }
