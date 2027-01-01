@@ -1004,6 +1004,141 @@ exports.cancelarInvitacion = onCall({ region: REGION }, async (request) => {
   return { ok: true };
 });
 
+// -----------------------------------------------------------------------------
+// 3d-bis. QUITAR AL PROFESIONAL DE UN TRABAJO (CEO, 2027-01-01; MB-09 de la
+// matriz QA): un miembro de la casa quita a un profesional que ya aceptó
+// (p. ej. se equivocó de persona), SOLO si ese profesional todavía no ha
+// enviado ningún presupuesto (ni pendiente ni aceptado). Admin SDK porque
+// profesionalUid nunca lo escribe un cliente (ver firestore.rules).
+// Efectos: se quita profesionalUid (y el nombre que puso la aceptación),
+// se anulan sus borradores y cambios pendientes, queda en el historial, se
+// recalculan sus claims (pierde el acceso a archivos) y se le avisa. El
+// trigger onRegistroProBorradoQuitaRef quita el trabajo de su lista, el
+// vínculo de su trabajo privado y descomparte sus citas de este trabajo.
+// -----------------------------------------------------------------------------
+const MOTIVO_PROFESIONAL_QUITADO = 'Se ha quitado al profesional del trabajo';
+
+exports.quitarProfesionalTrabajo = onCall({ region: REGION }, async (request) => {
+  if (!request.auth) throw new HttpsError('unauthenticated', 'Debes estar autenticado.');
+  const uid = request.auth.uid;
+  const { casaId, elementoId, registroId } = request.data || {};
+  if (!casaId || !elementoId || !registroId) throw new HttpsError('invalid-argument', 'Faltan datos.');
+  if (!(await esMiembroCasa(casaId, uid))) throw new HttpsError('permission-denied', 'No perteneces a esa casa.');
+
+  const regRef = registroRef(casaId, elementoId, registroId);
+  const casaRef = db.collection('casas').doc(casaId);
+  const resultado = await db.runTransaction(async (tx) => {
+    const [snap, presupuestosSnap, cambiosSnap, casaSnap] = await Promise.all([
+      tx.get(regRef),
+      tx.get(regRef.collection('presupuestos')),
+      tx.get(regRef.collection('cambiosAlcance').where('estado', '==', 'pendiente')),
+      tx.get(casaRef),
+    ]);
+    if (!snap.exists) throw new HttpsError('not-found', 'El registro no existe.');
+    const data = snap.data();
+    const profesionalUid = data.profesionalUid;
+    if (!profesionalUid) throw new HttpsError('failed-precondition', 'Este trabajo no tiene ningún profesional asignado.');
+    if (estadoControlado(data.estado)) {
+      throw new HttpsError('failed-precondition', 'Este trabajo ya está terminado o pendiente de confirmar. No se puede quitar al profesional.');
+    }
+    const yaEnvio = data.presupuestoAceptadoId != null || presupuestosSnap.docs.some((d) => {
+      const p = d.data();
+      return p.estado === 'aceptado' || (p.estado === 'enviado' && p.creadoPorUid === profesionalUid);
+    });
+    if (yaEnvio) throw new HttpsError('failed-precondition', 'Este profesional ya ha enviado un presupuesto');
+
+    const borradores = { docs: presupuestosSnap.docs.filter((d) => d.data().estado === 'borrador') };
+    anularDeProfesional(tx, regRef, borradores, cambiosSnap, profesionalUid, uid, MOTIVO_PROFESIONAL_QUITADO);
+    tx.update(regRef, { profesionalUid: FieldValue.delete(), profesionalNombre: FieldValue.delete() });
+    registrarHistorial(regRef, {
+      tx, actorUid: uid, actorNombre: nombreActorPropietario(casaSnap.data(), uid), entidad: 'registro', entidadId: registroId,
+      accion: 'profesionalQuitado', motivo: MOTIVO_PROFESIONAL_QUITADO,
+    });
+    return { profesionalUid, titulo: data.titulo || '' };
+  });
+
+  try {
+    await sincronizarClaimsUid(resultado.profesionalUid);
+  } catch (e) {
+    // El acceso en Firestore ya se ha cortado (profesionalUid); las claims
+    // se recalculan también en su próximo arranque.
+    console.error('quitarProfesionalTrabajo: no se pudieron recalcular las claims', e);
+  }
+  await crearNotificacion(resultado.profesionalUid, 'trabajo_profesional_quitado',
+    'Ya no estás en este trabajo',
+    `Tu cliente te ha quitado de "${resultado.titulo || 'un trabajo'}" en REPARA.`,
+    {});
+  return { ok: true };
+});
+
+// -----------------------------------------------------------------------------
+// 3d-ter. SALIR DE UNA CASA / QUITAR A UN MIEMBRO (CEO, 2027-01-01; MB-10):
+// sin esto un propietario con más miembros no podía eliminar su cuenta
+// (requisito de Google Play). members solo lo escriben Cloud Functions.
+// - salirDeCasa: cualquier miembro que NO sea el propietario.
+// - quitarMiembroCasa: solo el propietario, a otro miembro.
+// Las dos quitan al miembro de members/memberProfiles, de su casaIds (y
+// de activeCasaId si era esa) y recalculan sus claims (deja de ver los
+// archivos de la casa). Transacción sobre el documento de la casa, el
+// mismo que leen joinCasa y eliminarCuenta.
+// -----------------------------------------------------------------------------
+async function quitarMiembroDeCasa(casaId, miembroUid, validar) {
+  const casaRef = db.collection('casas').doc(casaId);
+  const userRef = db.collection('users').doc(miembroUid);
+  const casa = await db.runTransaction(async (tx) => {
+    const [casaSnap, userSnap] = await Promise.all([tx.get(casaRef), tx.get(userRef)]);
+    if (!casaSnap.exists) throw new HttpsError('not-found', 'Esa casa ya no existe.');
+    const data = casaSnap.data();
+    validar(data);
+    tx.update(casaRef, {
+      members: FieldValue.arrayRemove(miembroUid),
+      [`memberProfiles.${miembroUid}`]: FieldValue.delete(),
+    });
+    if (userSnap.exists) {
+      const restantes = (userSnap.data().casaIds || []).filter((id) => id !== casaId);
+      const cambiosUsuario = { casaIds: FieldValue.arrayRemove(casaId) };
+      if (userSnap.data().activeCasaId === casaId) {
+        cambiosUsuario.activeCasaId = restantes.length > 0 ? restantes[0] : FieldValue.delete();
+      }
+      tx.update(userRef, cambiosUsuario);
+    }
+    return data;
+  });
+  await sincronizarClaimsUid(miembroUid);
+  return casa;
+}
+
+exports.salirDeCasa = onCall({ region: REGION }, async (request) => {
+  if (!request.auth) throw new HttpsError('unauthenticated', 'Debes estar autenticado.');
+  const uid = request.auth.uid;
+  const { casaId } = request.data || {};
+  if (!casaId || typeof casaId !== 'string') throw new HttpsError('invalid-argument', 'Falta la casa.');
+  await quitarMiembroDeCasa(casaId, uid, (casa) => {
+    if (!(casa.members || []).includes(uid)) throw new HttpsError('permission-denied', 'No perteneces a esa casa.');
+    if (casa.ownerUid === uid) {
+      throw new HttpsError('failed-precondition', 'Eres el propietario de esta casa, así que no puedes salir de ella. Quita antes a los demás miembros si quieres eliminar tu cuenta.');
+    }
+  });
+  return { ok: true };
+});
+
+exports.quitarMiembroCasa = onCall({ region: REGION }, async (request) => {
+  if (!request.auth) throw new HttpsError('unauthenticated', 'Debes estar autenticado.');
+  const uid = request.auth.uid;
+  const { casaId, uid: miembroUid } = request.data || {};
+  if (!casaId || typeof casaId !== 'string' || !miembroUid || typeof miembroUid !== 'string') {
+    throw new HttpsError('invalid-argument', 'Faltan datos.');
+  }
+  if (miembroUid === uid) throw new HttpsError('invalid-argument', 'No puedes quitarte a ti mismo de tu casa.');
+  const casa = await quitarMiembroDeCasa(casaId, miembroUid, (c) => {
+    if (c.ownerUid !== uid) throw new HttpsError('permission-denied', 'Solo el propietario puede quitar miembros.');
+    if (!(c.members || []).includes(miembroUid)) throw new HttpsError('not-found', 'Esa persona ya no es miembro de la casa.');
+  });
+  await crearNotificacion(miembroUid, 'miembro_quitado_casa', 'Ya no eres miembro de una casa',
+    `El propietario te ha quitado de "${casa.nombre || 'una casa'}".`, {});
+  return { ok: true };
+});
+
 // =============================================================================
 // VINCULAR UN TRABAJO/CLIENTE PRIVADO DEL PROFESIONAL A UNA CUENTA REAL DE
 // REPARA HOGAR (Fase 2, noviembre 2026). Espejo exacto de la invitación de
@@ -1836,6 +1971,10 @@ const CATEGORIA_POR_TIPO = {
   invitacion_hogar_rechazada: 'seguridad',
   // MB-05 (QA 2027-01-01): el cliente ha canjeado el código del profesional.
   invitacion_hogar_canjeada: 'seguridad',
+  // CEO 2027-01-01: quitar al profesional de un trabajo (aviso PARA él) y
+  // quitar a un miembro de la casa (aviso para ese miembro).
+  trabajo_profesional_quitado: 'seguridad',
+  miembro_quitado_casa: 'seguridad',
   // Avisos inteligentes (sistema de notificaciones activas, noviembre
   // 2026): garantías/mantenimiento son categorías nuevas y propias;
   // "trabajo_saldo_actualizado" cae en "pagos" -- es un cambio económico
@@ -1852,6 +1991,7 @@ const CATEGORIA_POR_TIPO = {
 const TIPOS_OBLIGATORIOS = new Set([
   'invitacion_aceptada', 'invitacion_rechazada', 'invitacion_recibida',
   'invitacion_hogar_recibida', 'invitacion_hogar_aceptada', 'invitacion_hogar_rechazada',
+  'trabajo_profesional_quitado', 'miembro_quitado_casa',
 ]);
 
 async function crearNotificacion(uid, tipo, titulo, cuerpo, extra) {
