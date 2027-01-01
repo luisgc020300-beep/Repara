@@ -94,6 +94,13 @@ bool puedeQuitarProfesional(Registro registro, List<Presupuesto> presupuestos) {
 
 const textoQuitarProfesional = 'Quitar profesional';
 
+/// «Invitación enviada a x@y.com»; sin correo (por teléfono o desde
+/// Cercanos) salía «Invitación enviada a » en blanco (QA 2027-01-01, MB-08).
+String textoInvitacionEnviada(String? destinatario) {
+  final d = destinatario?.trim() ?? '';
+  return d.isEmpty ? 'Invitación enviada' : 'Invitación enviada a $d';
+}
+
 /// Pregunta de «Quitar profesional».
 String preguntaQuitarProfesional(String nombre) =>
     '¿Quitar a $nombre de este trabajo? Dejará de verlo.';
@@ -3016,7 +3023,7 @@ class _SeccionInvitarProfesionalState
               IosRow(
                 icon: Icons.hourglass_top_outlined,
                 iconColor: context.colors.warning,
-                title: 'Invitación enviada a ${invitacion.profesionalEmail}',
+                title: textoInvitacionEnviada(invitacion.profesionalEmail),
                 subtitle: 'Esperando respuesta',
                 showChevron: false,
                 trailing: _cancelando

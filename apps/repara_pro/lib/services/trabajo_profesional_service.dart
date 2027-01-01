@@ -82,7 +82,25 @@ class TrabajoProfesionalService {
   ) async {
     final col = _col();
     if (col == null) return;
-    await col.doc(trabajoId).update(trabajo.toMap());
+    await col.doc(trabajoId).update(datosParaActualizarTrabajo(trabajo));
+  }
+
+  /// toMap() omite lo vacío: al editar, vaciar la descripción, el importe,
+  /// la dirección o la fecha no los borraba (QA 2027-01-01, X8).
+  @visibleForTesting
+  static Map<String, dynamic> datosParaActualizarTrabajo(
+    TrabajoProfesional trabajo,
+  ) {
+    final datos = trabajo.toMap();
+    for (final clave in const [
+      'descripcion',
+      'presupuestoEstimado',
+      'direccionIntervencion',
+      'fechaProgramada',
+    ]) {
+      datos.putIfAbsent(clave, () => FieldValue.delete());
+    }
+    return datos;
   }
 
   static Future<void> actualizarEstado(

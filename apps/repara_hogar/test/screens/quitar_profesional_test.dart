@@ -73,4 +73,10 @@ void main() {
       '¿Quitar a Fontanería López de este trabajo? Dejará de verlo.',
     );
   });
+
+  test('MB-08: sin correo no queda «Invitación enviada a » en blanco', () {
+    expect(textoInvitacionEnviada('pro@x.es'), 'Invitación enviada a pro@x.es');
+    expect(textoInvitacionEnviada(''), 'Invitación enviada');
+    expect(textoInvitacionEnviada(null), 'Invitación enviada');
+  });
 }
