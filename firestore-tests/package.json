@@ -3,7 +3,7 @@
   "private": true,
   "description": "Tests de seguridad de firestore.rules y storage.rules contra el emulador (Firebase Emulator Suite) -- auditoría de seguridad, octubre 2026. Nunca se ejecutan contra el proyecto real.",
   "scripts": {
-    "test": "node --test rules.test.js storage.test.js",
+    "test": "node --test rules.test.js storage.test.js matriz_dinero.test.js matriz_relacion.test.js matriz_relacion_storage.test.js",
     "test:emulator": "firebase emulators:exec --project repara-test --only firestore,storage \"npm test\" --config ../firebase.json"
   },
   "devDependencies": {
