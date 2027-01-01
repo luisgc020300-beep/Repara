@@ -1711,6 +1711,10 @@ const CATEGORIA_POR_TIPO = {
   cita_rechazada: 'citas',
   cita_contrapropuesta: 'citas',
   cita_contrapropuesta_rechazada: 'citas',
+  // B1: el profesional acepta la contrapropuesta -> aviso a la casa.
+  cita_contrapropuesta_aceptada: 'citas',
+  // MB-11: valoración nueva -> aviso al profesional.
+  valoracion_recibida: 'cambios',
   documento_anadido_cliente: 'documentos',
   documento_anadido_profesional: 'documentos',
   invitacion_aceptada: 'seguridad',
@@ -3632,7 +3636,7 @@ exports.crearValoracion = onCall({ region: REGION }, async (request) => {
   const comentarioLimpio = typeof comentario === 'string' && comentario.trim() ? comentario.trim().slice(0, 500) : null;
   const valRef = db.collection('valoraciones').doc(`${registroId}_${uid}`);
 
-  await db.runTransaction(async (tx) => {
+  const valorado = await db.runTransaction(async (tx) => {
     const [valSnap, regSnap] = await Promise.all([tx.get(valRef), tx.get(registroRef(casaId, elementoId, registroId))]);
     if (valSnap.exists) throw new HttpsError('already-exists', 'Ya has valorado este trabajo.');
     if (!regSnap.exists) throw new HttpsError('not-found', 'El registro ya no existe.');
@@ -3669,7 +3673,15 @@ exports.crearValoracion = onCall({ region: REGION }, async (request) => {
       sumaPuntuaciones: FieldValue.increment(puntuacion),
       numValoraciones: FieldValue.increment(1),
     }, { merge: true });
+    return { profesionalUid, titulo: registro.titulo || '' };
   });
+
+  // MB-11 (QA 2027-01-01): el profesional no se enteraba de una valoración
+  // nueva. Sin el comentario ni datos de la vivienda: solo el trabajo, que
+  // ya conoce, y la puntuación (la ve igual en «Mi reputación»).
+  await crearNotificacion(valorado.profesionalUid, 'valoracion_recibida', 'Nueva valoración',
+    `Te han valorado "${valorado.titulo}" con ${puntuacion} ${puntuacion === 1 ? 'estrella' : 'estrellas'}.`,
+    { casaId, elementoId, registroId });
 
   return { ok: true };
 });
@@ -3952,6 +3964,16 @@ exports.onDocumentoCreado = onDocumentCreated(
 // a los cambios de `estado` que produce cualquiera de los dos caminos,
 // igual que ya reaccionaba a `compartida`/`fecha`/`horaFin`/`titulo`.
 // =============================================================================
+// M6 (auditoría Firebase 2027-01-01): una cita solo vale para la casa si la
+// escribió el profesional asignado a ese trabajo -- si no, es una cita
+// escrita con ids ajenos y el propietario no debe poder «responderla».
+async function comprobarCitaDelProfesionalDelTrabajo(tx, cita, profesionalUid) {
+  const regSnap = await tx.get(registroRef(cita.casaId, cita.elementoId, cita.registroId));
+  if (!regSnap.exists || regSnap.data().profesionalUid !== profesionalUid) {
+    throw new HttpsError('permission-denied', 'Esta cita no está compartida contigo.');
+  }
+}
+
 exports.responderCitaPropietario = onCall({ region: REGION }, async (request) => {
   if (!request.auth) throw new HttpsError('unauthenticated', 'Debes estar autenticado.');
   const uid = request.auth.uid;
@@ -3969,6 +3991,7 @@ exports.responderCitaPropietario = onCall({ region: REGION }, async (request) =>
       throw new HttpsError('permission-denied', 'Esta cita no está compartida contigo.');
     }
     if (!(await esMiembroCasa(c.casaId, uid))) throw new HttpsError('permission-denied', 'No perteneces a esa casa.');
+    await comprobarCitaDelProfesionalDelTrabajo(tx, c, profesionalUid);
     const estadoActual = c.estado || 'confirmada';
     if (estadoActual !== 'pendienteConfirmacion') throw new HttpsError('failed-precondition', 'Esta cita ya se respondió.');
     const nuevoEstado = respuesta === 'confirmar' ? 'confirmada' : 'rechazada';
@@ -4017,6 +4040,7 @@ exports.proponerOtraFechaCita = onCall({ region: REGION }, async (request) => {
       throw new HttpsError('permission-denied', 'Esta cita no está compartida contigo.');
     }
     if (!(await esMiembroCasa(c.casaId, uid))) throw new HttpsError('permission-denied', 'No perteneces a esa casa.');
+    await comprobarCitaDelProfesionalDelTrabajo(tx, c, profesionalUid);
     const estadoActual = c.estado || 'confirmada';
     if (estadoActual !== 'pendienteConfirmacion') throw new HttpsError('failed-precondition', 'Esta cita ya se respondió, o ya hay una contrapropuesta esperando respuesta.');
     tx.update(ref, {
@@ -4064,9 +4088,18 @@ exports.onCitaEscrita = onDocumentWritten(
     let accion;
     const estadoAntes = before?.estado || 'confirmada';
     const estadoAhora = after?.estado || 'confirmada';
+    const mismaFechaYTitulo = (a, b) => a && b
+      && (a.fecha?.toMillis?.() ?? null) === (b.fecha?.toMillis?.() ?? null)
+      && (a.horaFin?.toMillis?.() ?? null) === (b.horaFin?.toMillis?.() ?? null)
+      && a.titulo === b.titulo;
     if (compartidaAntes && compartidaAhora && estadoAntes === 'contrapropuestaPropietario' && estadoAhora === 'confirmada') {
       accion = 'confirmada';
-    } else if (compartidaAntes && compartidaAhora && estadoAntes === 'contrapropuestaPropietario' && estadoAhora === 'pendienteConfirmacion') {
+    } else if (compartidaAntes && compartidaAhora && estadoAntes === 'contrapropuestaPropietario' && estadoAhora === 'pendienteConfirmacion'
+        && mismaFechaYTitulo(before, after)) {
+      // MB-04 (QA 2027-01-01): solo es «no ha aceptado tu propuesta» si el
+      // profesional no ha cambiado la fecha ni el título; si los cambia
+      // (editor de Pro), es una cita modificada y el cliente debe ver la
+      // fecha nueva (rama de abajo).
       accion = 'contrapropuestaRechazada';
     } else if (!compartidaAntes && compartidaAhora) accion = 'creada';
     else if (compartidaAntes && !compartidaAhora) accion = 'cancelada';
@@ -4086,6 +4119,14 @@ exports.onCitaEscrita = onDocumentWritten(
 
     const datos = compartidaAhora ? after : before;
     const regRef = registroRef(datos.casaId, datos.elementoId, datos.registroId);
+    // M6 (auditoría Firebase 2027-01-01): la agenda es de escritura libre
+    // para su dueño, así que cualquiera podía crear una cita con los ids de
+    // una casa ajena y mandar avisos (con su texto) e historial a esa casa.
+    // Solo actúa si quien escribe es el profesional asignado a ese trabajo.
+    // También corta si el trabajo o la vivienda ya no existen (MB-14/M3: al
+    // descompartir citas de una vivienda borrada no se recrea nada).
+    const regSnap = await regRef.get();
+    if (!regSnap.exists || regSnap.data().profesionalUid !== profesionalUid) return;
     const actorNombre = await nombreActorProfesional(profesionalUid);
     await registrarHistorial(regRef, {
       actorUid: profesionalUid, actorNombre, entidad: 'cita', entidadId: citaId, accion,
@@ -4100,7 +4141,11 @@ exports.onCitaEscrita = onDocumentWritten(
       creada: 'cita_creada',
       modificada: 'cita_modificada',
       cancelada: 'cita_cancelada',
-      confirmada: 'cita_confirmada',
+      // B1 (auditoría Firebase 2027-01-01): cita_confirmada es ya el aviso
+      // AL PROFESIONAL (el cliente confirma); cuando es el profesional quien
+      // acepta la contrapropuesta, el aviso a la casa lleva tipo propio para
+      // que notificacion.dart no lo clasifique como de Pro.
+      confirmada: 'cita_contrapropuesta_aceptada',
       contrapropuestaRechazada: 'cita_contrapropuesta_rechazada',
     }[accion];
     for (const memberUid of casaSnap.data()?.members || []) {
@@ -4151,19 +4196,28 @@ async function recordarCitasProximas(ahoraMs) {
   for (const d of snap.docs) {
     const cita = d.data();
     if (!cita.casaId || !cita.elementoId || !cita.registroId) continue;
+    // MB-03 (QA 2027-01-01): nada de «visita en breve» de una cita que el
+    // cliente rechazó o que ya está hecha.
+    if (cita.estado === 'rechazada' || cita.completada === true) continue;
     const marcaFecha = cita.fecha.toMillis();
     if (cita.recordatorioEnviadoPara === marcaFecha) continue;
+    const profesionalUid = d.ref.parent.parent.id;
+    // M6: solo citas del profesional asignado a ese trabajo.
+    const regSnap = await registroRef(cita.casaId, cita.elementoId, cita.registroId).get();
+    if (!regSnap.exists || regSnap.data().profesionalUid !== profesionalUid) continue;
     await d.ref.update({ recordatorioEnviadoPara: marcaFecha });
 
-    const profesionalUid = d.ref.parent.parent.id;
+    // Con la fecha aún sin confirmar se dice (MB-03).
+    const sinConfirmar = cita.estado === 'pendienteConfirmacion' || cita.estado === 'contrapropuestaPropietario';
+    const coletilla = sinConfirmar ? ' La fecha aún no está confirmada.' : '';
     const casaSnap = await db.collection('casas').doc(cita.casaId).get();
     for (const memberUid of casaSnap.data()?.members || []) {
       await crearNotificacion(memberUid, 'recordatorio_cita_cliente',
-        'Visita próxima', `Tienes una visita programada para "${cita.registroTitulo || 'tu vivienda'}" en breve.`,
+        'Visita próxima', `Tienes una visita programada para "${cita.registroTitulo || 'tu vivienda'}" en breve.${coletilla}`,
         { casaId: cita.casaId, elementoId: cita.elementoId, registroId: cita.registroId });
     }
     await crearNotificacion(profesionalUid, 'recordatorio_cita_profesional',
-      'Visita próxima', `Tienes una visita programada para "${cita.registroTitulo || 'un trabajo'}" en breve.`,
+      'Visita próxima', `Tienes una visita programada para "${cita.registroTitulo || 'un trabajo'}" en breve.${coletilla}`,
       { casaId: cita.casaId, elementoId: cita.elementoId, registroId: cita.registroId });
   }
 }
