@@ -29,6 +29,7 @@ import 'package:repara_core/documento.dart'
 import 'package:repara_core/documento_service.dart'
     show DocumentoService, PaginaDocumento, SugerenciaIA;
 import 'package:repara_core/presupuesto.dart';
+import 'package:repara_core/importe_entrada.dart';
 import 'package:repara_core/presupuesto_service.dart';
 import 'package:repara_core/registro.dart' show RolEnTrabajo;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -40,7 +41,9 @@ import 'app_error.dart';
 import 'aviso_en_linea.dart';
 import 'package:repara_core/design_tokens.dart';
 import 'documento_ficha.dart' show archivosDelDocumento, esUrlPdf;
+import 'ficha_trabajo/revisar_hoja.dart' show textoNoSePuedeDeshacer;
 import 'foto_ampliada_screen.dart';
+import 'importe_se_guardara.dart';
 import 'presupuesto_pdf.dart';
 
 // Plantilla de presupuesto (auditoría de producto, octubre 2026): recuerda
@@ -178,6 +181,7 @@ Future<void> mostrarEditorPresupuesto(
   required String elementoId,
   required String registroId,
   String? presupuestoAnteriorId,
+  Presupuesto? borrador,
 }) {
   // El presupuesto ya hecho (foto o PDF) se adjunta DENTRO de la hoja con
   // «Añadir foto o documento» y la IA rellena las líneas (CEO, diciembre
@@ -196,6 +200,7 @@ Future<void> mostrarEditorPresupuesto(
       elementoId: elementoId,
       registroId: registroId,
       presupuestoAnteriorId: presupuestoAnteriorId,
+      borrador: borrador,
     ),
   );
 }
@@ -215,6 +220,7 @@ class PresupuestoCard extends StatefulWidget {
     this.casaNombre,
     this.profesionalNombre,
     this.verificarAcceso,
+    this.registroCerrado = false,
     super.key,
   });
 
@@ -223,6 +229,10 @@ class PresupuestoCard extends StatefulWidget {
   final String registroId;
   final Presupuesto presupuesto;
   final RolEnTrabajo rol;
+
+  /// Trabajo pendiente de confirmar, de pago, terminado o archivado: el
+  /// servidor ya no admite responder ni enviar (QA 2027-01-01, B-02/D-07).
+  final bool registroCerrado;
   final String? registroTitulo;
   final String? elementoNombre;
   final String? casaNombre;
@@ -255,6 +265,20 @@ class PresupuestoCardState extends State<PresupuestoCard> {
       };
 
   Future<void> _responder(BuildContext context, bool aceptar) async {
+    // Con confirmación, igual que la hoja «Revisar» (QA 2027-01-01, MB-06):
+    // un toque accidental aceptaba o rechazaba dinero.
+    final importe = '${widget.presupuesto.total.euros} €';
+    final confirmado = await AppDialog.confirm(
+      context,
+      title: aceptar
+          ? '¿Aceptar el presupuesto de $importe?'
+          : '¿Rechazar el presupuesto de $importe?',
+      message: textoNoSePuedeDeshacer,
+      cancelLabel: 'Volver',
+      confirmLabel: aceptar ? 'Sí, aceptar' : 'Sí, rechazar',
+      destructive: !aceptar,
+    );
+    if (!confirmado || !context.mounted) return;
     setState(() => _procesando = true);
     try {
       await PresupuestoService.responder(
@@ -293,6 +317,16 @@ class PresupuestoCardState extends State<PresupuestoCard> {
   }
 
   Future<void> _enviar(BuildContext context) async {
+    final confirmado = await AppDialog.confirm(
+      context,
+      title:
+          '¿Enviar el presupuesto de ${widget.presupuesto.total.euros} € a tu cliente?',
+      message: 'Después ya no podrás corregirlo: solo mandar otra versión '
+          'si lo rechaza.',
+      cancelLabel: 'Volver',
+      confirmLabel: 'Sí, enviar',
+    );
+    if (!confirmado || !context.mounted) return;
     setState(() => _procesando = true);
     try {
       await PresupuestoService.enviar(
@@ -481,8 +515,24 @@ class PresupuestoCardState extends State<PresupuestoCard> {
               verificarAcceso: widget.verificarAcceso,
             ),
             if (presupuesto.estado == EstadoPresupuesto.borrador &&
-                widget.rol == RolEnTrabajo.profesional) ...[
+                widget.rol == RolEnTrabajo.profesional &&
+                !widget.registroCerrado) ...[
               const SizedBox(height: ReparaSpace.s3),
+              OutlinedButton.icon(
+                key: const ValueKey('presupuesto-corregir-borrador'),
+                onPressed: _procesando
+                    ? null
+                    : () => mostrarEditorPresupuesto(
+                        context,
+                        casaId: widget.casaId,
+                        elementoId: widget.elementoId,
+                        registroId: widget.registroId,
+                        borrador: presupuesto,
+                      ),
+                icon: const Icon(Icons.edit_outlined, size: 18),
+                label: const Text('Corregir'),
+              ),
+              const SizedBox(height: ReparaSpace.s2),
               FilledButton(
                 onPressed: _procesando ? null : () => _enviar(context),
                 child: _procesando
@@ -495,7 +545,8 @@ class PresupuestoCardState extends State<PresupuestoCard> {
               ),
             ],
             if (presupuesto.estado == EstadoPresupuesto.enviado &&
-                widget.rol == RolEnTrabajo.propietario) ...[
+                widget.rol == RolEnTrabajo.propietario &&
+                !widget.registroCerrado) ...[
               const SizedBox(height: ReparaSpace.s3),
               Row(
                 children: [
@@ -672,12 +723,17 @@ class _EditorPresupuestoSheet extends StatefulWidget {
     required this.elementoId,
     required this.registroId,
     this.presupuestoAnteriorId,
+    this.borrador,
   });
 
   final String casaId;
   final String elementoId;
   final String registroId;
   final String? presupuestoAnteriorId;
+
+  /// Borrador que se corrige (QA 2027-01-01, D-04: un importe mal puesto
+  /// en un borrador no tenía marcha atrás). null = presupuesto nuevo.
+  final Presupuesto? borrador;
 
   @override
   State<_EditorPresupuestoSheet> createState() =>
@@ -693,6 +749,11 @@ class _LineaEnEdicion {
   /// Error del campo Precio tras intentar guardar (null si no hay).
   String? precioError;
 
+  /// Errores de Cantidad e IVA tras intentar guardar: antes «dos» o vacío
+  /// se guardaba como 1 y «10%» como 21 sin avisar (QA 2027-01-01, B-03).
+  String? cantidadError;
+  String? ivaError;
+
   /// Error del campo Descripción tras intentar guardar sin ninguna línea
   /// descrita (null si no hay).
   String? descripcionError;
@@ -703,17 +764,34 @@ class _LineaEnEdicion {
 /// -- antes un precio vacío se guardaba en silencio como 0 € (revisión de
 /// Pro, 2026-12-04). Un 0 escrito a propósito sí vale (p. ej. "Desplazamiento
 /// gratis").
-double? parsearPrecioLinea(String texto) {
-  var limpio = texto.replaceAll('€', '').replaceAll(' ', '');
-  // "1.234,50" (formato español con separador de miles) -> "1234.50".
-  if (limpio.contains(',') && limpio.contains('.')) {
-    limpio = limpio.replaceAll('.', '');
-  }
-  limpio = limpio.replaceAll(',', '.');
-  if (limpio.isEmpty) return null;
-  final valor = double.tryParse(limpio);
-  if (valor == null || valor.isNaN || valor.isInfinite || valor < 0) return null;
-  return valor;
+double? parsearPrecioLinea(String texto) => _lecturaPrecio(texto).valor;
+
+// Precio unitario: hasta 4 decimales (líneas leídas por la IA con
+// precios por unidad muy pequeños); el resto, igual que cualquier importe.
+LecturaImporte _lecturaPrecio(String texto) =>
+    leerNumeroEs(texto, maxDecimales: 4);
+
+/// Errores de una línea del presupuesto (null = vale). Nada se sustituye en
+/// silencio: cantidad vacía o «dos», IVA «diez» o precio «1.200,5.0» dan un
+/// mensaje en su campo (QA 2027-01-01, B-03 y J-08).
+@visibleForTesting
+({String? cantidad, String? precio, String? iva}) erroresLineaPresupuesto({
+  required String cantidad,
+  required String precio,
+  required String iva,
+}) {
+  final c = leerCantidad(cantidad);
+  final p = _lecturaPrecio(precio);
+  final i = leerPorcentaje(iva);
+  return (
+    cantidad: c.vacio
+        ? 'Pon la cantidad'
+        : (c.error ?? (c.valor! <= 0 ? 'Mayor que 0' : null)),
+    precio: p.vacio ? 'Pon un precio' : p.error,
+    iva: i.vacio
+        ? 'Pon el IVA (0 si no lleva)'
+        : (i.error ?? (i.valor! > 100 ? 'Como mucho 100' : null)),
+  );
 }
 
 /// Cómo terminó «Enviar al propietario» en el editor.
@@ -866,7 +944,27 @@ class _EditorPresupuestoSheetState extends State<_EditorPresupuestoSheet> {
     super.initState();
     // Solo tiene sentido ofrecer la plantilla en un presupuesto desde cero
     // -- una nueva versión ya parte de las líneas del anterior.
-    if (widget.presupuestoAnteriorId == null) _cargarPlantilla();
+    final borrador = widget.borrador;
+    if (borrador != null) {
+      _lineas
+        ..clear()
+        ..addAll(
+          borrador.lineas.map(
+            (l) => _LineaEnEdicion()
+              ..descripcionCtrl.text = l.descripcion
+              ..cantidadCtrl.text = numeroParaCampo(l.cantidad, decimales: 3)
+              ..precioCtrl.text = numeroParaCampo(
+                l.precioUnitario,
+                decimales: 4,
+              )
+              ..ivaCtrl.text = numeroParaCampo(l.ivaPorcentaje),
+          ),
+        );
+      if (_lineas.isEmpty) _lineas.add(_LineaEnEdicion());
+      _notasCtrl.text = borrador.notas ?? '';
+    } else if (widget.presupuestoAnteriorId == null) {
+      _cargarPlantilla();
+    }
     // Los conceptos frecuentes, en cambio, son útiles siempre -- también al
     // crear una nueva versión tras un rechazo.
     _cargarConceptos();
@@ -943,6 +1041,7 @@ class _EditorPresupuestoSheetState extends State<_EditorPresupuestoSheet> {
                 ),
               ],
             ),
+            ImporteSeGuardara(controller: precioCtrl),
           ],
         ),
         actions: [
@@ -961,9 +1060,8 @@ class _EditorPresupuestoSheetState extends State<_EditorPresupuestoSheet> {
     await ConceptosFrecuentesService.guardar(
       ConceptoFrecuente(
         nombre: nombreCtrl.text.trim(),
-        precioUnitario:
-            double.tryParse(precioCtrl.text.replaceAll(',', '.')) ?? 0,
-        ivaPorcentaje: double.tryParse(ivaCtrl.text.replaceAll(',', '.')) ?? 21,
+        precioUnitario: parsearPrecioLinea(precioCtrl.text) ?? 0,
+        ivaPorcentaje: leerPorcentaje(ivaCtrl.text).valor ?? 21,
       ),
     );
     await _cargarConceptos();
@@ -1027,11 +1125,9 @@ class _EditorPresupuestoSheetState extends State<_EditorPresupuestoSheet> {
   double get _totalEstimado {
     var total = 0.0;
     for (final l in _lineas) {
-      final cantidad =
-          double.tryParse(l.cantidadCtrl.text.replaceAll(',', '.')) ?? 0;
-      final precio =
-          double.tryParse(l.precioCtrl.text.replaceAll(',', '.')) ?? 0;
-      final iva = double.tryParse(l.ivaCtrl.text.replaceAll(',', '.')) ?? 0;
+      final cantidad = leerCantidad(l.cantidadCtrl.text).valor ?? 0;
+      final precio = parsearPrecioLinea(l.precioCtrl.text) ?? 0;
+      final iva = leerPorcentaje(l.ivaCtrl.text).valor ?? 0;
       total += cantidad * precio * (1 + iva / 100);
     }
     return total;
@@ -1059,9 +1155,19 @@ class _EditorPresupuestoSheetState extends State<_EditorPresupuestoSheet> {
     setState(() {
       for (final l in _lineas) {
         final conDescripcion = l.descripcionCtrl.text.trim().isNotEmpty;
-        final precioOk = parsearPrecioLinea(l.precioCtrl.text) != null;
-        l.precioError = conDescripcion && !precioOk ? 'Pon un precio' : null;
-        if (l.precioError != null) hayErrores = true;
+        final errores = erroresLineaPresupuesto(
+          cantidad: l.cantidadCtrl.text,
+          precio: l.precioCtrl.text,
+          iva: l.ivaCtrl.text,
+        );
+        l.precioError = conDescripcion ? errores.precio : null;
+        l.cantidadError = conDescripcion ? errores.cantidad : null;
+        l.ivaError = conDescripcion ? errores.iva : null;
+        if (l.precioError != null ||
+            l.cantidadError != null ||
+            l.ivaError != null) {
+          hayErrores = true;
+        }
       }
     });
     if (hayErrores) return;
@@ -1100,12 +1206,9 @@ class _EditorPresupuestoSheetState extends State<_EditorPresupuestoSheet> {
           .map(
             (l) => LineaPresupuesto(
               descripcion: l.descripcionCtrl.text.trim(),
-              cantidad:
-                  double.tryParse(l.cantidadCtrl.text.replaceAll(',', '.')) ??
-                  1,
+              cantidad: leerCantidad(l.cantidadCtrl.text).valor!,
               precioUnitario: parsearPrecioLinea(l.precioCtrl.text)!,
-              ivaPorcentaje:
-                  double.tryParse(l.ivaCtrl.text.replaceAll(',', '.')) ?? 21,
+              ivaPorcentaje: leerPorcentaje(l.ivaCtrl.text).valor!,
             ),
           )
           .toList();
@@ -1113,7 +1216,17 @@ class _EditorPresupuestoSheetState extends State<_EditorPresupuestoSheet> {
           ? null
           : _notasCtrl.text.trim();
       final String? presupuestoId;
-      if (widget.presupuestoAnteriorId != null) {
+      if (widget.borrador != null) {
+        await PresupuestoService.actualizarLineas(
+          casaId: widget.casaId,
+          elementoId: widget.elementoId,
+          registroId: widget.registroId,
+          presupuestoId: widget.borrador!.id,
+          lineas: lineas,
+          notas: notas,
+        );
+        presupuestoId = widget.borrador!.id;
+      } else if (widget.presupuestoAnteriorId != null) {
         presupuestoId = await PresupuestoService.crearNuevaVersion(
           casaId: widget.casaId,
           elementoId: widget.elementoId,
@@ -1139,8 +1252,12 @@ class _EditorPresupuestoSheetState extends State<_EditorPresupuestoSheet> {
         urlsAdjunto,
         presupuestoId: presupuestoId,
       );
-      unawaited(AnalyticsService.quoteCreated(numLineas: lineasValidas.length));
-      if (widget.presupuestoAnteriorId == null) {
+      if (widget.borrador == null) {
+        unawaited(
+          AnalyticsService.quoteCreated(numLineas: lineasValidas.length),
+        );
+      }
+      if (widget.presupuestoAnteriorId == null && widget.borrador == null) {
         await _guardarPlantilla(lineasValidas);
       }
 
@@ -1234,7 +1351,9 @@ class _EditorPresupuestoSheetState extends State<_EditorPresupuestoSheet> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                'Nuevo presupuesto',
+                widget.borrador == null
+                    ? 'Nuevo presupuesto'
+                    : 'Corregir presupuesto',
                 style: Theme.of(context).textTheme.displaySmall,
               ),
               if (_desdePlantilla) ...[
@@ -1334,9 +1453,16 @@ class _EditorPresupuestoSheetState extends State<_EditorPresupuestoSheet> {
                                   const TextInputType.numberWithOptions(
                                     decimal: true,
                                   ),
-                              decoration: const InputDecoration(
+                              onChanged: (_) {
+                                if (l.cantidadError != null) {
+                                  setState(() => l.cantidadError = null);
+                                }
+                              },
+                              decoration: InputDecoration(
                                 labelText: 'Cant.',
                                 isDense: true,
+                                errorText: l.cantidadError,
+                                errorMaxLines: 3,
                               ),
                             ),
                           ),
@@ -1358,6 +1484,7 @@ class _EditorPresupuestoSheetState extends State<_EditorPresupuestoSheet> {
                                 labelText: 'Precio (€)',
                                 isDense: true,
                                 errorText: l.precioError,
+                                errorMaxLines: 3,
                               ),
                             ),
                           ),
@@ -1370,14 +1497,22 @@ class _EditorPresupuestoSheetState extends State<_EditorPresupuestoSheet> {
                                   const TextInputType.numberWithOptions(
                                     decimal: true,
                                   ),
-                              decoration: const InputDecoration(
+                              onChanged: (_) {
+                                if (l.ivaError != null) {
+                                  setState(() => l.ivaError = null);
+                                }
+                              },
+                              decoration: InputDecoration(
                                 labelText: 'IVA %',
                                 isDense: true,
+                                errorText: l.ivaError,
+                                errorMaxLines: 3,
                               ),
                             ),
                           ),
                         ],
                       ),
+                      ImporteSeGuardara(controller: l.precioCtrl),
                     ],
                   ),
                 );

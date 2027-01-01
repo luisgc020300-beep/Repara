@@ -52,6 +52,14 @@ class AccionDocumento {
   final VoidCallback alPulsar;
 }
 
+/// true si [documento] lo subió [miUid]: en Pro, solo esos se pueden
+/// eliminar (CEO, 2027-01-01); nunca los del propietario.
+bool documentoSubidoPorMi(Documento documento, String? miUid) =>
+    miUid != null &&
+    miUid.isNotEmpty &&
+    documento.createdBy != null &&
+    documento.createdBy == miUid;
+
 /// Quién subió [documento], visto por el usuario [miUid] del lado Pro:
 /// «Subido por ti» o «Subido por el cliente». null si no se sabe (documento
 /// antiguo sin `createdBy`, o sin sesión).

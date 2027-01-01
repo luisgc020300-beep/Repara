@@ -23,7 +23,9 @@ import 'package:repara_core/cita_service.dart';
 import 'package:repara_core/design_tokens.dart';
 import 'package:repara_core/registro.dart' show RolEnTrabajo;
 
+import 'app_dialog.dart';
 import 'app_error.dart';
+import 'ficha_trabajo/revisar_hoja.dart' show textoNoSePuedeDeshacer;
 
 class CitaSeccion extends StatelessWidget {
   const CitaSeccion({
@@ -80,11 +82,16 @@ class CitaSeccion extends StatelessWidget {
   }
 }
 
-String _nombreEstado(EstadoCita e) => switch (e) {
+// «Propones otra fecha» solo tiene sentido para quien la propone, el
+// propietario; al profesional se le dice quién (QA 2027-01-01, J-01).
+String _nombreEstado(EstadoCita e, RolEnTrabajo? rol) => switch (e) {
   EstadoCita.pendienteConfirmacion => 'Pendiente de confirmar',
   EstadoCita.confirmada => 'Confirmada',
   EstadoCita.rechazada => 'Rechazada',
-  EstadoCita.contrapropuestaPropietario => 'Propones otra fecha',
+  EstadoCita.contrapropuestaPropietario =>
+    rol == RolEnTrabajo.profesional
+        ? 'El cliente propone otra fecha'
+        : 'Propones otra fecha',
 };
 
 Color _colorEstado(BuildContext context, EstadoCita e) => switch (e) {
@@ -99,10 +106,13 @@ Color _colorEstado(BuildContext context, EstadoCita e) => switch (e) {
 /// [compacta], la Agenda de Pro (CEO, 2026-12-16: saber de un vistazo si el
 /// propietario ha aceptado sin entrar en cada trabajo).
 class EtiquetaEstadoCita extends StatelessWidget {
-  const EtiquetaEstadoCita({required this.estado, this.compacta = false, super.key});
+  const EtiquetaEstadoCita({required this.estado, this.compacta = false, this.rol, super.key});
 
   final EstadoCita estado;
   final bool compacta;
+
+  /// Quién mira (null: propietario).
+  final RolEnTrabajo? rol;
 
   @override
   Widget build(BuildContext context) {
@@ -116,7 +126,7 @@ class EtiquetaEstadoCita extends StatelessWidget {
         borderRadius: BorderRadius.circular(ReparaRadius.pill),
       ),
       child: Text(
-        _nombreEstado(estado).toUpperCase(),
+        _nombreEstado(estado, rol).toUpperCase(),
         style: TextStyle(
           color: color,
           fontSize: compacta ? 9.5 : 10.5,
@@ -171,7 +181,33 @@ class CitaCardState extends State<CitaCard> {
   // (BuildContext) en cambio_alcance_section.dart: el análisis de "no uses
   // un BuildContext tras un await" promueve una variable local comprobada
   // con `.mounted`, pero NO un getter que se vuelve a invocar cada vez.
+  /// Toda respuesta a una cita pide confirmación antes (QA 2027-01-01,
+  /// M-02 y MB-06): un toque accidental rechazaba la cita. Mismo diálogo
+  /// que la hoja «Revisar».
+  Future<bool> _confirmar(
+    BuildContext context, {
+    required String pregunta,
+    required bool aceptar,
+    String? confirmLabel,
+  }) => AppDialog.confirm(
+    context,
+    title: pregunta,
+    message: textoNoSePuedeDeshacer,
+    cancelLabel: 'Volver',
+    confirmLabel: confirmLabel ?? (aceptar ? 'Sí, aceptar' : 'Sí, rechazar'),
+    destructive: !aceptar,
+  );
+
   Future<void> _confirmarORechazar(BuildContext context, bool confirmar) async {
+    final cuando = _formatoFecha(widget.cita.fecha, widget.cita.todoElDia);
+    final seguir = await _confirmar(
+      context,
+      pregunta: confirmar
+          ? '¿Aceptar la cita del $cuando?'
+          : '¿Rechazar la cita del $cuando?',
+      aceptar: confirmar,
+    );
+    if (!seguir || !context.mounted) return;
     setState(() => _procesando = true);
     try {
       await CitaService.responderComoPropietario(
@@ -208,6 +244,13 @@ class CitaCardState extends State<CitaCard> {
     );
     if (hora == null || !context.mounted) return;
     final fechaHora = DateTime(fecha.year, fecha.month, fecha.day, hora.hour, hora.minute);
+    final seguir = await _confirmar(
+      context,
+      pregunta: '¿Proponer el ${_formatoFecha(fechaHora, false)}?',
+      aceptar: true,
+      confirmLabel: 'Sí, proponer',
+    );
+    if (!seguir || !context.mounted) return;
 
     setState(() => _procesando = true);
     try {
@@ -236,6 +279,16 @@ class CitaCardState extends State<CitaCard> {
   /// solo limpia el estado y le deja claro que tiene que proponer la fecha
   /// nueva desde su agenda.
   Future<void> _responderContrapropuesta(BuildContext context, bool aceptar) async {
+    final propuesta = widget.cita.fechaPropuestaPropietario;
+    final cuando = propuesta == null ? '' : ' del ${_formatoFecha(propuesta, false)}';
+    final seguir = await _confirmar(
+      context,
+      pregunta: aceptar
+          ? '¿Aceptar la nueva fecha$cuando?'
+          : '¿Rechazar la nueva fecha$cuando?',
+      aceptar: aceptar,
+    );
+    if (!seguir || !context.mounted) return;
     setState(() => _procesando = true);
     try {
       await CitaService.responderContrapropuesta(citaId: widget.cita.id, aceptar: aceptar);
@@ -270,7 +323,7 @@ class CitaCardState extends State<CitaCard> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Expanded(child: Text(cita.titulo, style: Theme.of(context).textTheme.titleMedium)),
-                EtiquetaEstadoCita(estado: cita.estado),
+                EtiquetaEstadoCita(estado: cita.estado, rol: widget.rol),
               ],
             ),
             const SizedBox(height: ReparaSpace.s1),

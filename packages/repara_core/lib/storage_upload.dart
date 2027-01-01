@@ -52,10 +52,20 @@ Future<T> conReintentoDePermisos<T>(
   }
 }
 
+/// Metadatos de toda subida: quién la hizo (`subidoPor`). Las reglas de
+/// Storage solo dejan al profesional borrar los archivos que subió él
+/// (CEO, 2027-01-01), y lo saben por este campo.
+SettableMetadata? metadatosDeSubida(String? uid) => uid == null || uid.isEmpty
+    ? null
+    : SettableMetadata(customMetadata: {'subidoPor': uid});
+
 /// Sube [archivo] a [ref] (con el reintento de arriba) y devuelve su URL.
 Future<String> subirArchivoConReintento(Reference ref, File archivo) {
   return conReintentoDePermisos(() async {
-    await ref.putFile(archivo);
+    await ref.putFile(
+      archivo,
+      metadatosDeSubida(FirebaseAuth.instance.currentUser?.uid),
+    );
     return ref.getDownloadURL();
   });
 }

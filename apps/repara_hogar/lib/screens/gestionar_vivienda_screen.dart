@@ -6,6 +6,8 @@
 // movida tal cual desde settings_screen.dart -- solo cambia dónde vive.
 import 'dart:async';
 
+import 'package:cloud_functions/cloud_functions.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:flutter/material.dart';
 import 'package:repara_core/analytics_service.dart';
@@ -40,6 +42,58 @@ class _GestionarViviendaScreenState extends State<GestionarViviendaScreen> {
     } catch (e, st) {
       await FirebaseCrashlytics.instance.recordError(e, st);
       if (mounted) AppError.show(context, 'No se pudo renombrar la casa.');
+    }
+  }
+
+  /// El propietario quita a otro miembro (CEO, 2027-01-01).
+  Future<void> _quitarMiembro(String uid, String nombre) async {
+    final confirmado = await AppDialog.confirm(
+      context,
+      title: preguntaQuitarMiembro(nombre),
+      message: 'Dejará de ver esta casa y todo lo que hay en ella. Podrá '
+          'volver a entrar solo si le das otra vez el código.',
+      cancelLabel: 'Volver',
+      confirmLabel: 'Sí, quitar',
+      destructive: true,
+    );
+    if (!confirmado || !mounted) return;
+    try {
+      await CasaService.quitarMiembro(widget.casa.id, uid);
+      if (mounted) AppError.showSuccess(context, '$nombre ya no es miembro de esta casa.');
+    } on FirebaseFunctionsException catch (e, st) {
+      if (mounted) {
+        AppError.show(context, e.message ?? 'No se pudo quitar a $nombre.', error: e, stackTrace: st);
+      }
+    } catch (e, st) {
+      if (mounted) AppError.show(context, 'No se pudo quitar a $nombre.', error: e, stackTrace: st);
+    }
+  }
+
+  /// Un miembro que no es el propietario sale de la casa (CEO, 2027-01-01).
+  /// Después, a la raíz: CasaGateScreen abre la otra casa que tenga o, si
+  /// no le queda ninguna, la pantalla de crear casa.
+  Future<void> _salirDeCasa() async {
+    final casa = widget.casa;
+    final confirmado = await AppDialog.confirm(
+      context,
+      title: '¿Salir de «${casa.nombre}»?',
+      message: 'Dejarás de ver esta casa y todo lo que hay en ella. Para '
+          'volver, tendrán que darte otra vez el código.',
+      cancelLabel: 'Volver',
+      confirmLabel: 'Sí, salir',
+      destructive: true,
+    );
+    if (!confirmado || !mounted) return;
+    try {
+      await CasaService.salirDeCasa(casa.id);
+      if (!mounted) return;
+      Navigator.of(context).popUntil((route) => route.isFirst);
+    } on FirebaseFunctionsException catch (e, st) {
+      if (mounted) {
+        AppError.show(context, e.message ?? 'No se pudo salir de la casa.', error: e, stackTrace: st);
+      }
+    } catch (e, st) {
+      if (mounted) AppError.show(context, 'No se pudo salir de la casa.', error: e, stackTrace: st);
     }
   }
 
@@ -118,12 +172,6 @@ class _GestionarViviendaScreenState extends State<GestionarViviendaScreen> {
                   Navigator.push(context, MaterialPageRoute(builder: (_) => ExpedienteViviendaScreen(casa: casa)));
                 },
               ),
-              IosRow(
-                icon: Icons.group_outlined,
-                iconColor: context.colors.brand,
-                title: 'Miembros de esta casa',
-                subtitle: casa.memberProfiles.values.map((m) => m.displayName).join(', '),
-              ),
               if (casa.joinCode != null)
                 IosRow(
                   icon: Icons.key_outlined,
@@ -132,6 +180,16 @@ class _GestionarViviendaScreenState extends State<GestionarViviendaScreen> {
                   subtitle: casa.joinCode!,
                 ),
             ],
+          ),
+          // En vivo: tras quitar a alguien, la lista cambia sola.
+          StreamBuilder<Casa>(
+            stream: CasaService.streamCasa(casa.id),
+            builder: (context, snap) => SeccionMiembrosCasa(
+              casa: snap.data ?? casa,
+              miUid: FirebaseAuth.instance.currentUser?.uid,
+              onQuitar: _quitarMiembro,
+              onSalir: _salirDeCasa,
+            ),
           ),
           _SeccionTusCasas(casaActivaId: casa.id),
           IosSection(
@@ -154,6 +212,82 @@ class _GestionarViviendaScreenState extends State<GestionarViviendaScreen> {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Pregunta de «Quitar de la casa».
+String preguntaQuitarMiembro(String nombre) => '¿Quitar a $nombre de la casa?';
+
+/// Nombre de un miembro para la lista (el perfil puede no tenerlo).
+String nombreMiembroCasa(Casa casa, String uid) {
+  final nombre = casa.memberProfiles[uid]?.displayName.trim() ?? '';
+  return nombre.isEmpty ? 'Miembro' : nombre;
+}
+
+/// «Miembros de esta casa» (CEO, 2027-01-01; MB-10): el propietario ve
+/// «Quitar de la casa» en cada miembro; quien no es el propietario ve
+/// «Salir de esta casa». Sin esto, un propietario con miembros no podía
+/// eliminar su cuenta.
+class SeccionMiembrosCasa extends StatelessWidget {
+  const SeccionMiembrosCasa({
+    required this.casa,
+    required this.miUid,
+    required this.onQuitar,
+    required this.onSalir,
+    super.key,
+  });
+
+  final Casa casa;
+  final String? miUid;
+  final void Function(String uid, String nombre) onQuitar;
+  final VoidCallback onSalir;
+
+  String? _etiquetaMiembro(String uid) {
+    final partes = [
+      if (uid == casa.ownerUid) 'Propietario',
+      if (uid == miUid) 'Tú',
+    ];
+    return partes.isEmpty ? null : partes.join(' · ');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final soyPropietario = miUid != null && miUid == casa.ownerUid;
+    final miembros = casa.members.isNotEmpty
+        ? casa.members
+        : casa.memberProfiles.keys.toList();
+    return IosSection(
+      header: 'Miembros de esta casa',
+      rows: [
+        for (final uid in miembros)
+          IosRow(
+            key: ValueKey('miembro-$uid'),
+            icon: uid == casa.ownerUid ? Icons.verified_user_outlined : Icons.person_outline,
+            iconColor: context.colors.brand,
+            title: nombreMiembroCasa(casa, uid),
+            subtitle: _etiquetaMiembro(uid),
+            showChevron: false,
+            trailing: soyPropietario && uid != miUid
+                ? TextButton(
+                    key: ValueKey('miembro-quitar-$uid'),
+                    onPressed: () => onQuitar(uid, nombreMiembroCasa(casa, uid)),
+                    style: TextButton.styleFrom(foregroundColor: context.colors.errorText),
+                    child: const Text('Quitar de la casa'),
+                  )
+                : null,
+          ),
+        if (!soyPropietario && miUid != null)
+          IosRow(
+            key: const ValueKey('miembro-salir'),
+            icon: Icons.logout,
+            iconColor: context.colors.errorText,
+            title: 'Salir de esta casa',
+            titleColor: context.colors.errorText,
+            showChevron: false,
+            onTap: onSalir,
+          ),
+      ],
     );
   }
 }

@@ -161,4 +161,34 @@ void main() {
       expect(snap.docs, isEmpty);
     },
   );
+
+  test('X8: al editar, vaciar descripción e importe los borra', () async {
+    final db = FakeFirebaseFirestore();
+    TrabajoProfesionalService.debugFirestoreOverride = db;
+    TrabajoProfesionalService.debugUidOverride = _uid;
+
+    final id = await TrabajoProfesionalService.crear(
+      TrabajoProfesional(
+        id: '',
+        clienteId: 'cliente-1',
+        clienteNombre: 'María López',
+        titulo: 'Cambiar grifo',
+        descripcion: 'Cocina',
+        tipo: TipoRegistro.reparacion,
+        estado: EstadoTrabajoProfesional.abierto,
+        presupuestoEstimado: 120,
+      ),
+    );
+    await TrabajoProfesionalService.actualizar(id!, _trabajo());
+
+    final doc = await db
+        .collection('profesionales')
+        .doc(_uid)
+        .collection('trabajosPro')
+        .doc(id)
+        .get();
+    expect(doc.data()!.containsKey('descripcion'), isFalse);
+    expect(doc.data()!.containsKey('presupuestoEstimado'), isFalse);
+    expect(doc.data()!['titulo'], 'Cambiar grifo');
+  });
 }

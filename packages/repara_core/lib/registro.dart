@@ -102,6 +102,16 @@ EstadoRegistro estadoInicialRegistroSimple(
       : EstadoRegistro.terminado;
 }
 
+/// El trabajo todavía admite dinero nuevo: crear o responder presupuestos
+/// y cambios de presupuesto (QA 2027-01-01, D-07 y B-02). Mismo criterio
+/// que `estadoControlado` en servidor: con el trabajo pendiente de
+/// confirmar, pendiente de pago, terminado o archivado, el servidor lo
+/// rechaza, así que la app no lo ofrece.
+bool admiteCambiosDeDinero(EstadoRegistro e) =>
+    e == EstadoRegistro.nuevo ||
+    e == EstadoRegistro.presupuestado ||
+    e == EstadoRegistro.enCurso;
+
 EstadoRegistro estadoRegistroFromString(String? s) => EstadoRegistro.values
     .firstWhere((t) => t.name == s, orElse: () => EstadoRegistro.nuevo);
 

@@ -14,6 +14,7 @@ import 'dart:async';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:repara_core/analytics_service.dart';
+import 'package:repara_core/importe_entrada.dart';
 
 import '../models/casa.dart';
 import '../models/contacto.dart';
@@ -27,6 +28,7 @@ import 'package:repara_core/sugerencias_recientes.dart';
 import 'package:repara_ui/app_error.dart';
 import 'package:repara_ui/autocompletado_texto.dart';
 import 'package:repara_ui/confirmar_salida_formulario.dart';
+import 'package:repara_ui/importe_se_guardara.dart';
 import 'package:repara_ui/nueva_habitacion_dialog.dart';
 import 'package:repara_ui/seccion_formulario.dart';
 
@@ -65,7 +67,9 @@ class _NuevoElementoScreenState extends State<NuevoElementoScreen> {
     text: widget.existente?.modelo ?? '',
   );
   late final _costeCtrl = TextEditingController(
-    text: widget.existente?.coste?.toString() ?? '',
+    text: widget.existente?.coste == null
+        ? ''
+        : importeParaEditar(widget.existente!.coste!),
   );
   late final _profesionalCtrl = TextEditingController(
     text: widget.existente?.profesionalNombre ?? '',
@@ -123,6 +127,8 @@ class _NuevoElementoScreenState extends State<NuevoElementoScreen> {
     }
   }
   bool _guardando = false;
+  // «1.200» se guardaba como 1,20 € (QA 2027-01-01, B-03).
+  String? _errorCoste;
   bool _sugiriendo = false;
   // Se pone a true justo antes del pop que sigue a un guardado con éxito --
   // sin esto, ConfirmarSalidaFormulario interceptaría también ESE pop (al
@@ -243,10 +249,15 @@ class _NuevoElementoScreenState extends State<NuevoElementoScreen> {
       AppError.show(context, 'Escribe un nombre para el elemento.');
       return;
     }
+    final errorCoste = validarImporte(_costeCtrl.text);
+    if (errorCoste != null) {
+      setState(() => _errorCoste = errorCoste);
+      return;
+    }
     final intervaloMeses = int.tryParse(_intervaloCtrl.text.trim());
     setState(() => _guardando = true);
     try {
-      final coste = double.tryParse(_costeCtrl.text.replaceAll(',', '.'));
+      final coste = importeDe(_costeCtrl.text);
       final profesional = _profesionalCtrl.text.trim().isEmpty
           ? null
           : _profesionalCtrl.text.trim();
@@ -468,14 +479,28 @@ class _NuevoElementoScreenState extends State<NuevoElementoScreen> {
                 Row(
                   children: [
                     Expanded(
-                      child: TextField(
-                        controller: _costeCtrl,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        decoration: const InputDecoration(
-                          labelText: 'Coste (€)',
-                        ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          TextField(
+                            controller: _costeCtrl,
+                            keyboardType:
+                                const TextInputType.numberWithOptions(
+                                  decimal: true,
+                                ),
+                            onChanged: (_) {
+                              if (_errorCoste != null) {
+                                setState(() => _errorCoste = null);
+                              }
+                            },
+                            decoration: InputDecoration(
+                              labelText: 'Coste (€)',
+                              errorText: _errorCoste,
+                              errorMaxLines: 3,
+                            ),
+                          ),
+                          ImporteSeGuardara(controller: _costeCtrl),
+                        ],
                       ),
                     ),
                     const SizedBox(width: ReparaSpace.s3),

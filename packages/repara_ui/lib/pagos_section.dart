@@ -183,6 +183,8 @@ Future<void> mostrarAccionesPago(
   VerificarAccesoDocumento? verificarAcceso,
 }) {
   final tieneComprobante = (pago.comprobante ?? '').isNotEmpty;
+  // Un pago de otro miembro se ve, pero no se edita (J-05).
+  editable = editable && PagoService.esPagoPropio(pago, PagoService.uidActual);
   return showModalBottomSheet<void>(
     context: context,
     builder: (ctx) => SafeArea(

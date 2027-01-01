@@ -434,6 +434,26 @@ class _HabitacionCard extends StatelessWidget {
       );
       return;
     }
+    // Los archivados también cuentan: se quedarían apuntando a una
+    // habitación que ya no existe (QA 2027-01-01, X9).
+    var archivados = 0;
+    try {
+      archivados = (await ElementoService.streamElementosArchivados(casa.id).first)
+          .where((e) => e.habitacionId == habitacion.id)
+          .length;
+    } catch (e, st) {
+      AppError.registrar(e, st);
+    }
+    if (!context.mounted) return;
+    if (archivados > 0) {
+      AppError.show(
+        context,
+        'Esta habitación tiene $archivados elemento${archivados == 1 ? '' : 's'} '
+        'archivado${archivados == 1 ? '' : 's'}. Muévelo${archivados == 1 ? '' : 's'} a otra '
+        'habitación o elimína${archivados == 1 ? 'lo' : 'los'} desde «Elementos archivados».',
+      );
+      return;
+    }
     final confirmado = await AppDialog.confirm(
       context,
       title: 'Eliminar habitación',

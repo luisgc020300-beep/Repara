@@ -6,6 +6,7 @@
 // selector que permite elegir uno existente o crear uno nuevo sin salir
 // del formulario.
 import 'package:flutter/material.dart';
+import 'package:repara_core/importe_entrada.dart';
 import 'package:repara_core/registro.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -17,6 +18,7 @@ import 'package:repara_core/design_tokens.dart';
 import 'package:repara_ui/app_error.dart';
 import 'package:repara_ui/aviso_en_linea.dart';
 import 'package:repara_ui/confirmar_salida_formulario.dart';
+import 'package:repara_ui/importe_se_guardara.dart';
 import 'package:repara_ui/ios_list.dart';
 import 'cliente_profesional_sheet.dart';
 import 'registro_pro_detail_screen.dart';
@@ -76,7 +78,9 @@ class _EditorTrabajoProfesionalSheetState
     text: widget.existente?.descripcion ?? '',
   );
   late final _presupuestoCtrl = TextEditingController(
-    text: widget.existente?.presupuestoEstimado?.toStringAsFixed(2).replaceAll('.', ',') ?? '',
+    text: widget.existente?.presupuestoEstimado == null
+        ? ''
+        : importeParaEditar(widget.existente!.presupuestoEstimado!),
   );
   late final _direccionCtrl = TextEditingController(
     text: widget.existente?.direccionIntervencion ?? '',
@@ -95,7 +99,9 @@ class _EditorTrabajoProfesionalSheetState
   late final String _tituloInicial = widget.existente?.titulo ?? '';
   late final String _descripcionInicial = widget.existente?.descripcion ?? '';
   late final String _presupuestoInicial =
-      widget.existente?.presupuestoEstimado?.toStringAsFixed(2).replaceAll('.', ',') ?? '';
+      widget.existente?.presupuestoEstimado == null
+          ? ''
+          : importeParaEditar(widget.existente!.presupuestoEstimado!);
   late final String _direccionInicial =
       widget.existente?.direccionIntervencion ?? '';
   late final TipoRegistro _tipoInicial =
@@ -109,6 +115,8 @@ class _EditorTrabajoProfesionalSheetState
   // ella y no se vería (prueba del CEO, 2026-12-05).
   String? _errorAccion;
   bool _mostrarErrorTitulo = false;
+  // «1.200» se guardaba como 1,20 € (QA 2027-01-01, B-03).
+  String? _errorPresupuesto;
   // Avisos de validación en la propia hoja, nunca con AppError.show: el
   // SnackBar sale detrás de la hoja modal y no se ve (prueba del CEO,
   // 2026-12-05).
@@ -231,10 +239,12 @@ class _EditorTrabajoProfesionalSheetState
     final clienteId = _clienteId;
     final clienteNombre = _clienteNombre;
     final faltaCliente = clienteId == null || clienteNombre == null;
-    if (titulo.isEmpty || faltaCliente) {
+    final lecturaPresupuesto = leerImporte(_presupuestoCtrl.text);
+    if (titulo.isEmpty || faltaCliente || lecturaPresupuesto.error != null) {
       setState(() {
         _mostrarErrorTitulo = titulo.isEmpty;
         _mostrarErrorCliente = faltaCliente;
+        _errorPresupuesto = lecturaPresupuesto.error;
       });
       return;
     }
@@ -242,9 +252,7 @@ class _EditorTrabajoProfesionalSheetState
       _guardando = true;
       _errorAccion = null;
     });
-    final presupuesto = double.tryParse(
-      _presupuestoCtrl.text.trim().replaceAll(',', '.'),
-    );
+    final presupuesto = lecturaPresupuesto.valor;
     TrabajoProfesional conId(String id) => TrabajoProfesional(
       id: id,
       clienteId: clienteId,
@@ -449,11 +457,19 @@ class _EditorTrabajoProfesionalSheetState
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
                   ),
-                  decoration: const InputDecoration(
+                  onChanged: (_) {
+                    if (_errorPresupuesto != null) {
+                      setState(() => _errorPresupuesto = null);
+                    }
+                  },
+                  decoration: InputDecoration(
                     labelText: 'Presupuesto estimado (opcional)',
                     suffixText: '€',
+                    errorText: _errorPresupuesto,
+                    errorMaxLines: 2,
                   ),
                 ),
+                ImporteSeGuardara(controller: _presupuestoCtrl),
                 const SizedBox(height: ReparaSpace.s2),
                 TextField(
                   controller: _direccionCtrl,

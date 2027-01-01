@@ -15,6 +15,7 @@
 // elemento que se archivó con el saldo cubierto.
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:repara_core/pago.dart';
 import 'package:repara_core/stream_error_logging.dart';
@@ -31,6 +32,22 @@ class PagoService {
   static FirebaseFirestore get _db =>
       debugFirestoreOverride ?? FirebaseFirestore.instance;
   static const _region = 'europe-west1';
+
+  /// Seam de solo test para [uidActual]: solo cuenta con
+  /// [debugFirestoreOverride] puesto (un test nunca toca FirebaseAuth).
+  @visibleForTesting
+  static String? debugUidOverride;
+
+  /// Uid de quien usa la app.
+  static String? get uidActual => debugFirestoreOverride != null
+      ? debugUidOverride
+      : FirebaseAuth.instance.currentUser?.uid;
+
+  /// Solo quien registró un pago puede editarlo o adjuntarle comprobante
+  /// (el servidor lo exige): a otro miembro no se le ofrece (QA 2027-01-01,
+  /// J-05).
+  static bool esPagoPropio(Pago pago, String? uid) =>
+      uid != null && uid.isNotEmpty && pago.createdBy == uid;
 
   static CollectionReference<Map<String, dynamic>> _col(
     String casaId,
