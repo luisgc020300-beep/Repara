@@ -29,6 +29,7 @@ import 'package:repara_core/documento.dart'
 import 'package:repara_core/documento_service.dart'
     show DocumentoService, PaginaDocumento, SugerenciaIA;
 import 'package:repara_core/presupuesto.dart';
+import 'package:repara_core/importe_entrada.dart';
 import 'package:repara_core/presupuesto_service.dart';
 import 'package:repara_core/registro.dart' show RolEnTrabajo;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -41,6 +42,7 @@ import 'aviso_en_linea.dart';
 import 'package:repara_core/design_tokens.dart';
 import 'documento_ficha.dart' show archivosDelDocumento, esUrlPdf;
 import 'foto_ampliada_screen.dart';
+import 'importe_se_guardara.dart';
 import 'presupuesto_pdf.dart';
 
 // Plantilla de presupuesto (auditoría de producto, octubre 2026): recuerda
@@ -693,6 +695,11 @@ class _LineaEnEdicion {
   /// Error del campo Precio tras intentar guardar (null si no hay).
   String? precioError;
 
+  /// Errores de Cantidad e IVA tras intentar guardar: antes «dos» o vacío
+  /// se guardaba como 1 y «10%» como 21 sin avisar (QA 2027-01-01, B-03).
+  String? cantidadError;
+  String? ivaError;
+
   /// Error del campo Descripción tras intentar guardar sin ninguna línea
   /// descrita (null si no hay).
   String? descripcionError;
@@ -703,17 +710,34 @@ class _LineaEnEdicion {
 /// -- antes un precio vacío se guardaba en silencio como 0 € (revisión de
 /// Pro, 2026-12-04). Un 0 escrito a propósito sí vale (p. ej. "Desplazamiento
 /// gratis").
-double? parsearPrecioLinea(String texto) {
-  var limpio = texto.replaceAll('€', '').replaceAll(' ', '');
-  // "1.234,50" (formato español con separador de miles) -> "1234.50".
-  if (limpio.contains(',') && limpio.contains('.')) {
-    limpio = limpio.replaceAll('.', '');
-  }
-  limpio = limpio.replaceAll(',', '.');
-  if (limpio.isEmpty) return null;
-  final valor = double.tryParse(limpio);
-  if (valor == null || valor.isNaN || valor.isInfinite || valor < 0) return null;
-  return valor;
+double? parsearPrecioLinea(String texto) => _lecturaPrecio(texto).valor;
+
+// Precio unitario: hasta 4 decimales (líneas leídas por la IA con
+// precios por unidad muy pequeños); el resto, igual que cualquier importe.
+LecturaImporte _lecturaPrecio(String texto) =>
+    leerNumeroEs(texto, maxDecimales: 4);
+
+/// Errores de una línea del presupuesto (null = vale). Nada se sustituye en
+/// silencio: cantidad vacía o «dos», IVA «diez» o precio «1.200,5.0» dan un
+/// mensaje en su campo (QA 2027-01-01, B-03 y J-08).
+@visibleForTesting
+({String? cantidad, String? precio, String? iva}) erroresLineaPresupuesto({
+  required String cantidad,
+  required String precio,
+  required String iva,
+}) {
+  final c = leerCantidad(cantidad);
+  final p = _lecturaPrecio(precio);
+  final i = leerPorcentaje(iva);
+  return (
+    cantidad: c.vacio
+        ? 'Pon la cantidad'
+        : (c.error ?? (c.valor! <= 0 ? 'Mayor que 0' : null)),
+    precio: p.vacio ? 'Pon un precio' : p.error,
+    iva: i.vacio
+        ? 'Pon el IVA (0 si no lleva)'
+        : (i.error ?? (i.valor! > 100 ? 'Como mucho 100' : null)),
+  );
 }
 
 /// Cómo terminó «Enviar al propietario» en el editor.
@@ -943,6 +967,7 @@ class _EditorPresupuestoSheetState extends State<_EditorPresupuestoSheet> {
                 ),
               ],
             ),
+            ImporteSeGuardara(controller: precioCtrl),
           ],
         ),
         actions: [
@@ -961,9 +986,8 @@ class _EditorPresupuestoSheetState extends State<_EditorPresupuestoSheet> {
     await ConceptosFrecuentesService.guardar(
       ConceptoFrecuente(
         nombre: nombreCtrl.text.trim(),
-        precioUnitario:
-            double.tryParse(precioCtrl.text.replaceAll(',', '.')) ?? 0,
-        ivaPorcentaje: double.tryParse(ivaCtrl.text.replaceAll(',', '.')) ?? 21,
+        precioUnitario: parsearPrecioLinea(precioCtrl.text) ?? 0,
+        ivaPorcentaje: leerPorcentaje(ivaCtrl.text).valor ?? 21,
       ),
     );
     await _cargarConceptos();
@@ -1027,11 +1051,9 @@ class _EditorPresupuestoSheetState extends State<_EditorPresupuestoSheet> {
   double get _totalEstimado {
     var total = 0.0;
     for (final l in _lineas) {
-      final cantidad =
-          double.tryParse(l.cantidadCtrl.text.replaceAll(',', '.')) ?? 0;
-      final precio =
-          double.tryParse(l.precioCtrl.text.replaceAll(',', '.')) ?? 0;
-      final iva = double.tryParse(l.ivaCtrl.text.replaceAll(',', '.')) ?? 0;
+      final cantidad = leerCantidad(l.cantidadCtrl.text).valor ?? 0;
+      final precio = parsearPrecioLinea(l.precioCtrl.text) ?? 0;
+      final iva = leerPorcentaje(l.ivaCtrl.text).valor ?? 0;
       total += cantidad * precio * (1 + iva / 100);
     }
     return total;
@@ -1059,9 +1081,19 @@ class _EditorPresupuestoSheetState extends State<_EditorPresupuestoSheet> {
     setState(() {
       for (final l in _lineas) {
         final conDescripcion = l.descripcionCtrl.text.trim().isNotEmpty;
-        final precioOk = parsearPrecioLinea(l.precioCtrl.text) != null;
-        l.precioError = conDescripcion && !precioOk ? 'Pon un precio' : null;
-        if (l.precioError != null) hayErrores = true;
+        final errores = erroresLineaPresupuesto(
+          cantidad: l.cantidadCtrl.text,
+          precio: l.precioCtrl.text,
+          iva: l.ivaCtrl.text,
+        );
+        l.precioError = conDescripcion ? errores.precio : null;
+        l.cantidadError = conDescripcion ? errores.cantidad : null;
+        l.ivaError = conDescripcion ? errores.iva : null;
+        if (l.precioError != null ||
+            l.cantidadError != null ||
+            l.ivaError != null) {
+          hayErrores = true;
+        }
       }
     });
     if (hayErrores) return;
@@ -1100,12 +1132,9 @@ class _EditorPresupuestoSheetState extends State<_EditorPresupuestoSheet> {
           .map(
             (l) => LineaPresupuesto(
               descripcion: l.descripcionCtrl.text.trim(),
-              cantidad:
-                  double.tryParse(l.cantidadCtrl.text.replaceAll(',', '.')) ??
-                  1,
+              cantidad: leerCantidad(l.cantidadCtrl.text).valor!,
               precioUnitario: parsearPrecioLinea(l.precioCtrl.text)!,
-              ivaPorcentaje:
-                  double.tryParse(l.ivaCtrl.text.replaceAll(',', '.')) ?? 21,
+              ivaPorcentaje: leerPorcentaje(l.ivaCtrl.text).valor!,
             ),
           )
           .toList();
@@ -1334,9 +1363,16 @@ class _EditorPresupuestoSheetState extends State<_EditorPresupuestoSheet> {
                                   const TextInputType.numberWithOptions(
                                     decimal: true,
                                   ),
-                              decoration: const InputDecoration(
+                              onChanged: (_) {
+                                if (l.cantidadError != null) {
+                                  setState(() => l.cantidadError = null);
+                                }
+                              },
+                              decoration: InputDecoration(
                                 labelText: 'Cant.',
                                 isDense: true,
+                                errorText: l.cantidadError,
+                                errorMaxLines: 3,
                               ),
                             ),
                           ),
@@ -1358,6 +1394,7 @@ class _EditorPresupuestoSheetState extends State<_EditorPresupuestoSheet> {
                                 labelText: 'Precio (€)',
                                 isDense: true,
                                 errorText: l.precioError,
+                                errorMaxLines: 3,
                               ),
                             ),
                           ),
@@ -1370,14 +1407,22 @@ class _EditorPresupuestoSheetState extends State<_EditorPresupuestoSheet> {
                                   const TextInputType.numberWithOptions(
                                     decimal: true,
                                   ),
-                              decoration: const InputDecoration(
+                              onChanged: (_) {
+                                if (l.ivaError != null) {
+                                  setState(() => l.ivaError = null);
+                                }
+                              },
+                              decoration: InputDecoration(
                                 labelText: 'IVA %',
                                 isDense: true,
+                                errorText: l.ivaError,
+                                errorMaxLines: 3,
                               ),
                             ),
                           ),
                         ],
                       ),
+                      ImporteSeGuardara(controller: l.precioCtrl),
                     ],
                   ),
                 );

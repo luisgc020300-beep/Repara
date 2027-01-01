@@ -39,12 +39,14 @@ import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart' show Timestamp;
 import 'package:flutter/material.dart';
+import 'package:repara_core/importe_entrada.dart';
 import 'package:repara_core/registro.dart';
 
 import 'package:repara_core/registro_service.dart';
 import 'package:repara_core/design_tokens.dart';
 import 'package:repara_ui/app_error.dart';
 import 'package:repara_ui/aviso_en_linea.dart';
+import 'package:repara_ui/importe_se_guardara.dart';
 import 'package:repara_ui/seccion_formulario.dart';
 import '../widgets/selector_profesional_field.dart';
 
@@ -93,7 +95,7 @@ class _EditarRegistroFormState extends State<_EditarRegistroForm> {
   late final _costeCtrl = TextEditingController(
     text: widget.registro.coste == null
         ? ''
-        : widget.registro.coste!.toStringAsFixed(2).replaceAll('.', ','),
+        : importeParaEditar(widget.registro.coste!),
   );
   // Parte de la lista actual (o, en un registro antiguo, del único
   // profesional de texto libre -- ver Registro.listaProfesionales).
@@ -106,7 +108,7 @@ class _EditarRegistroFormState extends State<_EditarRegistroForm> {
   late final _plazoImporteCtrl = TextEditingController(
     text: widget.registro.plazoImporte == null
         ? ''
-        : widget.registro.plazoImporte!.toStringAsFixed(2).replaceAll('.', ','),
+        : importeParaEditar(widget.registro.plazoImporte!),
   );
   late bool _pagaAPlazos = widget.registro.plazoFrecuenciaMeses != null;
   late TipoRegistro _tipo = widget.registro.tipo;
@@ -119,6 +121,10 @@ class _EditarRegistroFormState extends State<_EditarRegistroForm> {
   // ella y no se vería (prueba del CEO, 2026-12-05).
   String? _errorAccion;
   bool _mostrarErrorTitulo = false;
+  // Antes «1.200,50» BORRABA el coste guardado sin avisar (QA 2027-01-01,
+  // B-03): ahora lo que no se entiende da error en el campo.
+  String? _errorCoste;
+  String? _errorPlazoImporte;
 
   @override
   void dispose() {
@@ -138,6 +144,19 @@ class _EditarRegistroFormState extends State<_EditarRegistroForm> {
       setState(() => _mostrarErrorTitulo = true);
       return;
     }
+    if (!widget.registro.esConProfesional) {
+      final errorCoste = validarImporte(_costeCtrl.text);
+      final errorPlazo = _pagaAPlazos
+          ? validarImporte(_plazoImporteCtrl.text)
+          : null;
+      if (errorCoste != null || errorPlazo != null) {
+        setState(() {
+          _errorCoste = errorCoste;
+          _errorPlazoImporte = errorPlazo;
+        });
+        return;
+      }
+    }
     setState(() {
       _guardando = true;
       _errorAccion = null;
@@ -156,7 +175,7 @@ class _EditarRegistroFormState extends State<_EditarRegistroForm> {
       if (_tipoEditable) 'tipo': _tipo.name,
     };
     if (!widget.registro.esConProfesional) {
-      final coste = double.tryParse(_costeCtrl.text.replaceAll(',', '.'));
+      final coste = importeDe(_costeCtrl.text);
       cambios['coste'] = coste;
       // Lista vacía (no null) cuando se quitan todos -- Registro.fromDoc la
       // lee igual de bien y así el campo antiguo no "resucita" ningún nombre.
@@ -169,7 +188,7 @@ class _EditarRegistroFormState extends State<_EditarRegistroForm> {
           ? int.tryParse(_plazoFrecuenciaCtrl.text)
           : null;
       final importePlazo = _pagaAPlazos
-          ? double.tryParse(_plazoImporteCtrl.text.replaceAll(',', '.'))
+          ? importeDe(_plazoImporteCtrl.text)
           : null;
       // Los dos van juntos -- si falta cualquiera, se borran los dos (ver
       // comentario de plazoFrecuenciaMeses en models/registro.dart).
@@ -334,8 +353,18 @@ class _EditarRegistroFormState extends State<_EditarRegistroForm> {
                     keyboardType: const TextInputType.numberWithOptions(
                       decimal: true,
                     ),
-                    decoration: const InputDecoration(labelText: 'Coste (€)'),
+                    onChanged: (_) {
+                      if (_errorCoste != null) {
+                        setState(() => _errorCoste = null);
+                      }
+                    },
+                    decoration: InputDecoration(
+                      labelText: 'Coste (€)',
+                      errorText: _errorCoste,
+                      errorMaxLines: 2,
+                    ),
                   ),
+                  ImporteSeGuardara(controller: _costeCtrl),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text('¿Se paga a plazos?'),
@@ -365,8 +394,15 @@ class _EditarRegistroFormState extends State<_EditarRegistroForm> {
                                 const TextInputType.numberWithOptions(
                                   decimal: true,
                                 ),
-                            decoration: const InputDecoration(
+                            onChanged: (_) {
+                              if (_errorPlazoImporte != null) {
+                                setState(() => _errorPlazoImporte = null);
+                              }
+                            },
+                            decoration: InputDecoration(
                               labelText: 'Importe por plazo (€)',
+                              errorText: _errorPlazoImporte,
+                              errorMaxLines: 3,
                             ),
                           ),
                         ),

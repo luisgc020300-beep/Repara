@@ -9,6 +9,7 @@ import 'package:firebase_storage/firebase_storage.dart';
 import 'package:repara_core/storage_upload.dart';
 import 'package:flutter/foundation.dart';
 import 'package:repara_core/documento.dart';
+import 'package:repara_core/importe_entrada.dart';
 import 'package:repara_core/stream_error_logging.dart';
 import 'package:repara_core/stream_sharing.dart';
 
@@ -198,13 +199,8 @@ class SugerenciaIA {
   static double? numeroTolerante(Object? raw) {
     if (raw is num) return raw.isFinite ? raw.toDouble() : null;
     if (raw is! String) return null;
-    var limpio = raw.replaceAll('€', '').replaceAll(RegExp(r'\s'), '');
-    if (limpio.contains(',') && limpio.contains('.')) {
-      limpio = limpio.replaceAll('.', '');
-    }
-    limpio = limpio.replaceAll(',', '.');
-    final n = double.tryParse(limpio);
-    return n != null && n.isFinite ? n : null;
+    // Misma lectura que los campos de importe (B-03): «1.200» son 1200.
+    return leerNumeroEs(raw, permitirNegativo: true, maxDecimales: 4).valor;
   }
 
   /// Fecha «YYYY-MM-DD» (o cualquier formato que entienda DateTime.parse).

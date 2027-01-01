@@ -159,6 +159,51 @@ void main() {
     });
   });
 
+  group('erroresLineaPresupuesto (B-03: nada se sustituye en silencio)', () {
+    test('una línea bien escrita no da errores', () {
+      final e = erroresLineaPresupuesto(
+        cantidad: '1.000',
+        precio: '1.200,50',
+        iva: '10 %',
+      );
+      expect(e.cantidad, isNull);
+      expect(e.precio, isNull);
+      expect(e.iva, isNull);
+    });
+
+    test('cantidad vacía, «dos» o 0 dan error (antes se guardaba 1)', () {
+      for (final c in ['', 'dos', '0']) {
+        expect(
+          erroresLineaPresupuesto(cantidad: c, precio: '10', iva: '21').cantidad,
+          isNotNull,
+          reason: '«$c»',
+        );
+      }
+    });
+
+    test('IVA que no se entiende da error (antes «10%» pasaba a 21)', () {
+      expect(
+        erroresLineaPresupuesto(cantidad: '1', precio: '10', iva: 'diez').iva,
+        isNotNull,
+      );
+      expect(
+        erroresLineaPresupuesto(cantidad: '1', precio: '10', iva: '10%').iva,
+        isNull,
+      );
+    });
+
+    test('precio vacío o ilegible da error', () {
+      expect(
+        erroresLineaPresupuesto(cantidad: '1', precio: '', iva: '21').precio,
+        'Pon un precio',
+      );
+      expect(
+        erroresLineaPresupuesto(cantidad: '1', precio: '1.20.0', iva: '21').precio,
+        isNotNull,
+      );
+    });
+  });
+
   Future<void> abrirEditor(WidgetTester tester) async {
     PresupuestoService.debugFirestoreOverride = FakeFirebaseFirestore();
     await tester.pumpWidget(
