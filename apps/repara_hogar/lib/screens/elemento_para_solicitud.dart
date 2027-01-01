@@ -9,12 +9,99 @@
 // como evento de su historial (ver responderInvitacionHogar).
 import 'package:flutter/material.dart';
 import 'package:repara_core/design_tokens.dart';
+import 'package:repara_ui/ios_list.dart';
 
+import '../models/elemento.dart';
 import '../models/habitacion.dart';
 
-/// Lo que el propietario ha elegido para el elemento nuevo. Exactamente uno
+const textoSinHabitacion = 'Sin habitación';
+
+/// Dónde acaba un trabajo recibido de un profesional: en un elemento que
+/// ya existe ([elementoId]) o en uno nuevo ([nuevo]).
+class DestinoTrabajo {
+  const DestinoTrabajo.existente(String this.elementoId) : nuevo = null;
+  const DestinoTrabajo.nuevo(NuevoElementoSolicitud this.nuevo)
+    : elementoId = null;
+
+  final String? elementoId;
+  final NuevoElementoSolicitud? nuevo;
+}
+
+/// El selector completo: «Crear un elemento nuevo» o cualquiera de los
+/// elementos de la casa (con su habitación debajo, para saber cuál es
+/// cuál). Devuelve null si el propietario lo cierra sin elegir.
+Future<DestinoTrabajo?> elegirElementoParaTrabajo(
+  BuildContext context, {
+  required String tituloTrabajo,
+  required List<Elemento> elementos,
+  required List<Habitacion> habitaciones,
+}) async {
+  final nombreHabitacion = {for (final h in habitaciones) h.id: h.nombre};
+  // Un objeto propio = «crear uno nuevo»; cerrar sin elegir = null.
+  final eligeCrearNuevo = Object();
+  final elegido = await showModalBottomSheet<Object?>(
+    context: context,
+    isScrollControlled: true,
+    builder: (ctx) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.only(top: ReparaSpace.s3),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: ReparaSpace.s4),
+              child: Text(
+                '¿A qué elemento pertenece "$tituloTrabajo"?',
+                style: Theme.of(ctx).textTheme.titleMedium,
+              ),
+            ),
+            const SizedBox(height: ReparaSpace.s2),
+            ListTile(
+              key: const ValueKey('elegir-elemento-crear'),
+              leading: Icon(Icons.add, color: ctx.colors.brand),
+              title: const Text('Crear un elemento nuevo'),
+              onTap: () => Navigator.pop(ctx, eligeCrearNuevo),
+            ),
+            if (elementos.isNotEmpty) ...[
+              const Divider(height: 1),
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  children: [
+                    for (final e in elementos)
+                      IosRow(
+                        icon: Icons.inventory_2_outlined,
+                        iconColor: ctx.colors.brand,
+                        title: e.nombre,
+                        subtitle:
+                            nombreHabitacion[e.habitacionId] ??
+                            textoSinHabitacion,
+                        onTap: () => Navigator.pop(ctx, e.id),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    ),
+  );
+  if (elegido == null || !context.mounted) return null;
+  if (elegido != eligeCrearNuevo) {
+    return DestinoTrabajo.existente(elegido as String);
+  }
+  final nuevo = await pedirNuevoElementoParaSolicitud(
+    context,
+    tituloTrabajo: tituloTrabajo,
+    habitaciones: habitaciones,
+  );
+  return nuevo == null ? null : DestinoTrabajo.nuevo(nuevo);
+}
+
+/// Lo que el propietario ha elegido para el elemento nuevo. Como mucho uno
 /// de [habitacionId] (existente) o [habitacionNuevaNombre] (a crear) va
-/// relleno.
+/// relleno; los dos vacíos = «Sin habitación».
 class NuevoElementoSolicitud {
   const NuevoElementoSolicitud({
     required this.nombre,
@@ -88,6 +175,7 @@ class NuevoElementoSolicitudForm extends StatefulWidget {
 class _NuevoElementoSolicitudFormState
     extends State<NuevoElementoSolicitudForm> {
   static const _nueva = '__nueva_habitacion__';
+  static const _sin = '__sin_habitacion__';
 
   late final _nombreCtrl = TextEditingController(
     text: sugerirNombreElemento(widget.tituloTrabajo),
@@ -110,6 +198,7 @@ class _NuevoElementoSolicitudFormState
   void _confirmar() {
     final nombre = _nombreCtrl.text.trim();
     final esNueva = _habitacion == _nueva;
+    final esSin = _habitacion == _sin;
     final habitacionNueva = _habitacionNuevaCtrl.text.trim();
     final faltaNombre = nombre.isEmpty;
     final faltaHabitacion = esNueva && habitacionNueva.isEmpty;
@@ -124,7 +213,7 @@ class _NuevoElementoSolicitudFormState
       context,
       NuevoElementoSolicitud(
         nombre: nombre,
-        habitacionId: esNueva ? null : _habitacion,
+        habitacionId: esNueva || esSin ? null : _habitacion,
         habitacionNuevaNombre: esNueva ? habitacionNueva : null,
       ),
     );
@@ -176,6 +265,10 @@ class _NuevoElementoSolicitudFormState
                 items: [
                   for (final h in widget.habitaciones)
                     DropdownMenuItem(value: h.id, child: Text(h.nombre)),
+                  const DropdownMenuItem(
+                    value: _sin,
+                    child: Text(textoSinHabitacion),
+                  ),
                   const DropdownMenuItem(
                     value: _nueva,
                     child: Text('Nueva habitación…'),

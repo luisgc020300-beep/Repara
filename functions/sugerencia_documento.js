@@ -78,14 +78,49 @@ function sanearLineas(lineas) {
 }
 
 /**
+ * Aparato o producto que describe el documento y que NO está en la lista
+ * de elementos de la casa (CEO, 2026-12-30: crear un elemento escaneando
+ * su factura, ticket o garantía): {nombre, marca, modelo} o null. Sin
+ * nombre no hay elemento que proponer.
+ */
+function sanearElementoNuevo(valor) {
+  if (!valor || typeof valor !== 'object' || Array.isArray(valor)) return null;
+  const nombre = texto(valor.nombre, 80);
+  if (!nombre) return null;
+  return { nombre, marca: texto(valor.marca, 60), modelo: texto(valor.modelo, 60) };
+}
+
+/**
  * Devuelve la sugerencia con los campos nuevos saneados. Si [sugerencia] no
  * es un objeto, se devuelve tal cual (null sigue significando "no se pudo
  * leer", como antes).
+ *
+ * [elementos] (opcional): nombres de los elementos de la casa que se le
+ * pasaron a la IA. Si llega, "elementoSugerido" solo se acepta si es uno
+ * de ellos (sin distinguir mayúsculas, devolviendo el nombre de la lista);
+ * si el modelo propone un nombre que no está, no se pierde: pasa a
+ * "elementoNuevo" (si no había ya uno).
  */
-function sanearSugerenciaDocumento(sugerencia) {
+function sanearSugerenciaDocumento(sugerencia, { elementos } = {}) {
   if (!sugerencia || typeof sugerencia !== 'object' || Array.isArray(sugerencia)) return sugerencia;
+  let elementoSugerido = sugerencia.elementoSugerido;
+  let elementoNuevo = sanearElementoNuevo(sugerencia.elementoNuevo);
+  if (Array.isArray(elementos)) {
+    const propuesto = texto(elementoSugerido, 200);
+    const enLista = propuesto
+      ? elementos.find((e) => typeof e === 'string' && e.trim().toLowerCase() === propuesto.toLowerCase())
+      : undefined;
+    elementoSugerido = enLista ?? null;
+    if (!enLista && propuesto && !elementoNuevo) {
+      elementoNuevo = { nombre: propuesto.slice(0, 80), marca: null, modelo: null };
+    }
+  }
+  // Con un elemento existente no se propone además uno nuevo.
+  if (elementoSugerido) elementoNuevo = null;
   return {
     ...sugerencia,
+    elementoSugerido: elementoSugerido ?? null,
+    elementoNuevo,
     titulo: texto(sugerencia.titulo, 120),
     descripcion: texto(sugerencia.descripcion, 1000),
     notas: texto(sugerencia.notas, 1000),
@@ -98,4 +133,4 @@ function sanearSugerenciaDocumento(sugerencia) {
   };
 }
 
-module.exports = { sanearSugerenciaDocumento, sanearLineas, IVAS_VALIDOS };
+module.exports = { sanearSugerenciaDocumento, sanearLineas, sanearElementoNuevo, IVAS_VALIDOS };

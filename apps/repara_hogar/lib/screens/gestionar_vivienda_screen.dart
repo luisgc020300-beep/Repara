@@ -14,11 +14,11 @@ import 'package:repara_core/invitacion_service.dart';
 
 import '../models/casa.dart';
 import '../services/casa_service.dart';
-import '../services/invitacion_hogar_service.dart';
 import 'package:repara_core/design_tokens.dart';
 import 'package:repara_ui/app_dialog.dart';
 import 'package:repara_ui/app_error.dart';
 import 'package:repara_ui/ios_list.dart';
+import 'codigo_profesional_flow.dart';
 import 'documentos_casa_screen.dart';
 import 'expediente_vivienda_screen.dart';
 
@@ -77,37 +77,11 @@ class _GestionarViviendaScreenState extends State<GestionarViviendaScreen> {
   // un código de invitación, introduce: X"). InvitacionHogarService.
   // canjearCodigo ya existía, pero ninguna pantalla lo llamaba -- sin esto,
   // ese cliente no tenía dónde introducir el código. Tras canjearlo, la
-  // invitación aparece sola en "Solicitudes de profesionales" en Inicio
-  // (_SolicitudesProfesionales ya existente, sin cambios).
-  Future<void> _canjearCodigoProfesional() async {
-    final bruto = await AppDialog.promptText(
-      context,
-      title: 'Código de invitación',
-      hint: 'Ej. AB12CD',
-      confirmLabel: 'Canjear',
-      textCapitalization: TextCapitalization.characters,
-    );
-    if (bruto == null || !mounted) return;
-    // Pegado desde WhatsApp: espacios, guiones o minúsculas (ver
-    // repara_core/codigo_invitacion.dart).
-    final codigo = normalizarCodigo(bruto);
-    if (codigo.isEmpty) return;
-    try {
-      final resultado = await InvitacionHogarService.canjearCodigo(codigo);
-      if (mounted) {
-        final titulo = resultado.titulo ?? 'ese trabajo';
-        final profesional = resultado.profesionalNombre;
-        AppError.showSuccess(
-          context,
-          'Vinculado a "$titulo"${profesional != null ? ' con $profesional' : ''}. '
-          'Acéptalo desde "Solicitudes de profesionales" en Inicio.',
-        );
-      }
-    } catch (e, st) {
-      await FirebaseCrashlytics.instance.recordError(e, st);
-      if (mounted) AppError.show(context, 'Ese código no es válido o ya se ha usado.');
-    }
-  }
+  // invitación quedaba en Inicio. Desde 2026-12-30 sigue el mismo flujo que
+  // el resto de sitios: primero el trabajo y después «¿Dónde lo guardo?»
+  // (ver trabajo_recibido_flow.dart).
+  Future<void> _canjearCodigoProfesional() =>
+      anadirTrabajoConCodigo(context, casa: widget.casa);
 
   @override
   Widget build(BuildContext context) {

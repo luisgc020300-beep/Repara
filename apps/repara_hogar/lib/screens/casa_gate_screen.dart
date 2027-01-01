@@ -18,6 +18,7 @@ import 'home_tab.dart'
         alturaCabeceraExpandida,
         coloresVeloCabecera,
         fondoCabeceraSegunTema,
+        alineacionFotoCabeceraInicio,
         paradasVeloCabecera,
         nombreUsuarioActualEnCasa;
 import 'onboarding_casa_screen.dart';
@@ -206,6 +207,14 @@ class _TransicionFotoCabeceraState extends State<_TransicionFotoCabecera>
                     Image.asset(
                       fondoCabeceraSegunTema(context),
                       fit: BoxFit.cover,
+                      // Del encuadre del login (centrado) al de la cabecera
+                      // de Inicio, para que el último fotograma coincida y
+                      // no salte (CEO, 2026-12-29).
+                      alignment: Alignment.lerp(
+                        Alignment.center,
+                        alineacionFotoCabeceraInicio,
+                        e,
+                      )!,
                       gaplessPlayback: true,
                       errorBuilder: (context, error, stackTrace) =>
                           DecoratedBox(

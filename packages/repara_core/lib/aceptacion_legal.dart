@@ -15,11 +15,17 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 
-/// Versión vigente de los textos legales: la fecha de la línea «Versión:»
-/// de docs/legal/terminos.md y docs/legal/privacidad.md. Única fuente de
-/// verdad -- al publicar textos nuevos, súbela aquí y todos los usuarios
-/// con una versión anterior tendrán que aceptarlos de nuevo.
+/// Versión mínima que hay que tener aceptada (la de docs/legal/terminos.md):
+/// quien tenga una anterior ve la pantalla de aceptación al abrir la app.
+/// Súbela solo cuando un cambio obligue a aceptar de nuevo.
 const String kVersionLegalVigente = '2026-12-10';
+
+/// Versión de la política de privacidad que se muestra en la app (la línea
+/// «Versión:» de docs/legal/privacidad.md) y que se guarda al aceptar.
+/// La de 2026-12-25 (responsable, plazos de borrado y textos públicos para
+/// Google Play) no obliga a aceptar de nuevo: necesitaAceptarLegal sigue
+/// comparando con [kVersionLegalVigente].
+const String kVersionPrivacidadVigente = '2026-12-25';
 
 /// App desde la que se aceptan los textos (campo `app` de users/{uid}).
 enum AppRepara { hogar, pro }
@@ -73,7 +79,7 @@ class AceptacionLegalService {
   /// Campos que se escriben en users/{uid} al aceptar.
   static Map<String, Object> datosAceptacion(AppRepara app) => {
     'terminosVersion': kVersionLegalVigente,
-    'privacidadVersion': kVersionLegalVigente,
+    'privacidadVersion': kVersionPrivacidadVigente,
     'terminosAceptadosEn': FieldValue.serverTimestamp(),
     'app': app.name,
   };

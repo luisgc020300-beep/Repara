@@ -86,7 +86,7 @@ flutter:
   assets:
     - assets/icon/app_icon.png
     - assets/images/login_background.jpg
-    - assets/images/login_background_dark.png
+    - assets/images/login_background_dark.jpg
     # Fondos de las 4 tarjetas de Inicio: recortes desenfocados de la foto
     # de la cabecera, de día y de noche (CEO, 2026-12-16).
     - assets/images/inicio_tarjeta_1_dia.jpg

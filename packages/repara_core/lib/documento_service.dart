@@ -34,19 +34,54 @@ class LineaSugerida {
   /// descarta en vez de reventar toda la sugerencia.
   static LineaSugerida? fromMap(Object? raw) {
     if (raw is! Map) return null;
-    final descripcion = raw['descripcion'];
-    final precio = raw['precioUnitario'];
-    final cantidad = raw['cantidad'];
-    final iva = raw['ivaPorcentaje'];
-    if (descripcion is! String || descripcion.trim().isEmpty) return null;
-    if (precio is! num || !precio.isFinite || precio < 0) return null;
-    final cant = cantidad is num && cantidad.isFinite && cantidad > 0 ? cantidad.toDouble() : 1.0;
+    final descripcion = SugerenciaIA.textoTolerante(raw['descripcion']);
+    final precio = SugerenciaIA.numeroTolerante(raw['precioUnitario']);
+    final cantidad = SugerenciaIA.numeroTolerante(raw['cantidad']);
+    final iva = SugerenciaIA.numeroTolerante(raw['ivaPorcentaje']);
+    if (descripcion == null) return null;
+    if (precio == null || precio < 0) return null;
+    final cant = cantidad != null && cantidad > 0 ? cantidad : 1.0;
     return LineaSugerida(
-      descripcion: descripcion.trim(),
+      descripcion: descripcion,
       cantidad: cant,
-      precioUnitario: precio.toDouble(),
-      ivaPorcentaje: iva is num && iva.isFinite ? iva.toDouble() : null,
+      precioUnitario: precio,
+      ivaPorcentaje: iva,
     );
+  }
+}
+
+/// Aparato o producto que describe el documento y que no está en la casa
+/// (classifyDocument, CEO 2026-12-30): sirve para proponer el nombre del
+/// elemento nuevo; el propietario siempre lo confirma o lo cambia.
+class ElementoNuevoSugerido {
+  const ElementoNuevoSugerido({required this.nombre, this.marca, this.modelo});
+
+  final String nombre;
+  final String? marca;
+  final String? modelo;
+
+  /// Null si no trae un nombre (o no es un mapa).
+  static ElementoNuevoSugerido? fromMap(Object? raw) {
+    if (raw is! Map) return null;
+    final nombre = SugerenciaIA.textoTolerante(raw['nombre']);
+    if (nombre == null) return null;
+    return ElementoNuevoSugerido(
+      nombre: nombre,
+      marca: SugerenciaIA.textoTolerante(raw['marca']),
+      modelo: SugerenciaIA.textoTolerante(raw['modelo']),
+    );
+  }
+
+  /// «Altavoz Sony SRS-XB13»: el nombre con la marca y el modelo si los hay
+  /// y no están ya en el nombre.
+  String get nombreCompleto {
+    final partes = [nombre];
+    for (final extra in [marca, modelo]) {
+      if (extra != null && !nombre.toLowerCase().contains(extra.toLowerCase())) {
+        partes.add(extra);
+      }
+    }
+    return partes.join(' ');
   }
 }
 
@@ -66,6 +101,7 @@ class SugerenciaIA {
     this.garantiaTexto,
     this.observaciones,
     this.elementoSugerido,
+    this.elementoNuevo,
     this.proveedorSugerido,
     this.confianza,
     this.titulo,
@@ -90,6 +126,9 @@ class SugerenciaIA {
   final String? garantiaTexto;
   final String? observaciones;
   final String? elementoSugerido;
+
+  /// Producto que no está en la casa (ver [ElementoNuevoSugerido]), o null.
+  final ElementoNuevoSugerido? elementoNuevo;
   // Integración de Contactos en el escaneo documental (CEO, noviembre
   // 2026): mismo criterio que elementoSugerido -- uno de los nombres
   // EXACTOS de los contactos que se le pasaron a la IA, o null si ninguno
@@ -115,32 +154,63 @@ class SugerenciaIA {
   final int? garantiaMeses;
   final int? revisionMeses;
 
+  /// Lectura tolerante (CEO, 2026-12-30): la IA a veces devuelve un
+  /// importe como texto («12,50 €»), una fecha vacía o un número donde se
+  /// esperaba texto. Nada de casts estrictos que lancen TypeError: lo que no
+  /// se entiende queda en null y el propietario lo rellena a mano.
   factory SugerenciaIA.fromMap(Map<String, dynamic> map) {
-    DateTime? parseFecha(String? s) => s == null ? null : DateTime.tryParse(s);
     return SugerenciaIA(
-      tipo: tipoDocumentoFromString(map['tipo'] as String?),
-      fecha: parseFecha(map['fecha'] as String?),
-      fechaVencimiento: parseFecha(map['fechaVencimiento'] as String?),
-      proveedor: map['proveedor'] as String?,
-      nifCif: map['nifCif'] as String?,
-      numeroReferencia: map['numeroReferencia'] as String?,
-      importe: (map['importe'] as num?)?.toDouble(),
-      baseImponible: (map['baseImponible'] as num?)?.toDouble(),
-      impuestos: (map['impuestos'] as num?)?.toDouble(),
-      moneda: map['moneda'] as String?,
-      descripcionTrabajo: map['descripcionTrabajo'] as String?,
-      garantiaTexto: map['garantiaTexto'] as String?,
-      observaciones: map['observaciones'] as String?,
-      elementoSugerido: map['elementoSugerido'] as String?,
-      proveedorSugerido: map['proveedorSugerido'] as String?,
-      confianza: map['confianza'] as String?,
-      titulo: map['titulo'] is String ? map['titulo'] as String : null,
-      descripcion: map['descripcion'] is String ? map['descripcion'] as String : null,
-      notas: map['notas'] is String ? map['notas'] as String : null,
+      tipo: tipoDocumentoFromString(textoTolerante(map['tipo'])),
+      fecha: fechaTolerante(map['fecha']),
+      fechaVencimiento: fechaTolerante(map['fechaVencimiento']),
+      proveedor: textoTolerante(map['proveedor']),
+      nifCif: textoTolerante(map['nifCif']),
+      numeroReferencia: textoTolerante(map['numeroReferencia']),
+      importe: numeroTolerante(map['importe']),
+      baseImponible: numeroTolerante(map['baseImponible']),
+      impuestos: numeroTolerante(map['impuestos']),
+      moneda: textoTolerante(map['moneda']),
+      descripcionTrabajo: textoTolerante(map['descripcionTrabajo']),
+      garantiaTexto: textoTolerante(map['garantiaTexto']),
+      observaciones: textoTolerante(map['observaciones']),
+      elementoSugerido: textoTolerante(map['elementoSugerido']),
+      elementoNuevo: ElementoNuevoSugerido.fromMap(map['elementoNuevo']),
+      proveedorSugerido: textoTolerante(map['proveedorSugerido']),
+      confianza: textoTolerante(map['confianza']),
+      titulo: textoTolerante(map['titulo']),
+      descripcion: textoTolerante(map['descripcion']),
+      notas: textoTolerante(map['notas']),
       lineas: _parsearLineas(map['lineas']),
       garantiaMeses: mesesSugeridos(map['garantiaMeses']),
       revisionMeses: mesesSugeridos(map['revisionMeses']),
     );
+  }
+
+  /// Texto recortado, o null si viene vacío, null o no es texto/número.
+  static String? textoTolerante(Object? raw) {
+    if (raw is num) return raw.toString();
+    if (raw is! String) return null;
+    final t = raw.trim();
+    return t.isEmpty || t.toLowerCase() == 'null' ? null : t;
+  }
+
+  /// Número finito a partir de un num o de un texto («1.234,50 €»).
+  static double? numeroTolerante(Object? raw) {
+    if (raw is num) return raw.isFinite ? raw.toDouble() : null;
+    if (raw is! String) return null;
+    var limpio = raw.replaceAll('€', '').replaceAll(RegExp(r'\s'), '');
+    if (limpio.contains(',') && limpio.contains('.')) {
+      limpio = limpio.replaceAll('.', '');
+    }
+    limpio = limpio.replaceAll(',', '.');
+    final n = double.tryParse(limpio);
+    return n != null && n.isFinite ? n : null;
+  }
+
+  /// Fecha «YYYY-MM-DD» (o cualquier formato que entienda DateTime.parse).
+  static DateTime? fechaTolerante(Object? raw) {
+    final t = textoTolerante(raw);
+    return t == null ? null : DateTime.tryParse(t);
   }
 
   /// Entero 1-120 o null (el servidor ya lo sanea; esto es por si acaso).

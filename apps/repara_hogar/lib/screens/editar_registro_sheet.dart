@@ -1,19 +1,26 @@
 // lib/screens/editar_registro_sheet.dart
 //
-// Editar un registro ya creado (título, descripción y, en un registro
-// SIMPLE, también coste y profesionales) -- gap real
+// Editar un registro ya creado (tipo, título, descripción, fecha y, en un
+// registro SIMPLE, también coste, profesionales y plazos) -- gap real
 // encontrado por el CEO: ni nuevo_registro_sheet.dart ni
 // nuevo_elemento_screen.dart ofrecen después ningún sitio para corregir
 // o completar estos datos, y el propio encabezado de
 // registro_detail_screen.dart ya decía "uno simple... solo muestra sus
 // datos con editar/eliminar" sin que "editar" llegara a existir.
 //
-// Solo cubre lo que firestore.rules ya permite escribir directamente a
-// un miembro de la casa (ver `allow update` de registros): nunca toca
-// tipo, esConProfesional, estado, profesionalUid, presupuesto ni
-// presupuestoAceptadoId -- cambiar cualquiera de esos es una decisión de
-// flujo distinta (invitar profesional, presupuestos, Cambios/Pagos), no
-// una simple corrección de datos.
+// Mismos campos y mismo orden que al crearlo (nuevo_registro_screen.dart,
+// CEO 2026-12-30), salvo «¿Lo hace un profesional?» y «¿Ya se ha
+// realizado?», que son decisiones de flujo, no correcciones de datos.
+//
+// firestore.rules deja a un miembro escribir tipo y fecha (solo protege
+// profesionalUid, presupuesto, presupuestoAceptadoId y que estado entre o
+// salga de un estado controlado), pero esta hoja nunca toca
+// esConProfesional, estado, profesionalUid, presupuesto ni
+// presupuestoAceptadoId. El TIPO solo se puede cambiar sin profesional:
+// con profesional se muestra sin editar, porque el perfil público del
+// profesional cuenta sus trabajos por tipo (trabajosPorTipo, en
+// onRegistroTerminadoActualizaPerfilPublico, functions/index.js) y
+// cambiarlo después descuadraría esos totales.
 //
 // En un registro CON profesional, coste y el campo de profesionales de
 // contacto no se muestran aquí: ese dato vive en presupuesto/
@@ -30,6 +37,7 @@
 // listados y notificaciones sigan mostrando algo coherente.
 import 'dart:async';
 
+import 'package:cloud_firestore/cloud_firestore.dart' show Timestamp;
 import 'package:flutter/material.dart';
 import 'package:repara_core/registro.dart';
 
@@ -37,6 +45,7 @@ import 'package:repara_core/registro_service.dart';
 import 'package:repara_core/design_tokens.dart';
 import 'package:repara_ui/app_error.dart';
 import 'package:repara_ui/aviso_en_linea.dart';
+import 'package:repara_ui/seccion_formulario.dart';
 import '../widgets/selector_profesional_field.dart';
 
 Future<void> mostrarEditarRegistroSheet(
@@ -100,6 +109,11 @@ class _EditarRegistroFormState extends State<_EditarRegistroForm> {
         : widget.registro.plazoImporte!.toStringAsFixed(2).replaceAll('.', ','),
   );
   late bool _pagaAPlazos = widget.registro.plazoFrecuenciaMeses != null;
+  late TipoRegistro _tipo = widget.registro.tipo;
+  late DateTime _fecha = widget.registro.fecha;
+
+  /// Sin profesional, el tipo se puede cambiar (ver cabecera del archivo).
+  bool get _tipoEditable => widget.registro.profesionalUid == null;
   bool _guardando = false;
   // Error al guardar, dentro de la hoja: un SnackBar saldría detrás de
   // ella y no se vería (prueba del CEO, 2026-12-05).
@@ -137,6 +151,9 @@ class _EditarRegistroFormState extends State<_EditarRegistroForm> {
     final cambios = <String, dynamic>{
       'titulo': titulo,
       'descripcion': descripcion.isEmpty ? null : descripcion,
+      // Mismo formato que Registro.toMap.
+      'fecha': Timestamp.fromDate(_fecha),
+      if (_tipoEditable) 'tipo': _tipo.name,
     };
     if (!widget.registro.esConProfesional) {
       final coste = double.tryParse(_costeCtrl.text.replaceAll(',', '.'));
@@ -178,6 +195,17 @@ class _EditarRegistroFormState extends State<_EditarRegistroForm> {
     }
   }
 
+  Future<void> _elegirFecha() async {
+    final hoy = DateTime.now();
+    final elegida = await showDatePicker(
+      context: context,
+      initialDate: _fecha.isAfter(hoy) ? hoy : _fecha,
+      firstDate: DateTime(2000),
+      lastDate: hoy,
+    );
+    if (elegida != null) setState(() => _fecha = elegida);
+  }
+
   @override
   Widget build(BuildContext context) {
     return Padding(
@@ -199,81 +227,153 @@ class _EditarRegistroFormState extends State<_EditarRegistroForm> {
               style: Theme.of(context).textTheme.displaySmall,
             ),
             const SizedBox(height: ReparaSpace.s4),
-            TextField(
-              controller: _tituloCtrl,
-              decoration: InputDecoration(
-                labelText: 'Título',
-                errorText: _mostrarErrorTitulo
-                    ? (widget.registro.profesionalUid == null
-                          ? 'Escribe un título para el evento.'
-                          : 'Escribe un título para el trabajo.')
-                    : null,
-              ),
-              onChanged: (_) {
-                if (_mostrarErrorTitulo) {
-                  setState(() => _mostrarErrorTitulo = false);
-                }
-              },
+            SeccionFormulario(
+              titulo: 'Tipo de evento',
+              children: [
+                if (_tipoEditable)
+                  Wrap(
+                    key: const ValueKey('editar-registro-tipos'),
+                    spacing: ReparaSpace.s2,
+                    runSpacing: ReparaSpace.s2,
+                    children: TipoRegistro.values.map((t) {
+                      return ChoiceChip(
+                        label: Text(nombreTipoRegistro(t)),
+                        selected: _tipo == t,
+                        onSelected: (_) => setState(() => _tipo = t),
+                      );
+                    }).toList(),
+                  )
+                else ...[
+                  Chip(
+                    key: const ValueKey('editar-registro-tipo-fijo'),
+                    label: Text(nombreTipoRegistro(_tipo)),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Con un profesional conectado, el tipo no se cambia: '
+                    'cuenta en su historial de trabajos.',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: context.colors.inkMuted,
+                    ),
+                  ),
+                ],
+              ],
             ),
-            const SizedBox(height: ReparaSpace.s3),
-            TextField(
-              controller: _descripcionCtrl,
-              minLines: 1,
-              maxLines: 4,
-              decoration: const InputDecoration(
-                labelText: 'Descripción (opcional)',
-              ),
+            const SizedBox(height: ReparaSpace.s4),
+            SeccionFormulario(
+              titulo: widget.registro.profesionalUid == null
+                  ? 'Información del evento'
+                  : 'Información del trabajo',
+              children: [
+                TextField(
+                  controller: _tituloCtrl,
+                  decoration: InputDecoration(
+                    labelText: 'Título',
+                    errorText: _mostrarErrorTitulo
+                        ? (widget.registro.profesionalUid == null
+                              ? 'Escribe un título para el evento.'
+                              : 'Escribe un título para el trabajo.')
+                        : null,
+                  ),
+                  onChanged: (_) {
+                    if (_mostrarErrorTitulo) {
+                      setState(() => _mostrarErrorTitulo = false);
+                    }
+                  },
+                ),
+                const SizedBox(height: ReparaSpace.s3),
+                TextField(
+                  controller: _descripcionCtrl,
+                  minLines: 1,
+                  maxLines: 4,
+                  decoration: const InputDecoration(
+                    labelText: 'Descripción (opcional)',
+                  ),
+                ),
+                const SizedBox(height: ReparaSpace.s3),
+                Text(
+                  'Fecha',
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: context.colors.inkMuted,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: OutlinedButton.icon(
+                    key: const ValueKey('editar-registro-fecha'),
+                    onPressed: _elegirFecha,
+                    icon: const Icon(Icons.calendar_today_outlined, size: 16),
+                    label: Text('${_fecha.day}/${_fecha.month}/${_fecha.year}'),
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'Cuándo ocurrió o se hizo el evento. No es la fecha de garantía.',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: context.colors.inkMuted,
+                  ),
+                ),
+                if (!widget.registro.esConProfesional) ...[
+                  const SizedBox(height: ReparaSpace.s3),
+                  SelectorProfesionalesField(
+                    casaId: widget.casaId,
+                    seleccionados: _profesionales,
+                    onChanged: (v) => setState(() => _profesionales = v),
+                  ),
+                ],
+              ],
             ),
             if (!widget.registro.esConProfesional) ...[
-              const SizedBox(height: ReparaSpace.s3),
-              TextField(
-                controller: _costeCtrl,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                decoration: const InputDecoration(labelText: 'Coste (€)'),
-              ),
-              const SizedBox(height: ReparaSpace.s3),
-              SelectorProfesionalesField(
-                casaId: widget.casaId,
-                seleccionados: _profesionales,
-                onChanged: (v) => setState(() => _profesionales = v),
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('¿Se paga a plazos?'),
-                subtitle: const Text(
-                  'Para calcular cuándo toca el próximo pago',
-                ),
-                value: _pagaAPlazos,
-                onChanged: (v) => setState(() => _pagaAPlazos = v),
-              ),
-              if (_pagaAPlazos)
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _plazoFrecuenciaCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: 'Cada cuántos meses',
-                        ),
-                      ),
+              const SizedBox(height: ReparaSpace.s4),
+              SeccionFormulario(
+                titulo: 'Información económica',
+                children: [
+                  TextField(
+                    controller: _costeCtrl,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
                     ),
-                    const SizedBox(width: ReparaSpace.s3),
-                    Expanded(
-                      child: TextField(
-                        controller: _plazoImporteCtrl,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        decoration: const InputDecoration(
-                          labelText: 'Importe por plazo (€)',
-                        ),
-                      ),
+                    decoration: const InputDecoration(labelText: 'Coste (€)'),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('¿Se paga a plazos?'),
+                    subtitle: const Text(
+                      'Para calcular cuándo toca el próximo pago',
                     ),
-                  ],
-                ),
+                    value: _pagaAPlazos,
+                    onChanged: (v) => setState(() => _pagaAPlazos = v),
+                  ),
+                  if (_pagaAPlazos)
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _plazoFrecuenciaCtrl,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(
+                              labelText: 'Cada cuántos meses',
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: ReparaSpace.s3),
+                        Expanded(
+                          child: TextField(
+                            controller: _plazoImporteCtrl,
+                            keyboardType:
+                                const TextInputType.numberWithOptions(
+                                  decimal: true,
+                                ),
+                            decoration: const InputDecoration(
+                              labelText: 'Importe por plazo (€)',
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                ],
+              ),
             ],
             const SizedBox(height: ReparaSpace.s5),
             if (_errorAccion != null) ...[

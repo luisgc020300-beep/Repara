@@ -69,10 +69,28 @@ void main() {
   });
 
   group('textos embebidos', () {
-    test('la versión de los textos es la vigente (kVersionLegalVigente)', () {
-      for (final md in [textoTerminosMd, textoPrivacidadMd]) {
-        expect(md, contains('**Versión: $kVersionLegalVigente**'));
-      }
+    test('la versión de los textos es la vigente', () {
+      expect(textoTerminosMd, contains('**Versión: $kVersionLegalVigente**'));
+      expect(
+        textoPrivacidadMd,
+        contains('**Versión: $kVersionPrivacidadVigente**'),
+      );
+    });
+
+    test('la privacidad no tiene pendientes y enlaza a las URLs públicas', () {
+      expect(textoPrivacidadMd, isNot(contains('PENDIENTE')));
+      expect(textoPrivacidadMd, contains('Luis Gómez Cortes'));
+      expect(textoPrivacidadMd, contains('ayudaycontactorepara@gmail.com'));
+      expect(
+        textoPrivacidadMd,
+        contains('https://luisgc020300-beep.github.io/Repara/legal/privacidad.html'),
+      );
+      expect(
+        textoPrivacidadMd,
+        contains(
+          'https://luisgc020300-beep.github.io/Repara/legal/borrado-cuenta.html',
+        ),
+      );
     });
 
     // Los .md de docs/legal/ son la fuente; textos_legales.dart se genera con

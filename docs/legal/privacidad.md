@@ -1,36 +1,37 @@
 # Política de privacidad de Repara
 
-**Versión: 2026-12-10**
+**Versión: 2026-12-25**
 
-Esta política explica qué datos personales tratamos en las apps **Repara Hogar** y **Repara Pro** (las «apps»), para qué y qué derechos tienes. Está escrita para que se entienda. Si algo no queda claro, escríbenos a **ayudaycontactorepara@gmail.com**.
+Versión pública: https://luisgc020300-beep.github.io/Repara/legal/privacidad.html
+
+Esta política explica qué datos personales tratamos en las apps **Repara Hogar** y **Repara Pro** (las «apps» o «Repara»), para qué, con quién y qué derechos tienes. Las dos apps usan la misma cuenta. Está escrita para que se entienda; si algo no queda claro, escríbenos a ayudaycontactorepara@gmail.com.
 
 ## 1. Lo más importante
 
 - Usamos tus datos para que las apps funcionen: tu cuenta, tus viviendas, tus trabajos, presupuestos, pagos anotados, documentos y avisos.
-- **No vendemos tus datos** y no hay publicidad de terceros.
+- **No vendemos tus datos**, no hay publicidad y **no recogemos estadísticas de uso**.
 - La IA solo te **propone** datos. Nada se guarda sin que lo confirmes.
 - Un profesional solo ve **el trabajo concreto** al que le has invitado. Nunca ve el resto de tu vivienda.
 - Nuestros proveedores son Google (Firebase) y Anthropic (IA). Parte de los datos se guarda o se procesa en EE. UU., con garantías legales.
-- Puedes borrar tu cuenta desde la app y reclamar ante la Agencia Española de Protección de Datos (AEPD).
+- Puedes borrar tu cuenta desde la app o pidiéndolo por email (cómo borrar tu cuenta: https://luisgc020300-beep.github.io/Repara/legal/borrado-cuenta.html), y puedes reclamar ante la Agencia Española de Protección de Datos (AEPD).
 
 ## 2. Quién es el responsable
 
-**Luis Gómez Cortes**, desarrollador de Repara.
+**Luis Gómez Cortes**, desarrollador de Repara, persona física con domicilio en Granada (España).
 
-- NIF: [PENDIENTE: NIF]
-- Domicilio: [PENDIENTE: domicilio postal completo], Granada (España)
-- Email: **ayudaycontactorepara@gmail.com**
+- Email de contacto y privacidad: ayudaycontactorepara@gmail.com
 
 No tenemos delegado de protección de datos porque no estamos obligados a nombrarlo.
 
-## 3. Qué datos tratamos y para qué
+## 3. Qué datos tratamos, para qué y con qué base legal
 
 Para cada uso te decimos qué datos, para qué y con qué base legal del Reglamento General de Protección de Datos (RGPD). «Contrato» significa que el dato hace falta para darte el servicio que aceptas en los Términos de uso (art. 6.1.b RGPD).
 
 **Cuenta (Hogar y Pro)**
 
-- Datos: email, contraseña (la guarda cifrada Firebase; nosotros no la vemos), nombre que eliges, foto de perfil (opcional) e identificador de usuario.
-- Si entras con **Google**: Google nos da tu nombre, tu email, tu foto de perfil y un identificador de tu cuenta de Google. No recibimos tu contraseña de Google ni nada más de tu cuenta.
+- **Con email y contraseña**: email, contraseña (la guarda cifrada Firebase; nosotros no la vemos), el nombre que eliges, foto de perfil (opcional) e identificador de usuario.
+- **Con tu cuenta de Google**: Google nos da tu nombre, tu email, tu foto de perfil y un identificador de tu cuenta de Google. No recibimos tu contraseña de Google ni nada más de tu cuenta.
+- También guardamos la fecha en que aceptas los Términos de uso y esta política.
 - Para qué: crear y proteger tu cuenta e identificarte ante las personas con las que compartes una vivienda o un trabajo.
 - Base legal: contrato.
 
@@ -48,7 +49,7 @@ Para cada uso te decimos qué datos, para qué y con qué base legal del Reglame
 
 **Documentos y fotos**
 
-- Datos: facturas, presupuestos, garantías, manuales y fotos que subes. Pueden contener datos de otras personas, por ejemplo el nombre o el NIF de un profesional.
+- Datos: facturas, presupuestos, garantías, manuales y fotos que subes o escaneas con la cámara. Pueden contener datos de otras personas, por ejemplo el nombre o el NIF de un profesional.
 - Para qué: guardarlos y compartirlos con el profesional del trabajo concreto.
 - Base legal: contrato. Para los datos de otras personas que aparecen en ellos, el interés legítimo en documentar tu vivienda (art. 6.1.f RGPD).
 
@@ -67,7 +68,8 @@ Para cada uso te decimos qué datos, para qué y con qué base legal del Reglame
 
 **Contactos de la vivienda (Hogar, opcional)**
 
-- Datos: nombre, teléfono y notas de los profesionales que guardas o que importas de la agenda del móvil. Solo los que eliges tú.
+- Datos: nombre, teléfono y notas de los profesionales que guardas a mano o que importas de la agenda del móvil.
+- Cómo funciona la importación: solo si das permiso de acceso a los contactos. La app lee tu agenda **en el propio móvil** para mostrarte la lista, y **solo se guardan en Repara los contactos que marcas** (su nombre y su primer teléfono). El resto de tu agenda no sale del móvil.
 - Para qué: tener a mano a tus profesionales de confianza. Solo los ven los miembros de tu vivienda. No es un directorio.
 - Base legal: interés legítimo (art. 6.1.f RGPD).
 
@@ -104,43 +106,41 @@ Para cada uso te decimos qué datos, para qué y con qué base legal del Reglame
 
 **Avisos y notificaciones**
 
-- Datos: identificador de notificaciones de tu dispositivo, tus preferencias de avisos y los avisos dentro de la app.
+- Datos: identificador de notificaciones de tu dispositivo (Firebase Cloud Messaging), tus preferencias de avisos y los avisos dentro de la app.
 - Para qué: avisarte de presupuestos, pagos, citas, garantías y mantenimientos.
 - Base legal: contrato. Las notificaciones push solo llegan si das permiso en el móvil, y puedes apagarlas en Ajustes.
 
 **IA para leer documentos y sugerir mantenimiento (opcional)**
 
 - Datos: las páginas del documento que eliges escanear y los nombres de tus elementos y contactos guardados (solo nombres). Para el mantenimiento: nombre, marca y modelo del aparato.
-- Para qué: proponerte los datos del documento o cada cuánto revisar un aparato. **Tú confirmas** antes de guardar. No tomamos decisiones automáticas sobre ti.
-- Cómo: la app lo envía a nuestro servidor en la UE (Bélgica), que lo pasa a Anthropic para que su IA lo lea.
+- Para qué: proponerte los datos del documento (tipo, fecha, emisor, importes, garantía…) o cada cuánto revisar un aparato. **Tú confirmas** antes de guardar. No tomamos decisiones automáticas sobre ti.
+- Cómo: la app lo envía a nuestras funciones de servidor en la UE (Bélgica), que lo pasan a Anthropic para que su modelo de IA (Claude) lo lea y devuelva la propuesta.
 - Base legal: contrato (es un servicio que tú pides).
 
 **Exportar a PDF**
 
 - El PDF del expediente, de un elemento o de un presupuesto se genera en tu móvil con datos que ya tienes. Tú decides con quién lo compartes.
 
-**Compras dentro de la app (Hogar)**
-
-- Datos: la confirmación de compra que nos da Google Play (identificador del pedido, producto y fecha). **No vemos tu tarjeta** ni tus datos de pago: el cobro lo hace Google.
-- Para qué: activar lo que has comprado y cumplir las obligaciones fiscales.
-- Base legal: contrato y obligación legal (art. 6.1.c RGPD).
-
 **Seguridad y límites de uso**
 
-- Datos: contadores diarios de uso de la IA y de intentos de códigos, y la verificación de que usas una app auténtica (App Check).
+- Datos: contadores diarios de uso de la IA y de intentos de introducir códigos, asociados a tu identificador de usuario, y la verificación de que usas una app auténtica (Firebase App Check).
 - Para qué: evitar abusos, ataques y costes descontrolados.
 - Base legal: interés legítimo en la seguridad del servicio (art. 6.1.f RGPD).
 
-**Errores de la app (Crashlytics)**
+**Errores de la app (Firebase Crashlytics)**
 
-- Datos: informe técnico del fallo, modelo y sistema del dispositivo e identificador de instalación.
+- Datos: informe técnico del fallo, modelo y sistema del dispositivo e identificador de instalación. No incluye el contenido de tus viviendas ni tus documentos.
 - Para qué: detectar y corregir fallos.
 - Base legal: interés legítimo en que la app funcione (art. 6.1.f RGPD).
 
-**Estadísticas de uso (Firebase Analytics)**
+**Estadísticas de uso**
 
-- **Ahora mismo está desactivada**: la app no recoge estadísticas de uso.
-- Si la activamos en el futuro, **te pediremos permiso antes en la app** y solo se recogerá si aceptas (art. 6.1.a RGPD y art. 22.2 de la Ley 34/2002, LSSI). Serían datos como qué pasos se usan (por ejemplo, «presupuesto aceptado»), identificador de instalación y país o ciudad aproximados; **nunca** textos, documentos, direcciones ni importes exactos (solo un rango). Podrías retirar ese permiso en Ajustes cuando quisieras.
+- **No recogemos estadísticas de uso**: la recogida de Firebase Analytics está desactivada en las apps.
+- Si algún día quisiéramos activarla, antes actualizaríamos esta política y te pediríamos permiso en la app; solo se recogería si aceptas.
+
+**Compras**
+
+- Hoy Repara **no tiene compras dentro de la app**. Si en el futuro las hubiera, actualizaremos esta política antes de ofrecerlas y te explicaremos qué datos se tratan.
 
 **Bloqueo con huella o cara**
 
@@ -163,10 +163,10 @@ Para cada uso te decimos qué datos, para qué y con qué base legal del Reglame
 
 Son «encargados del tratamiento»: solo pueden usar tus datos para darnos el servicio y bajo contrato.
 
-- **Google (Google Ireland Ltd. y Google LLC), Firebase y Google Cloud**: cuentas, inicio de sesión con Google, base de datos, archivos, funciones del servidor, notificaciones, verificación de la app, informes de errores y estadísticas. La base de datos principal está en **EE. UU.**; los archivos y las funciones del servidor, en **Bélgica (UE)**.
-- **Anthropic (Anthropic, PBC)**: lectura de documentos y sugerencias de mantenimiento con IA. Procesa en **EE. UU.** Según sus condiciones, no usa estos datos para entrenar sus modelos y los borra en 30 días (hasta 2 años solo si sus sistemas de seguridad los marcan por posible abuso).
+- **Google (Google Ireland Ltd. y Google LLC) — Firebase y Google Cloud**: cuentas e inicio de sesión (también con Google), base de datos (Cloud Firestore), archivos (Cloud Storage), funciones del servidor (Cloud Functions), notificaciones (Cloud Messaging), verificación de la app (App Check) e informes de errores (Crashlytics). La base de datos está en **EE. UU.**; los archivos y las funciones del servidor, en **Bélgica (UE)**.
+- **Anthropic (Anthropic, PBC)**: lectura de documentos y sugerencias de mantenimiento con IA. Procesa en **EE. UU.** Según sus condiciones para la API comercial, no usa estos datos para entrenar sus modelos y borra las entradas y respuestas en 30 días (puede conservarlas hasta 2 años solo si sus sistemas de seguridad las marcan por posible abuso, o lo que exija la ley).
 
-**Google Play** cobra las compras dentro de la app y trata tus datos de pago como responsable propio, según su propia política de privacidad.
+Para descargar las apps usas Google Play, que trata tus datos como responsable propio según su propia política de privacidad.
 
 No cedemos datos a nadie más, salvo obligación legal (por ejemplo, un requerimiento judicial).
 
@@ -177,30 +177,28 @@ Algunos datos se guardan o procesan en EE. UU. (ver apartado 5). Se protegen con
 - el **Marco de Privacidad de Datos UE-EE. UU.**, en el caso de Google LLC;
 - y las **cláusulas contractuales tipo** aprobadas por la Comisión Europea, incluidas en las condiciones de tratamiento de datos de Google y de Anthropic (art. 46 RGPD).
 
-Puedes pedirnos más información sobre estas garantías en **ayudaycontactorepara@gmail.com**.
+Puedes pedirnos más información sobre estas garantías en ayudaycontactorepara@gmail.com.
 
 ## 7. Cuánto tiempo guardamos los datos
 
-La regla general: **mientras tengas la cuenta**.
+La regla general: **mientras tengas la cuenta**. Al borrarla, se aplica lo explicado en cómo borrar tu cuenta: https://luisgc020300-beep.github.io/Repara/legal/borrado-cuenta.html.
 
 - **Viviendas**: mientras exista la vivienda. Si borras tu cuenta y eres el único miembro, la vivienda se borra entera, con sus archivos. Si la compartes, sales de ella y su historial sigue para los demás miembros.
 - **Trabajos con profesional**: no se pueden borrar sueltos, solo archivar, para proteger el historial de las dos partes. Siguen en la vivienda mientras exista.
-- **Códigos de invitación**: caducan a los 30 días.
+- **Invitaciones**: el código caduca a los 30 días. Los datos de la persona invitada se conservan el tiempo necesario para gestionar la invitación y se eliminan, como tarde, cuando se borra la cuenta de quien invitó.
 - **Ubicación de la búsqueda de cercanos (Hogar)**: no se guarda.
 - **Ubicación de «Visible cerca de ti» (Pro)**: se borra al desactivar la opción o al borrar la cuenta.
-- **Documentos enviados a la IA**: Repara no guarda la copia enviada. Anthropic la borra como se indica en el apartado 5.
-- **Contadores de seguridad**: 30 días.
-- **Informes de errores**: 90 días.
-- **Estadísticas**: 2 meses.
-- **Compras**: mientras tengas la cuenta; los datos fiscales, el tiempo que exija la ley (hasta 6 años).
-- **Emails de soporte**: hasta 3 años, para poder demostrar que atendimos tu solicitud.
+- **Documentos enviados a la IA**: Repara no guarda la copia enviada; solo se guarda lo que tú confirmas. Anthropic la borra como se indica en el apartado 5.
+- **Contadores de seguridad y uso**: el tiempo necesario para aplicar los límites diarios y, como tarde, hasta que borras tu cuenta.
+- **Informes de errores**: el plazo que aplica Firebase Crashlytics, de unos 90 días.
+- **Emails de soporte y solicitudes de derechos**: hasta 3 años, para poder demostrar que atendimos tu solicitud.
 
 ## 8. Tus derechos
 
 Puedes pedir **acceso, rectificación, supresión, oposición, limitación del tratamiento y portabilidad** de tus datos. También puedes **retirar tu consentimiento** cuando quieras, sin que afecte a lo hecho antes.
 
 - **Desde la app**: puedes editar tus datos, exportar el expediente de tu vivienda en PDF, apagar avisos, desactivar «Visible cerca de ti» y **borrar tu cuenta** en Ajustes.
-- **Por email**: escribe a **ayudaycontactorepara@gmail.com** desde el email de tu cuenta y dinos qué derecho quieres ejercer. Si no podemos comprobar que eres tú, te pediremos lo mínimo para hacerlo.
+- **Por email**: escribe a ayudaycontactorepara@gmail.com desde el email de tu cuenta y dinos qué derecho quieres ejercer. Si no podemos comprobar que eres tú, te pediremos lo mínimo para hacerlo.
 - **Plazo**: te respondemos en **un mes**. Si la petición es compleja, podemos ampliarlo dos meses más, avisándote dentro del primer mes.
 - **Coste**: gratis, salvo peticiones claramente infundadas o repetitivas.
 - **Reclamar**: si no estás conforme, puedes reclamar ante la **Agencia Española de Protección de Datos** (www.aepd.es). Te agradeceremos que antes nos escribas para intentar resolverlo.
@@ -220,3 +218,7 @@ Repara es para **mayores de 18 años**. No recogemos a sabiendas datos de menore
 ## 11. Cambios en esta política
 
 Si cambiamos algo importante, te avisaremos en la app antes de que se aplique. La versión de arriba indica la fecha del último cambio.
+
+Cómo borrar tu cuenta y tus datos: https://luisgc020300-beep.github.io/Repara/legal/borrado-cuenta.html
+
+Repara Hogar y Repara Pro · Luis Gómez Cortes · Granada (España) · ayudaycontactorepara@gmail.com

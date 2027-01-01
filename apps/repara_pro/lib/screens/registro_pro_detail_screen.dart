@@ -6,7 +6,12 @@
 // del elemento padre (ver firestore.rules: el acceso está condicionado a
 // profesionalUid == su uid, y Registro.elementoNombre va denormalizado para
 // no necesitar leer el elemento).
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:repara_core/cambio_alcance.dart';
+import 'package:repara_core/cita.dart';
+import 'package:repara_core/cita_service.dart';
 import 'package:repara_core/documento.dart';
 import 'package:repara_core/documento_service.dart';
 import 'package:repara_core/historial_evento.dart';
@@ -32,10 +37,11 @@ import 'package:repara_ui/adjunto_ia.dart'
 import 'package:repara_ui/app_dialog.dart';
 import 'package:repara_ui/app_error.dart';
 import 'package:repara_ui/cambio_alcance_section.dart';
-import 'package:repara_ui/cita_section.dart';
 import 'package:repara_ui/documento_ficha.dart';
 import 'package:repara_ui/estado_registro_chip.dart';
+import 'package:repara_ui/foto_ampliada_screen.dart';
 import 'package:repara_ui/ficha_trabajo/actividad_item.dart';
+import 'package:repara_ui/ficha_trabajo/acciones_ficha_trabajo.dart';
 import 'package:repara_ui/ficha_trabajo/ficha_trabajo_widgets.dart';
 import 'package:repara_ui/ios_list.dart';
 import 'package:repara_ui/pagos_section.dart';
@@ -47,7 +53,6 @@ import 'package:repara_ui/registro_resumen_pdf.dart';
 import 'package:repara_ui/terminar_trabajo_sheet.dart';
 import 'package:share_plus/share_plus.dart';
 
-import '../widgets/garantia_trabajo_pro.dart';
 import 'citas_pro_screen.dart';
 
 class RegistroProDetailScreen extends StatelessWidget {
@@ -249,58 +254,38 @@ String textoResumenTrabajoPro(Registro registro, double? pagado) {
   return partes.join('\n');
 }
 
-class _CompartirResumenBoton extends StatelessWidget {
-  const _CompartirResumenBoton({
-    required this.casaId,
-    required this.elementoId,
-    required this.registroId,
-    required this.registro,
-    super.key,
-  });
-
-  final String casaId;
-  final String elementoId;
-  final String registroId;
-  final Registro registro;
-
-  Future<void> _compartir(BuildContext context) async {
-    try {
-      // Pagos: lectura permitida al profesional (firestore.rules).
-      final pagos = await PagoService.streamPagos(
-        casaId,
-        elementoId,
-        registroId,
-      ).first;
-      final pagado = pagos.isEmpty
-          ? null
-          : pagos.fold<double>(0, (acc, p) => acc + p.importe);
-      final texto = textoResumenTrabajoPro(registro, pagado);
-      final sustituto = RegistroProDetailScreen.debugCompartirOverride;
-      if (sustituto != null) {
-        await sustituto(texto);
-        return;
-      }
-      if (!context.mounted) return;
-      await Share.share(
-        texto,
-        sharePositionOrigin: Offset.zero & MediaQuery.of(context).size,
-      );
-    } catch (e) {
-      // Decorativo, igual que en Hogar -- un fallo del selector de
-      // compartir no debe parecer un error de guardado.
+/// «Compartir» de la ficha: el texto de [textoResumenTrabajoPro] con lo
+/// pagado (pagos: lectura permitida al profesional, firestore.rules).
+Future<void> _compartirResumenPro(
+  BuildContext context, {
+  required String casaId,
+  required String elementoId,
+  required String registroId,
+  required Registro registro,
+}) async {
+  try {
+    final pagos = await PagoService.streamPagos(
+      casaId,
+      elementoId,
+      registroId,
+    ).first;
+    final pagado = pagos.isEmpty
+        ? null
+        : pagos.fold<double>(0, (acc, p) => acc + p.importe);
+    final texto = textoResumenTrabajoPro(registro, pagado);
+    final sustituto = RegistroProDetailScreen.debugCompartirOverride;
+    if (sustituto != null) {
+      await sustituto(texto);
+      return;
     }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: double.infinity,
-      child: FilledButton.icon(
-        onPressed: () => _compartir(context),
-        icon: const Icon(Icons.ios_share_outlined, size: 18),
-        label: const Text('Compartir resumen'),
-      ),
+    if (!context.mounted) return;
+    await Share.share(
+      texto,
+      sharePositionOrigin: Offset.zero & MediaQuery.of(context).size,
     );
+  } catch (e) {
+    // Decorativo, igual que en Hogar -- un fallo del selector de
+    // compartir no debe parecer un error de guardado.
   }
 }
 
@@ -319,13 +304,17 @@ typedef DescargarInformeTrabajo =
 /// profesionalUid es el suyo; ver DatosInformeTrabajo).
 /// La casa no se lee -- esa parte de la línea de contexto se omite. No es
 /// una factura: Pro no emite facturas.
-class _DescargarPdfBoton extends StatefulWidget {
-  const _DescargarPdfBoton({
+///
+/// Acciones al pie de la ficha (CEO, 2026-12-26): Finalizar (si se puede),
+/// Compartir y Descargar PDF con el componente común de repara_ui
+/// (AccionesFichaTrabajo), igual que en Hogar.
+class _AccionesPro extends StatefulWidget {
+  const _AccionesPro({
     required this.casaId,
     required this.elementoId,
     required this.registroId,
     required this.registro,
-    super.key,
+    required this.onFinalizar,
   });
 
   final String casaId;
@@ -333,11 +322,14 @@ class _DescargarPdfBoton extends StatefulWidget {
   final String registroId;
   final Registro registro;
 
+  /// null si ahora no se puede finalizar.
+  final VoidCallback? onFinalizar;
+
   @override
-  State<_DescargarPdfBoton> createState() => _DescargarPdfBotonState();
+  State<_AccionesPro> createState() => _AccionesProState();
 }
 
-class _DescargarPdfBotonState extends State<_DescargarPdfBoton> {
+class _AccionesProState extends State<_AccionesPro> {
   bool _generandoPdf = false;
 
   static Future<void> _descargarInforme(
@@ -387,19 +379,20 @@ class _DescargarPdfBotonState extends State<_DescargarPdfBoton> {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: double.infinity,
-      child: FilledButton.icon(
-        onPressed: _generandoPdf ? null : _descargarPdf,
-        icon: _generandoPdf
-            ? const SizedBox(
-                width: 18,
-                height: 18,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
-            : const Icon(Icons.picture_as_pdf_outlined, size: 18),
-        label: const Text('Descargar PDF'),
+    return AccionesFichaTrabajo(
+      onFinalizar: widget.onFinalizar,
+      onCompartir: () => _compartirResumenPro(
+        context,
+        casaId: widget.casaId,
+        elementoId: widget.elementoId,
+        registroId: widget.registroId,
+        registro: widget.registro,
       ),
+      onDescargarPdf: _descargarPdf,
+      generandoPdf: _generandoPdf,
+      claveFinalizar: const ValueKey('pro-finalizar'),
+      claveCompartir: const ValueKey('pro-compartir-resumen'),
+      claveDescargarPdf: const ValueKey('pro-descargar-pdf'),
     );
   }
 }
@@ -421,14 +414,12 @@ const _estadosEditables = [
 // ---------------------------------------------------------------------------
 
 /// Ficha del trabajo en Pro con las mismas piezas que Hogar (repara_ui,
-/// ficha_trabajo_widgets.dart): cabecera (fondo neutro: Pro no lee la casa),
-/// Presupuesto/Pagado/Pendiente, pestañas Actividad · Citas · Pagos ·
-/// Documentos y botón fijo «Añadir presupuesto, cita o foto». Mismas
-/// secciones y consultas que antes, repartidas por pestañas:
-/// - Actividad: actividad reciente, estado, descripción, garantía,
-///   presupuestos, cambios de presupuesto, «Finalizar trabajo», compartir y
-///   descargar PDF.
-/// - Citas, Pagos y Documentos: lo que ya había.
+/// ficha_trabajo/): cabecera de solo foto (fondo neutro: Pro no lee la
+/// casa), bloque de título, Presupuesto / Cobrado / Pendiente, «Qué toca
+/// ahora», cajas Información general · Presupuestos · Pagos · Citas ·
+/// Documentos (cada una abre su pantalla, CEO 2026-12-30), Finalizar /
+/// Compartir / Descargar PDF y el botón fijo «Añadir presupuesto, cita o
+/// foto». Mismas secciones y consultas que antes, repartidas por cajas.
 class _FichaPro extends StatefulWidget {
   const _FichaPro({required this.pantalla, required this.registro});
 
@@ -440,7 +431,6 @@ class _FichaPro extends StatefulWidget {
 }
 
 class _FichaProState extends State<_FichaPro> {
-  PestanaFichaPro _pestana = PestanaFichaPro.actividad;
   final _scrollCtrl = ScrollController();
 
   String get casaId => widget.pantalla.casaId;
@@ -454,8 +444,37 @@ class _FichaProState extends State<_FichaPro> {
   );
   late final Stream<List<Presupuesto>> _presupuestosStream =
       PresupuestoService.streamPresupuestos(casaId, elementoId, registroId);
-  late final Stream<List<HistorialEvento>> _historialStream =
-      HistorialService.streamHistorial(casaId, elementoId, registroId);
+  late final Stream<List<CambioAlcance>> _cambiosStream =
+      CambioAlcanceService.streamCambios(casaId, elementoId, registroId);
+  // elementoId + registroId: las reglas solo dejan al profesional listar
+  // documentos si la consulta fija los dos.
+  late final Stream<List<Documento>> _documentosStream =
+      DocumentoService.streamDocumentos(
+        casaId,
+        elementoId: elementoId,
+        registroId: registroId,
+      );
+  late Stream<List<Cita>> _citasStream = _streamCitas();
+
+  /// Cita vive bajo profesionales/{uid}/citas -- un único uid. Con varios
+  /// profesionales en el mismo trabajo, profesionalUid queda null.
+  Stream<List<Cita>> _streamCitas() {
+    final uid = widget.registro.profesionalUid;
+    if (uid == null) return Stream.value(const <Cita>[]);
+    return CitaService.streamCitasCompartidas(
+      profesionalUid: uid,
+      casaId: casaId,
+      registroId: registroId,
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant _FichaPro oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.registro.profesionalUid != widget.registro.profesionalUid) {
+      _citasStream = _streamCitas();
+    }
+  }
 
   @override
   void dispose() {
@@ -463,14 +482,14 @@ class _FichaProState extends State<_FichaPro> {
     super.dispose();
   }
 
-  bool get _cerrado {
-    final e = widget.registro.estado;
+  static bool _cerradoDe(Registro r) {
+    final e = r.estado;
     return e == EstadoRegistro.terminado ||
         e == EstadoRegistro.archivado ||
         e == EstadoRegistro.pendientePago;
   }
 
-  void _cambiarPestana(PestanaFichaPro p) => setState(() => _pestana = p);
+  bool get _cerrado => _cerradoDe(widget.registro);
 
   void _finalizar() => widget.pantalla._finalizar(context, widget.registro);
 
@@ -501,7 +520,7 @@ class _FichaProState extends State<_FichaPro> {
 
   /// Hoja «¿Qué quieres añadir?» de Pro. Cada opción abre la hoja o el
   /// flujo que YA existía (no hay formularios nuevos). «Finalizar» no va
-  /// aquí: está en el menú ⋮ y en Actividad.
+  /// aquí: está en el menú ⋮ y al pie de la ficha.
   void _mostrarAnadir(List<Presupuesto> presupuestos) {
     final registro = widget.registro;
     final ultimo = presupuestos.isEmpty ? null : presupuestos.first;
@@ -572,6 +591,110 @@ class _FichaProState extends State<_FichaPro> {
     );
   }
 
+  /// «Crear presupuesto» de «Qué toca ahora»: el editor si se puede crear
+  /// uno (ninguno o el último rechazado); si hay un borrador u otro caso,
+  /// la pantalla Presupuestos, donde se envía.
+  void _crearPresupuesto(List<Presupuesto> presupuestos) {
+    final ultimo = presupuestos.isEmpty ? null : presupuestos.first;
+    final puedeCrear =
+        ultimo == null || ultimo.estado == EstadoPresupuesto.rechazado;
+    if (!puedeCrear) {
+      _abrirSeccion(SeccionFichaTrabajo.presupuestos);
+      return;
+    }
+    unawaited(
+      mostrarEditorPresupuesto(
+        context,
+        casaId: casaId,
+        elementoId: elementoId,
+        registroId: registroId,
+        presupuestoAnteriorId: ultimo?.id,
+      ),
+    );
+  }
+
+  void _accionQueToca(AccionQueToca accion, List<Presupuesto> presupuestos) {
+    switch (accion) {
+      case AccionQueToca.crearPresupuesto:
+        _crearPresupuesto(presupuestos);
+      case AccionQueToca.revisarPresupuesto:
+        _abrirSeccion(SeccionFichaTrabajo.presupuestos);
+      case AccionQueToca.verCita:
+        _abrirSeccion(SeccionFichaTrabajo.citas);
+      case AccionQueToca.apuntarPago:
+        // Pro no apunta pagos (una sola puerta a cobros, 2026-12-22).
+        _abrirSeccion(SeccionFichaTrabajo.pagos);
+    }
+  }
+
+  /// Abre la pantalla de una caja (AppBar con su nombre, sin la cabecera).
+  /// Por ahora cada una enseña lo que tenía su pestaña; su diseño propio
+  /// llega en la parte B.
+  void _abrirSeccion(SeccionFichaTrabajo seccion) {
+    unawaited(
+      abrirSeccionFicha(
+        context,
+        seccion: seccion,
+        registro: widget.registro,
+        registroStream: RegistroService.streamRegistro(
+          casaId,
+          elementoId,
+          registroId,
+        ),
+        builder: (context, registro) =>
+            _contenidoSeccion(context, seccion, registro),
+      ),
+    );
+  }
+
+  Widget _contenidoSeccion(
+    BuildContext context,
+    SeccionFichaTrabajo seccion,
+    Registro registro,
+  ) {
+    switch (seccion) {
+      case SeccionFichaTrabajo.informacion:
+        return _informacion(context, registro);
+      case SeccionFichaTrabajo.presupuestos:
+        return _presupuestos(registro);
+      case SeccionFichaTrabajo.pagos:
+        // Misma cabecera que el resto de cajas; Pro solo ve los pagos.
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            StreamBuilder<List<Pago>>(
+              stream: PagoService.streamPagos(casaId, elementoId, registroId),
+              builder: (context, snap) {
+                final total = (snap.data ?? const <Pago>[]).fold<double>(
+                  0,
+                  (a, p) => a + p.importe,
+                );
+                return CabeceraSeccionFicha(
+                  titulo: 'Pagos',
+                  resumen: total > 0 ? '${total.euros} €' : null,
+                );
+              },
+            ),
+            PagosSection(
+              key: const ValueKey('pro-pagos'),
+              casaId: casaId,
+              elementoId: elementoId,
+              registroId: registroId,
+              registroTitulo: registro.titulo,
+              presupuesto: registro.presupuesto,
+              rol: RolEnTrabajo.profesional,
+              verificarAcceso: verificarAccesoDocumento,
+              mostrarCabecera: false,
+            ),
+          ],
+        );
+      case SeccionFichaTrabajo.citas:
+        return _citas(registro);
+      case SeccionFichaTrabajo.documentos:
+        return _documentos(context);
+    }
+  }
+
   Widget _menu() => PopupMenuButton<String>(
     key: const ValueKey('pro-menu-ficha'),
     icon: const Icon(Icons.more_vert),
@@ -586,104 +709,142 @@ class _FichaProState extends State<_FichaPro> {
 
   @override
   Widget build(BuildContext context) {
-    final registro = widget.registro;
-    final tecladoAbierto = MediaQuery.viewInsetsOf(context).bottom > 0;
-
-    Widget pestana(PestanaFichaPro p, Widget hijo) => Visibility(
-      key: ValueKey('pro-tab-${p.name}'),
-      visible: _pestana == p,
-      // Las cuatro pestañas se montan una vez y conservan sus streams.
-      maintainState: true,
-      child: hijo,
-    );
-
     return StreamBuilder<List<Presupuesto>>(
       stream: _presupuestosStream,
-      builder: (context, presupuestosSnap) {
-        final presupuestos = presupuestosSnap.data ?? const <Presupuesto>[];
-        return StreamBuilder<List<Pago>>(
-          stream: _pagosStream,
-          builder: (context, pagosSnap) {
-            final pagos = pagosSnap.data ?? const <Pago>[];
-            final pagado = pagos.fold<double>(0, (a, p) => a + p.importe);
-            return Scaffold(
-              body: Column(
-                children: [
-                  Expanded(
-                    child: CustomScrollView(
-                      key: const ValueKey('ficha-pro-scroll'),
-                      controller: _scrollCtrl,
-                      physics: const ClampingScrollPhysics(),
-                      slivers: [
-                        CabeceraTrabajo(
-                          registro: registro,
-                          titular: registro.elementoNombre.trim().isEmpty
-                              ? nombreTipoRegistro(registro.tipo)
-                              : registro.elementoNombre,
-                          iconoTitular: iconoTipoRegistro(registro.tipo),
-                          menu: _menu(),
-                        ),
-                        SliverPadding(
-                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
-                          sliver: SliverList(
-                            delegate: SliverChildListDelegate([
-                              ..._avisos(registro),
-                              if (registro.presupuesto != null)
-                                ResumenEconomicoPro(
-                                  presupuesto: registro.presupuesto!,
-                                  pagado: pagado,
-                                )
-                              else
-                                const EmptyHint(
-                                  key: ValueKey('pro-sin-presupuesto'),
-                                  message: 'Aún no hay presupuesto aceptado.',
-                                  icon: Icons.request_quote_outlined,
-                                ),
-                              const SizedBox(height: 16),
-                              SegmentadoFichaPro(
-                                seleccionada: _pestana,
-                                onCambiar: _cambiarPestana,
-                              ),
-                              const SizedBox(height: 16),
-                              pestana(
-                                PestanaFichaPro.actividad,
-                                _actividad(context, registro),
-                              ),
-                              pestana(PestanaFichaPro.citas, _citas(registro)),
-                              pestana(
-                                PestanaFichaPro.pagos,
-                                PagosSection(
-                                  key: const ValueKey('pro-pagos'),
-                                  casaId: casaId,
-                                  elementoId: elementoId,
-                                  registroId: registroId,
-                                  registroTitulo: registro.titulo,
-                                  presupuesto: registro.presupuesto,
-                                  rol: RolEnTrabajo.profesional,
-                                  verificarAcceso: verificarAccesoDocumento,
-                                ),
-                              ),
-                              pestana(
-                                PestanaFichaPro.documentos,
-                                _documentos(context, registro),
-                              ),
-                            ]),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (!tecladoAbierto && registro.estado != EstadoRegistro.archivado)
-                    BotonAnadirActualizacion(
-                      texto: textoBotonAnadirFichaPro,
-                      onPressed: () => _mostrarAnadir(presupuestos),
-                    ),
-                ],
+      builder: (context, presupuestosSnap) => StreamBuilder<List<Pago>>(
+        stream: _pagosStream,
+        builder: (context, pagosSnap) => StreamBuilder<List<CambioAlcance>>(
+          stream: _cambiosStream,
+          builder: (context, cambiosSnap) => StreamBuilder<List<Cita>>(
+            stream: _citasStream,
+            builder: (context, citasSnap) => StreamBuilder<List<Documento>>(
+              stream: _documentosStream,
+              builder: (context, documentosSnap) => _principal(
+                context,
+                presupuestos: presupuestosSnap.data ?? const <Presupuesto>[],
+                pagos: pagosSnap.data ?? const <Pago>[],
+                cambios: cambiosSnap.data ?? const <CambioAlcance>[],
+                citas: citasSnap.data ?? const <Cita>[],
+                documentos: documentosSnap.data ?? const <Documento>[],
               ),
-            );
-          },
-        );
-      },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Pantalla principal (diseño de Gemini aprobado por el CEO, 2026-12-30),
+  /// la misma que Hogar: cabecera de solo foto, bloque de título, cifras,
+  /// «Qué toca ahora», cajas, acciones y el botón fijo de añadir.
+  Widget _principal(
+    BuildContext context, {
+    required List<Presupuesto> presupuestos,
+    required List<Pago> pagos,
+    required List<CambioAlcance> cambios,
+    required List<Cita> citas,
+    required List<Documento> documentos,
+  }) {
+    final registro = widget.registro;
+    final tecladoAbierto = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final pagado = pagos.fold<double>(0, (a, p) => a + p.importe);
+    final queToca = calcularQueTocaAhora(
+      rol: RolEnTrabajo.profesional,
+      registro: registro,
+      presupuestos: presupuestos,
+      cambios: cambios,
+      citas: citas,
+      pagado: pagado,
+    );
+    return Scaffold(
+      body: Column(
+        children: [
+          Expanded(
+            child: CustomScrollView(
+              key: const ValueKey('ficha-pro-scroll'),
+              controller: _scrollCtrl,
+              physics: const ClampingScrollPhysics(),
+              slivers: [
+                CabeceraTrabajo(
+                  registro: registro,
+                  titular: registro.elementoNombre.trim().isEmpty
+                      ? nombreTipoRegistro(registro.tipo)
+                      : registro.elementoNombre,
+                  iconoTitular: iconoTipoRegistro(registro.tipo),
+                  menu: _menu(),
+                ),
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
+                  sliver: SliverList(
+                    delegate: SliverChildListDelegate([
+                      ..._avisos(registro),
+                      CifrasFichaTrabajo(
+                        rol: RolEnTrabajo.profesional,
+                        presupuesto: registro.presupuesto,
+                        pagado: pagado,
+                        presupuestoPorAceptar: presupuestoPorResponder(
+                          presupuestos,
+                        )?.total,
+                      ),
+                      const SizedBox(height: 16),
+                      TarjetaQueTocaAhora(
+                        queToca: queToca,
+                        onAccion: (a) => _accionQueToca(a, presupuestos),
+                      ),
+                      const SizedBox(height: 16),
+                      CajasFichaTrabajo(
+                        resumenes: {
+                          SeccionFichaTrabajo.informacion:
+                              resumenInformacionGeneral(registro: registro),
+                          SeccionFichaTrabajo.presupuestos: resumenPresupuestos(
+                            rol: RolEnTrabajo.profesional,
+                            registro: registro,
+                            presupuestos: presupuestos,
+                            cambios: cambios,
+                          ),
+                          SeccionFichaTrabajo.pagos: resumenPagos(
+                            rol: RolEnTrabajo.profesional,
+                            presupuesto: registro.presupuesto,
+                            pagado: pagado,
+                          ),
+                          SeccionFichaTrabajo.citas: resumenCitas(citas),
+                          SeccionFichaTrabajo.documentos: resumenDocumentos(
+                            documentos.length,
+                          ),
+                        },
+                        onAbrir: _abrirSeccion,
+                      ),
+                      const SizedBox(height: 20),
+                      // Finalizar, Compartir y Descargar PDF: las mismas
+                      // tarjetas que en Hogar (CEO, 2026-12-26). La
+                      // confirmación sigue en _finalizar.
+                      _AccionesPro(
+                        casaId: casaId,
+                        elementoId: elementoId,
+                        registroId: registroId,
+                        registro: registro,
+                        onFinalizar: _estadoControlado(registro.estado)
+                            ? null
+                            : _finalizar,
+                      ),
+                      const SizedBox(height: 16),
+                      Text(
+                        'Solo ves este trabajo. No tienes acceso al resto de la casa ni a su historial completo.',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ]),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (!tecladoAbierto && registro.estado != EstadoRegistro.archivado)
+            BotonAnadirActualizacion(
+              texto: textoBotonAnadirFichaPro,
+              onPressed: () => _mostrarAnadir(presupuestos),
+            ),
+        ],
+      ),
     );
   }
 
@@ -705,35 +866,16 @@ class _FichaProState extends State<_FichaPro> {
     ],
   ];
 
-  Widget _actividad(BuildContext context, Registro registro) {
+  /// Pantalla «Información general» (parte B, CEO 2026-12-30): el trabajo
+  /// (con la garantía que declaró el profesional), fotos y actividad.
+  Widget _informacion(BuildContext context, Registro registro) {
+    final fotos = [...registro.fotos, ...registro.fotosFinalizacion];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        StreamBuilder<List<HistorialEvento>>(
-          key: const ValueKey('pro-actividad-reciente'),
-          stream: _historialStream,
-          builder: (context, snap) {
-            final items = construirActividad(
-              registro,
-              snap.data ?? const <HistorialEvento>[],
-            );
-            return ActividadRecientePro(
-              items: items,
-              cargando: !snap.hasData && !snap.hasError,
-              onVerTodo: () => Navigator.push<void>(
-                context,
-                MaterialPageRoute<void>(
-                  builder: (_) => _ActividadCompletaPro(items: items),
-                ),
-              ),
-              onTapItem: (item) {
-                final destino = pestanaDeActividad(item.categoria);
-                if (destino != null) _cambiarPestana(destino);
-              },
-            );
-          },
-        ),
-        const SizedBox(height: 20),
+        // (1) Profesional: en Pro es quien mira, así que no se repite.
+        // (2) El trabajo. Sin enlace al elemento: Pro no lee la casa.
+        const TituloBloqueFicha('El trabajo'),
         // El estado lo marcan los hechos cuando ya hay presupuesto aceptado
         // (CEO, 2026-12-22): el desplegable solo queda antes de eso, y nunca
         // con un estado al que solo se llega con «Finalizar».
@@ -762,78 +904,59 @@ class _FichaProState extends State<_FichaPro> {
               }
             },
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 16),
         ],
-        if (registro.descripcion != null) ...[
-          Text(
-            registro.descripcion!,
-            key: const ValueKey('pro-descripcion'),
-            style: Theme.of(context).textTheme.bodyLarge,
-          ),
-          const SizedBox(height: 20),
-        ],
-        // Garantía que declaró el profesional al terminar (prueba del padre
-        // del CEO, diciembre 2026): leída del propio evento.
-        if (GarantiaTrabajoPro.tieneContenido(registro)) ...[
-          GarantiaTrabajoPro(key: const ValueKey('pro-garantia'), registro: registro),
-          const SizedBox(height: 20),
-        ],
-        PresupuestosSection(
-          key: const ValueKey('pro-presupuestos'),
-          casaId: casaId,
-          elementoId: elementoId,
-          registroId: registroId,
-          rol: RolEnTrabajo.profesional,
-          verificarAcceso: verificarAccesoDocumento,
-          // Se crea desde el botón fijo de abajo (CEO, 2026-12-23).
-          accionEnCabecera: false,
-          registroTitulo: registro.titulo,
-          elementoNombre: registro.elementoNombre,
-          // El profesional no tiene acceso de lectura a la casa: casaNombre
-          // queda sin dato aquí, el PDF simplemente omite esa línea.
-          profesionalNombre: registro.listaProfesionales.isNotEmpty
-              ? registro.listaProfesionales.map((p) => p.nombre).join(', ')
-              : null,
+        BloqueElTrabajo(
+          key: const ValueKey('pro-el-trabajo'),
+          registro: registro,
         ),
-        const SizedBox(height: 20),
-        CambiosAlcanceSection(
-          key: const ValueKey('pro-cambios'),
-          casaId: casaId,
-          elementoId: elementoId,
-          registroId: registroId,
-          rol: RolEnTrabajo.profesional,
-          registroCerrado: _cerrado,
-          accionEnCabecera: false,
-        ),
-        const SizedBox(height: 20),
-        if (!_estadoControlado(registro.estado)) ...[
-          // Mismo botón relleno que «Compartir resumen» y «Descargar PDF»
-          // (CEO, 2026-12-23). La confirmación sigue en _finalizar.
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              key: const ValueKey('pro-finalizar'),
-              onPressed: _finalizar,
-              icon: const Icon(Icons.check, size: 18),
-              label: const Text('Finalizar trabajo'),
+        // (3) Fotos: las del cliente y las del final del trabajo. Las que
+        // añade el profesional van a Documentos, como siempre.
+        const TituloBloqueFicha('Fotos'),
+        BloqueFotosFicha(
+          key: const ValueKey('pro-fotos'),
+          fotos: fotos,
+          antes: registro.fotosCabecera?.antes,
+          despues: registro.fotosCabecera?.despues,
+          onAbrir: (i) => Navigator.push<void>(
+            context,
+            MaterialPageRoute<void>(
+              builder: (_) => FotoAmpliadaScreen(url: fotos[i]),
             ),
           ),
-          const SizedBox(height: 10),
-        ],
-        _CompartirResumenBoton(
-          key: const ValueKey('pro-compartir-resumen'),
-          casaId: casaId,
-          elementoId: elementoId,
-          registroId: registroId,
-          registro: registro,
+          onAnadir: () => _anadirDocumento(tipo: TipoDocumento.otro),
         ),
-        const SizedBox(height: 10),
-        _DescargarPdfBoton(
-          key: const ValueKey('pro-descargar-pdf'),
-          casaId: casaId,
-          elementoId: elementoId,
-          registroId: registroId,
-          registro: registro,
+        // (4) Actividad: el título lo pone «Actividad reciente».
+        const SizedBox(height: 24),
+        StreamBuilder<List<HistorialEvento>>(
+          key: const ValueKey('pro-actividad-reciente'),
+          // Pedido aquí y no guardado en el estado: cada vez que se abre la
+          // pantalla se escucha de nuevo (el servicio lo comparte).
+          stream: HistorialService.streamHistorial(
+            casaId,
+            elementoId,
+            registroId,
+          ),
+          builder: (context, snap) {
+            final items = construirActividad(
+              registro,
+              snap.data ?? const <HistorialEvento>[],
+            );
+            return ActividadRecientePro(
+              items: items,
+              cargando: !snap.hasData && !snap.hasError,
+              onVerTodo: () => Navigator.push<void>(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => _ActividadCompletaPro(items: items),
+                ),
+              ),
+              onTapItem: (item) {
+                final destino = seccionDeActividad(item.categoria);
+                if (destino != null) _abrirSeccion(destino);
+              },
+            );
+          },
         ),
         const SizedBox(height: 16),
         Text(
@@ -844,118 +967,191 @@ class _FichaProState extends State<_FichaPro> {
     );
   }
 
-  Widget _citas(Registro registro) {
-    // Cita vive bajo profesionales/{uid}/citas -- un único uid. Con varios
-    // profesionales en el mismo trabajo, profesionalUid queda null.
-    if (registro.profesionalUid == null) {
-      return const EmptyHint(
-        key: ValueKey('pro-cita'),
-        message:
-            'La agenda de citas no está disponible cuando el trabajo lo hacen varios profesionales a la vez.',
-        icon: Icons.event_outlined,
-      );
-    }
-    return CitaSeccion(
-      key: const ValueKey('pro-cita'),
-      profesionalUid: registro.profesionalUid!,
-      casaId: casaId,
-      registroId: registroId,
+  /// Pantalla «Presupuestos»: presupuestos y cambios juntos, lo pendiente
+  /// primero, con «+ Nuevo presupuesto» o «+ Cambio de presupuesto».
+  Widget _presupuestos(Registro registro) {
+    return SeccionPresupuestosFicha(
+      key: const ValueKey('pro-presupuestos'),
       rol: RolEnTrabajo.profesional,
-      registroCerrado: _cerrado,
+      casaId: casaId,
+      elementoId: elementoId,
+      registro: registro,
+      verificarAcceso: verificarAccesoDocumento,
+      acciones: [
+        if (!_cerradoDe(registro))
+          StreamBuilder<List<Presupuesto>>(
+            stream: PresupuestoService.streamPresupuestos(
+              casaId,
+              elementoId,
+              registroId,
+            ),
+            builder: (context, snap) {
+              final presupuestos = snap.data ?? const <Presupuesto>[];
+              final ultimo = presupuestos.isEmpty ? null : presupuestos.first;
+              final hayAceptado = presupuestos.any(
+                (p) => p.estado == EstadoPresupuesto.aceptado,
+              );
+              final puedeCrear =
+                  ultimo == null || ultimo.estado == EstadoPresupuesto.rechazado;
+              if (hayAceptado) {
+                return BotonAnadirSeccion(
+                  texto: textoAnadirCambio,
+                  onPressed: () => mostrarFormularioCambio(
+                    context,
+                    casaId: casaId,
+                    elementoId: elementoId,
+                    registroId: registroId,
+                  ),
+                );
+              }
+              if (!puedeCrear) return const SizedBox.shrink();
+              return BotonAnadirSeccion(
+                texto: textoAnadirSeccion(
+                  SeccionFichaTrabajo.presupuestos,
+                  RolEnTrabajo.profesional,
+                )!,
+                onPressed: () => mostrarEditorPresupuesto(
+                  context,
+                  casaId: casaId,
+                  elementoId: elementoId,
+                  registroId: registroId,
+                  presupuestoAnteriorId: ultimo?.id,
+                ),
+              );
+            },
+          ),
+      ],
     );
   }
 
-  Widget _documentos(BuildContext context, Registro registro) {
+  /// Pantalla «Citas», con «+ Nueva cita».
+  Widget _citas(Registro registro) {
+    return SeccionCitasFicha(
+      key: const ValueKey('pro-cita'),
+      rol: RolEnTrabajo.profesional,
+      casaId: casaId,
+      registro: registro,
+      // Editar o cancelar una cita futura: la acción real del detalle.
+      onEditarCita: (cita) => mostrarEditorCita(context, cita: cita),
+      acciones: [
+        if (!_cerradoDe(registro) && registro.profesionalUid != null)
+          BotonAnadirSeccion(
+            texto: textoAnadirSeccion(
+              SeccionFichaTrabajo.citas,
+              RolEnTrabajo.profesional,
+            )!,
+            onPressed: () => mostrarEditorCita(
+              context,
+              trabajo: RegistroProRef(
+                casaId: casaId,
+                elementoId: elementoId,
+                elementoNombre: registro.elementoNombre,
+                registroId: registroId,
+                registroTitulo: registro.titulo,
+                casaNombre: '',
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _documentos(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text('Documentos', style: Theme.of(context).textTheme.headlineSmall),
-            TextButton.icon(
-              onPressed: _anadirDocumento,
-              icon: const Icon(Icons.document_scanner_outlined, size: 18),
-              label: const Text('Añadir'),
-            ),
-          ],
-        ),
-              StreamBuilder<List<Documento>>(
-                key: const ValueKey('pro-documentos'),
-                // elementoId + registroId: las reglas solo dejan al
-                // profesional listar si la consulta fija los dos.
-                stream: DocumentoService.streamDocumentos(
-                  casaId,
-                  elementoId: elementoId,
-                  registroId: registroId,
+        StreamBuilder<List<Documento>>(
+          stream: DocumentoService.streamDocumentos(
+            casaId,
+            elementoId: elementoId,
+            registroId: registroId,
+          ),
+          builder: (context, snap) {
+            final n = snap.data?.length ?? 0;
+            return CabeceraSeccionFicha(
+              titulo: 'Documentos',
+              resumen: n == 0 ? null : '$n',
+              acciones: [
+                BotonAnadirSeccion(
+                  texto: textoAnadirSeccion(
+                    SeccionFichaTrabajo.documentos,
+                    RolEnTrabajo.profesional,
+                  )!,
+                  onPressed: _anadirDocumento,
                 ),
-                builder: (context, snapshot) {
-                  final documentos = snapshot.data ?? [];
-                  if (documentos.isEmpty) {
-                    return const EmptyHint(
-                      message: 'Sin documentos todavía.',
-                      icon: Icons.description_outlined,
-                    );
-                  }
-                  // Cada fila abre la ficha del documento, solo lectura
-                  // (CEO, 2026-12-10: «una lista en la que no puedes
-                  // entrar»). Pro nunca edita ni borra documentos.
-                  final miUid = DocumentoService.uidActual;
-                  return IosSection(
-                    rows: documentos.map((d) {
-                      // Registro compartido (CEO, diciembre 2026):
-                      // distinguir lo que sube el cliente de lo tuyo.
-                      final subidoPor = textoSubidoPor(d, miUid: miUid);
-                      final titulo = tituloVisibleDocumento(d);
-                      // Si el título ya sale de la descripción («Cambio ·
-                      // …»), no se repite debajo. El presupuesto solo lleva
-                      // su tipo como título: su detalle va aquí debajo.
-                      final descripcion = titulo == tituloDeOrigenDocumento(d)
-                          ? (d.origen == OrigenDocumento.presupuesto
-                                ? detalleDeOrigenDocumento(d)
-                                : '')
-                          : d.descripcionTrabajo?.trim() ?? '';
-                      final subtitulo = [
-                        if (descripcion.isNotEmpty) descripcion,
-                        if (subidoPor == textoSubidoPorCliente) textoSubidoPorCliente,
-                      ].join(' · ');
-                      return IosRow(
-                        key: ValueKey('pro-documento-${d.id}'),
-                        icon: Icons.insert_drive_file_outlined,
-                        iconColor: context.colors.brand,
-                        title: titulo,
-                        subtitle: subtitulo.isEmpty ? null : subtitulo,
-                        trailing: d.importe != null
-                            ? Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    '${d.importe!.euros} €',
-                                    style: ReparaText.amount(context),
-                                  ),
-                                  Icon(
-                                    Icons.chevron_right,
-                                    color: context.colors.inkMuted,
-                                    size: 20,
-                                  ),
-                                ],
-                              )
-                            : null,
-                        onTap: () => Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => DocumentoFichaScreen(
-                              documento: d,
-                              casaId: casaId,
-                              subidoPor: subidoPor,
-                              verificarAcceso: verificarAccesoDocumento,
+              ],
+            );
+          },
+        ),
+        StreamBuilder<List<Documento>>(
+          key: const ValueKey('pro-documentos'),
+          // Misma consulta que el contador de la caja (el servicio la
+          // comparte); pedida aquí para escucharla de nuevo en cada visita.
+          stream: DocumentoService.streamDocumentos(
+            casaId,
+            elementoId: elementoId,
+            registroId: registroId,
+          ),
+          builder: (context, snapshot) {
+            final documentos = snapshot.data ?? [];
+            if (documentos.isEmpty) {
+              return const EmptyHint(
+                message: 'Sin documentos todavía.',
+                icon: Icons.description_outlined,
+              );
+            }
+            // Cada fila abre la ficha del documento, solo lectura
+            // (CEO, 2026-12-10: «una lista en la que no puedes
+            // entrar»). Pro nunca edita ni borra documentos.
+            final miUid = DocumentoService.uidActual;
+            return IosSection(
+              rows: documentos.map((d) {
+                // Registro compartido (CEO, diciembre 2026):
+                // distinguir lo que sube el cliente de lo tuyo.
+                final subidoPor = textoSubidoPor(d, miUid: miUid);
+                // Siempre dice qué es («Factura · 23 dic»,
+                // «Justificante de pago · 400,00 €»…; CEO, 2026-12-31);
+                // debajo, proveedor si aporta y quién lo subió.
+                final titulo = tituloDocumentoFicha(d);
+                final subtitulo =
+                    subtituloDocumentoFicha(d, autor: subidoPor) ?? '';
+                return IosRow(
+                  key: ValueKey('pro-documento-${d.id}'),
+                  icon: Icons.insert_drive_file_outlined,
+                  iconColor: context.colors.brand,
+                  title: titulo,
+                  subtitle: subtitulo.isEmpty ? null : subtitulo,
+                  trailing: d.importe != null
+                      ? Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              '${d.importe!.euros} €',
+                              style: ReparaText.amount(context),
                             ),
-                          ),
-                        ),
-                      );
-                    }).toList(),
-                  );
-                },
-              ),
+                            Icon(
+                              Icons.chevron_right,
+                              color: context.colors.inkMuted,
+                              size: 20,
+                            ),
+                          ],
+                        )
+                      : null,
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => DocumentoFichaScreen(
+                        documento: d,
+                        casaId: casaId,
+                        subidoPor: subidoPor,
+                        verificarAcceso: verificarAccesoDocumento,
+                      ),
+                    ),
+                  ),
+                );
+              }).toList(),
+            );
+          },
+        ),
       ],
     );
   }
