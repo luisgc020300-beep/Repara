@@ -51,6 +51,7 @@ import 'package:repara_core/design_tokens.dart';
 import 'package:repara_ui/app_dialog.dart';
 import 'package:repara_ui/ficha_trabajo/acciones_ficha_trabajo.dart';
 import 'package:repara_ui/app_error.dart';
+import 'package:repara_ui/aviso_pendientes_al_terminar.dart';
 import '../widgets/documento_abrir.dart';
 import '../widgets/garantia_documento.dart';
 import 'package:repara_ui/estado_registro_chip.dart';
@@ -97,6 +98,18 @@ class RegistroDetailScreen extends StatelessWidget {
   final String registroId;
 
   Future<void> _finalizar(BuildContext context, Registro registro) async {
+    // Presupuesto o cambio del profesional sin responder: después ya no se
+    // podrá (QA 2027-01-01, B-02).
+    if (registro.profesionalUid != null) {
+      final seguir = await confirmarTerminarConPendientes(
+        context,
+        casaId: casa.id,
+        elementoId: elementoId,
+        registroId: registro.id,
+        rol: RolEnTrabajo.propietario,
+      );
+      if (!seguir || !context.mounted) return;
+    }
     final confirmar = await AppDialog.confirm(
       context,
       title: 'Finalizar ${palabraEvento(registro)}',
@@ -121,13 +134,25 @@ class RegistroDetailScreen extends StatelessWidget {
     // cerrar un registro si el cobro llega más tarde (transferencia,
     // financiación...), pero sí se avisa para no perderlo de vista.
     var pagadoDelTodo = false;
+    // Con deuda, el trabajo queda «pendiente de pago», no archivado (QA
+    // 2027-01-01, M-07): el mensaje final lo dice.
+    var quedaPendienteDePago = false;
+    final debido = montoDebidoRegistro(registro);
+    if (debido != null && debido > 0) {
+      final pagado = await PagoService.totalPagado(
+        casa.id,
+        elementoId,
+        registro.id,
+      );
+      quedaPendienteDePago = !estaPagadoDelTodo(pagado, debido);
+    }
     if (registro.presupuesto != null) {
       final pagado = await PagoService.totalPagado(
         casa.id,
         elementoId,
         registro.id,
       );
-      pagadoDelTodo = pagado >= registro.presupuesto!;
+      pagadoDelTodo = estaPagadoDelTodo(pagado, registro.presupuesto!);
       if (!pagadoDelTodo && context.mounted) {
         final seguir = await AppDialog.confirm(
           context,
@@ -151,7 +176,9 @@ class RegistroDetailScreen extends StatelessWidget {
       if (context.mounted) {
         AppError.showSuccess(
           context,
-          '${palabraEvento(registro, mayuscula: true)} archivado en el historial.',
+          quedaPendienteDePago
+              ? 'Confirmado. Queda pendiente de pago.'
+              : '${palabraEvento(registro, mayuscula: true)} archivado en el historial.',
         );
       }
 

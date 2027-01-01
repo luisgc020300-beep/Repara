@@ -41,6 +41,7 @@ import 'app_error.dart';
 import 'aviso_en_linea.dart';
 import 'package:repara_core/design_tokens.dart';
 import 'documento_ficha.dart' show archivosDelDocumento, esUrlPdf;
+import 'ficha_trabajo/revisar_hoja.dart' show textoNoSePuedeDeshacer;
 import 'foto_ampliada_screen.dart';
 import 'importe_se_guardara.dart';
 import 'presupuesto_pdf.dart';
@@ -180,6 +181,7 @@ Future<void> mostrarEditorPresupuesto(
   required String elementoId,
   required String registroId,
   String? presupuestoAnteriorId,
+  Presupuesto? borrador,
 }) {
   // El presupuesto ya hecho (foto o PDF) se adjunta DENTRO de la hoja con
   // «Añadir foto o documento» y la IA rellena las líneas (CEO, diciembre
@@ -198,6 +200,7 @@ Future<void> mostrarEditorPresupuesto(
       elementoId: elementoId,
       registroId: registroId,
       presupuestoAnteriorId: presupuestoAnteriorId,
+      borrador: borrador,
     ),
   );
 }
@@ -217,6 +220,7 @@ class PresupuestoCard extends StatefulWidget {
     this.casaNombre,
     this.profesionalNombre,
     this.verificarAcceso,
+    this.registroCerrado = false,
     super.key,
   });
 
@@ -225,6 +229,10 @@ class PresupuestoCard extends StatefulWidget {
   final String registroId;
   final Presupuesto presupuesto;
   final RolEnTrabajo rol;
+
+  /// Trabajo pendiente de confirmar, de pago, terminado o archivado: el
+  /// servidor ya no admite responder ni enviar (QA 2027-01-01, B-02/D-07).
+  final bool registroCerrado;
   final String? registroTitulo;
   final String? elementoNombre;
   final String? casaNombre;
@@ -257,6 +265,20 @@ class PresupuestoCardState extends State<PresupuestoCard> {
       };
 
   Future<void> _responder(BuildContext context, bool aceptar) async {
+    // Con confirmación, igual que la hoja «Revisar» (QA 2027-01-01, MB-06):
+    // un toque accidental aceptaba o rechazaba dinero.
+    final importe = '${widget.presupuesto.total.euros} €';
+    final confirmado = await AppDialog.confirm(
+      context,
+      title: aceptar
+          ? '¿Aceptar el presupuesto de $importe?'
+          : '¿Rechazar el presupuesto de $importe?',
+      message: textoNoSePuedeDeshacer,
+      cancelLabel: 'Volver',
+      confirmLabel: aceptar ? 'Sí, aceptar' : 'Sí, rechazar',
+      destructive: !aceptar,
+    );
+    if (!confirmado || !context.mounted) return;
     setState(() => _procesando = true);
     try {
       await PresupuestoService.responder(
@@ -295,6 +317,16 @@ class PresupuestoCardState extends State<PresupuestoCard> {
   }
 
   Future<void> _enviar(BuildContext context) async {
+    final confirmado = await AppDialog.confirm(
+      context,
+      title:
+          '¿Enviar el presupuesto de ${widget.presupuesto.total.euros} € a tu cliente?',
+      message: 'Después ya no podrás corregirlo: solo mandar otra versión '
+          'si lo rechaza.',
+      cancelLabel: 'Volver',
+      confirmLabel: 'Sí, enviar',
+    );
+    if (!confirmado || !context.mounted) return;
     setState(() => _procesando = true);
     try {
       await PresupuestoService.enviar(
@@ -483,8 +515,24 @@ class PresupuestoCardState extends State<PresupuestoCard> {
               verificarAcceso: widget.verificarAcceso,
             ),
             if (presupuesto.estado == EstadoPresupuesto.borrador &&
-                widget.rol == RolEnTrabajo.profesional) ...[
+                widget.rol == RolEnTrabajo.profesional &&
+                !widget.registroCerrado) ...[
               const SizedBox(height: ReparaSpace.s3),
+              OutlinedButton.icon(
+                key: const ValueKey('presupuesto-corregir-borrador'),
+                onPressed: _procesando
+                    ? null
+                    : () => mostrarEditorPresupuesto(
+                        context,
+                        casaId: widget.casaId,
+                        elementoId: widget.elementoId,
+                        registroId: widget.registroId,
+                        borrador: presupuesto,
+                      ),
+                icon: const Icon(Icons.edit_outlined, size: 18),
+                label: const Text('Corregir'),
+              ),
+              const SizedBox(height: ReparaSpace.s2),
               FilledButton(
                 onPressed: _procesando ? null : () => _enviar(context),
                 child: _procesando
@@ -497,7 +545,8 @@ class PresupuestoCardState extends State<PresupuestoCard> {
               ),
             ],
             if (presupuesto.estado == EstadoPresupuesto.enviado &&
-                widget.rol == RolEnTrabajo.propietario) ...[
+                widget.rol == RolEnTrabajo.propietario &&
+                !widget.registroCerrado) ...[
               const SizedBox(height: ReparaSpace.s3),
               Row(
                 children: [
@@ -674,12 +723,17 @@ class _EditorPresupuestoSheet extends StatefulWidget {
     required this.elementoId,
     required this.registroId,
     this.presupuestoAnteriorId,
+    this.borrador,
   });
 
   final String casaId;
   final String elementoId;
   final String registroId;
   final String? presupuestoAnteriorId;
+
+  /// Borrador que se corrige (QA 2027-01-01, D-04: un importe mal puesto
+  /// en un borrador no tenía marcha atrás). null = presupuesto nuevo.
+  final Presupuesto? borrador;
 
   @override
   State<_EditorPresupuestoSheet> createState() =>
@@ -890,7 +944,27 @@ class _EditorPresupuestoSheetState extends State<_EditorPresupuestoSheet> {
     super.initState();
     // Solo tiene sentido ofrecer la plantilla en un presupuesto desde cero
     // -- una nueva versión ya parte de las líneas del anterior.
-    if (widget.presupuestoAnteriorId == null) _cargarPlantilla();
+    final borrador = widget.borrador;
+    if (borrador != null) {
+      _lineas
+        ..clear()
+        ..addAll(
+          borrador.lineas.map(
+            (l) => _LineaEnEdicion()
+              ..descripcionCtrl.text = l.descripcion
+              ..cantidadCtrl.text = numeroParaCampo(l.cantidad, decimales: 3)
+              ..precioCtrl.text = numeroParaCampo(
+                l.precioUnitario,
+                decimales: 4,
+              )
+              ..ivaCtrl.text = numeroParaCampo(l.ivaPorcentaje),
+          ),
+        );
+      if (_lineas.isEmpty) _lineas.add(_LineaEnEdicion());
+      _notasCtrl.text = borrador.notas ?? '';
+    } else if (widget.presupuestoAnteriorId == null) {
+      _cargarPlantilla();
+    }
     // Los conceptos frecuentes, en cambio, son útiles siempre -- también al
     // crear una nueva versión tras un rechazo.
     _cargarConceptos();
@@ -1142,7 +1216,17 @@ class _EditorPresupuestoSheetState extends State<_EditorPresupuestoSheet> {
           ? null
           : _notasCtrl.text.trim();
       final String? presupuestoId;
-      if (widget.presupuestoAnteriorId != null) {
+      if (widget.borrador != null) {
+        await PresupuestoService.actualizarLineas(
+          casaId: widget.casaId,
+          elementoId: widget.elementoId,
+          registroId: widget.registroId,
+          presupuestoId: widget.borrador!.id,
+          lineas: lineas,
+          notas: notas,
+        );
+        presupuestoId = widget.borrador!.id;
+      } else if (widget.presupuestoAnteriorId != null) {
         presupuestoId = await PresupuestoService.crearNuevaVersion(
           casaId: widget.casaId,
           elementoId: widget.elementoId,
@@ -1168,8 +1252,12 @@ class _EditorPresupuestoSheetState extends State<_EditorPresupuestoSheet> {
         urlsAdjunto,
         presupuestoId: presupuestoId,
       );
-      unawaited(AnalyticsService.quoteCreated(numLineas: lineasValidas.length));
-      if (widget.presupuestoAnteriorId == null) {
+      if (widget.borrador == null) {
+        unawaited(
+          AnalyticsService.quoteCreated(numLineas: lineasValidas.length),
+        );
+      }
+      if (widget.presupuestoAnteriorId == null && widget.borrador == null) {
         await _guardarPlantilla(lineasValidas);
       }
 
@@ -1263,7 +1351,9 @@ class _EditorPresupuestoSheetState extends State<_EditorPresupuestoSheet> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                'Nuevo presupuesto',
+                widget.borrador == null
+                    ? 'Nuevo presupuesto'
+                    : 'Corregir presupuesto',
                 style: Theme.of(context).textTheme.displaySmall,
               ),
               if (_desdePlantilla) ...[

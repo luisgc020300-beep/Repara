@@ -127,6 +127,25 @@ LineaPresupuesto? _lineaConIva(double total, double iva, String desc) {
   return null;
 }
 
+/// Por qué no se puede mandar otro presupuesto (null = sí se puede). La
+/// lista llega del más reciente al más antiguo (PresupuestoService).
+@visibleForTesting
+String? motivoNoEnviarOtroPresupuesto(List<Presupuesto> presupuestos) {
+  if (presupuestos.isEmpty) return null;
+  return switch (presupuestos.first.estado) {
+    EstadoPresupuesto.rechazado || EstadoPresupuesto.cancelado => null,
+    EstadoPresupuesto.enviado =>
+      'El documento se guardó. Tu cliente aún tiene que responder al '
+          'presupuesto que ya le enviaste.',
+    EstadoPresupuesto.aceptado =>
+      'El documento se guardó. Este trabajo ya tiene un presupuesto '
+          'aceptado: para cambiar el precio, manda un cambio de presupuesto.',
+    EstadoPresupuesto.borrador =>
+      'El documento se guardó. Tienes un presupuesto sin enviar: envíalo o '
+          'corrígelo en Presupuestos.',
+  };
+}
+
 /// Tras guardar un documento en un trabajo de Pro: si es un presupuesto con
 /// importe, pregunta si enviarlo al propietario como presupuesto formal y,
 /// si dice que sí, lo crea y lo envía en un paso. Cualquier otro documento
@@ -158,6 +177,30 @@ Future<void> ofrecerEnviarComoPresupuesto(
     return;
   }
   if (!context.mounted) return;
+
+  // Solo si se puede crear uno nuevo: ninguno todavía o el último
+  // rechazado (QA 2027-01-01, D-02: antes quedaban dos presupuestos
+  // esperando respuesta y aceptar el segundo daba error).
+  List<Presupuesto> existentes = const [];
+  try {
+    existentes = await PresupuestoService.streamPresupuestos(
+      casaId,
+      elementoId,
+      registroId,
+    ).first;
+  } catch (e, st) {
+    AppError.registrar(e, st);
+  }
+  if (!context.mounted) return;
+  final motivo = motivoNoEnviarOtroPresupuesto(existentes);
+  if (motivo != null) {
+    if (!preguntar) AppError.show(context, motivo);
+    return;
+  }
+  final ultimo = existentes.isEmpty ? null : existentes.first;
+  if (ultimo?.estado == EstadoPresupuesto.rechazado) {
+    presupuestoAnteriorId ??= ultimo!.id;
+  }
 
   final enviar = !preguntar || await AppDialog.confirm(
     context,
