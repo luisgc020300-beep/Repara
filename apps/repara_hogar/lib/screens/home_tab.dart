@@ -22,6 +22,7 @@ import '../services/elemento_service.dart';
 import '../services/habitacion_service.dart';
 import '../services/invitacion_hogar_service.dart';
 import 'package:repara_core/design_tokens.dart';
+import 'package:repara_ui/app_dialog.dart';
 import 'package:repara_ui/app_error.dart';
 import '../widgets/boton_ajustes.dart';
 import '../widgets/boton_notificaciones.dart';
@@ -423,6 +424,19 @@ class _SolicitudProfesionalCardState extends State<_SolicitudProfesionalCard> {
   );
 
   Future<void> _rechazar() async {
+    // Un solo toque quemaba el código (QA 2027-01-01, MB-06).
+    final quien = widget.solicitud.profesionalNombre?.trim() ?? '';
+    final confirmado = await AppDialog.confirm(
+      context,
+      title: '¿Rechazar «${widget.solicitud.titulo}»?',
+      message: quien.isEmpty
+          ? 'No se guardará en tu casa y el código dejará de valer.'
+          : '$quien verá que lo has rechazado y el código dejará de valer.',
+      cancelLabel: 'Volver',
+      confirmLabel: 'Sí, rechazar',
+      destructive: true,
+    );
+    if (!confirmado || !mounted) return;
     setState(() => _respondiendo = true);
     try {
       await InvitacionHogarService.responder(
