@@ -602,7 +602,9 @@ exports.invitarProfesional = onCall({ region: REGION }, async (request) => {
   // (estado sigue protegido aparte), pero sí le daba a un profesional acceso
   // de lectura permanente a un registro que ya no debería poder vincular a
   // nadie nuevo.
-  if (registro.estado === 'terminado' || registro.estado === 'archivado' || registro.estado === 'pendienteConfirmacion') {
+  // MB-13 (QA 2027-01-01): también pendientePago -- responderInvitacion ya
+  // no deja aceptar en ese estado, así que la invitación nacía muerta.
+  if (estadoControlado(registro.estado)) {
     throw new HttpsError('failed-precondition', 'Este evento ya está cerrado. No se puede invitar a un profesional.');
   }
   // Apropiación de trabajos (corrección de seguridad, noviembre 2026): un
@@ -685,8 +687,14 @@ exports.invitarProfesional = onCall({ region: REGION }, async (request) => {
   // Sin cuenta profesional encontrada -- código abierto para compartir a
   // mano. Válido 30 días; pasado ese plazo el propietario puede generar
   // otro sin problema (no hay límite de reintentos, es su propio contacto).
-  const codigo = await generarCodigoInvitacionUnico('invitacionesAbiertas');
-  await db.collection('invitacionesAbiertas').doc(codigo).set({
+  //
+  // MB-07 (QA 2027-01-01): como mucho UN código vivo por trabajo, igual que
+  // en la dirección Pro->Hogar (invitarClienteAHogar). Si ya hay uno para
+  // el mismo contacto y no ha caducado, se reutiliza (volver a abrir la
+  // pantalla no genera otro); si es para otra persona, el anterior se
+  // anula -- antes seguía valiendo 30 días y un profesional equivocado
+  // podía canjearlo.
+  const datosAbierta = {
     casaId,
     elementoId,
     elementoNombre: registro.elementoNombre || '',
@@ -698,6 +706,39 @@ exports.invitarProfesional = onCall({ region: REGION }, async (request) => {
     contactoEmail: email || null,
     contactoTelefono: telefono || null,
     contactoId: contactoIdLimpio,
+  };
+  const vivasSnap = await db.collection('invitacionesAbiertas')
+    .where('registroId', '==', registroId)
+    .where('estado', '==', 'pendiente_registro')
+    .get();
+  const vivas = vivasSnap.docs.filter((d) => d.data().casaId === casaId);
+  const reutilizable = vivas.find((d) => {
+    const v = d.data();
+    const expira = v.expiraEn;
+    return (!expira || expira.toMillis() > Date.now())
+      && (v.contactoEmail || null) === datosAbierta.contactoEmail
+      && (v.contactoTelefono || null) === datosAbierta.contactoTelefono
+      && (v.contactoId || null) === datosAbierta.contactoId;
+  });
+  const aAnular = vivas.filter((d) => d !== reutilizable);
+  if (aAnular.length > 0) {
+    const batch = db.batch();
+    for (const d of aAnular) batch.update(d.ref, { estado: 'cancelada', motivoCancelacion: 'nueva_invitacion' });
+    await batch.commit();
+  }
+  if (reutilizable) {
+    await reutilizable.ref.update({
+      elementoNombre: datosAbierta.elementoNombre,
+      registroTitulo: datosAbierta.registroTitulo,
+      casaNombre: datosAbierta.casaNombre,
+      fotoUrl,
+    });
+    return { ok: true, tipo: 'abierta', codigo: reutilizable.id, reutilizada: true };
+  }
+
+  const codigo = await generarCodigoInvitacionUnico('invitacionesAbiertas');
+  await db.collection('invitacionesAbiertas').doc(codigo).set({
+    ...datosAbierta,
     estado: 'pendiente_registro',
     createdAt: FieldValue.serverTimestamp(),
     expiraEn: Timestamp.fromMillis(Date.now() + 30 * 24 * 60 * 60 * 1000),
@@ -726,6 +767,10 @@ exports.canjearCodigoInvitacion = onCall({ region: REGION }, async (request) => 
     const snap = await tx.get(abiertaRef);
     if (!snap.exists) throw new HttpsError('not-found', 'No existe ninguna invitación con ese código.');
     const inv = snap.data();
+    if (inv.estado === 'cancelada') {
+      // MB-07: el propietario generó otro código para este trabajo.
+      throw new HttpsError('failed-precondition', 'Este código ya no es válido. Pide a tu cliente el código más reciente.');
+    }
     if (inv.estado !== 'pendiente_registro') {
       throw new HttpsError('failed-precondition', 'Este código ya se ha usado.');
     }
@@ -943,6 +988,13 @@ exports.cancelarInvitacion = onCall({ region: REGION }, async (request) => {
 // aquí en la dirección que de verdad importa: el profesional trae a SUS
 // clientes a la app).
 // -----------------------------------------------------------------------------
+// Datos del trabajo privado que se refrescan en una invitación reutilizada
+// (M-05). Nunca cambia quién invita ni a quién.
+function datosActualizables(datosTrabajo) {
+  const { clienteId, clienteNombre, titulo, descripcion, tipo, presupuestoEstimado, fechaProgramada, profesionalNombre } = datosTrabajo;
+  return { clienteId, clienteNombre, titulo, descripcion, tipo, presupuestoEstimado, fechaProgramada, profesionalNombre };
+}
+
 exports.invitarClienteAHogar = onCall({ region: REGION }, async (request) => {
   if (!request.auth) throw new HttpsError('unauthenticated', 'Debes estar autenticado.');
   const profesionalUid = request.auth.uid;
@@ -1015,6 +1067,18 @@ exports.invitarClienteAHogar = onCall({ region: REGION }, async (request) => {
       .where('estado', '==', 'pendiente_registro')
       .get(),
   ]);
+  //
+  // MB-01 (QA 2027-01-01): la hoja «Vincular» de Pro llama aquí SIN correo
+  // nada más abrirse. Si el cliente ya tiene una invitación pendiente de
+  // este trabajo (canjeó el código y pulsó «Lo decido luego», o le llegó
+  // por correo), eso no es «otra invitación»: se devuelve la suya tal cual
+  // (clienteYaLaTiene: true, para que la hoja diga «Tu cliente ya la
+  // tiene») y no se cancela nada. Antes se anulaba sin avisar.
+  if (!propietarioUid && directasSnap.docs.length > 0) {
+    const yaLaTiene = directasSnap.docs[0];
+    await yaLaTiene.ref.update(datosActualizables(datosTrabajo));
+    return { ok: true, tipo: 'directa', invitacionId: yaLaTiene.id, reutilizada: true, clienteYaLaTiene: true };
+  }
   const reutilizable = propietarioUid
     ? directasSnap.docs.find((d) => d.data().propietarioUid === propietarioUid)
     : abiertasSnap.docs.find((d) => {
@@ -1030,6 +1094,9 @@ exports.invitarClienteAHogar = onCall({ region: REGION }, async (request) => {
     await batch.commit();
   }
   if (reutilizable) {
+    // M-05 (QA 2027-01-01): mismo código, pero con los datos actuales del
+    // trabajo -- si el profesional lo editó, el cliente ve lo nuevo.
+    await reutilizable.ref.update(datosActualizables(datosTrabajo));
     return propietarioUid
       ? { ok: true, tipo: 'directa', invitacionId: reutilizable.id, reutilizada: true }
       : { ok: true, tipo: 'abierta', codigo: reutilizable.id, reutilizada: true };
@@ -1115,10 +1182,18 @@ exports.canjearCodigoInvitacionHogar = onCall({ region: REGION }, async (request
     });
     tx.update(abiertaRef, { estado: 'canjeado', propietarioUidCanjeo: uid });
 
-    return { titulo: inv.titulo, profesionalNombre: inv.profesionalNombre || null };
+    return { titulo: inv.titulo, profesionalNombre: inv.profesionalNombre || null, profesionalUid: inv.profesionalUid, invitacionId: invitacionRef.id };
   });
 
-  return { ok: true, ...resultado };
+  // MB-05 (QA 2027-01-01): sin esto el profesional no se enteraba de que el
+  // cliente ya tenía el código hasta que aceptaba (y si pulsaba «Lo decido
+  // luego», nunca). Tipo propio, para la lista de REPARA Pro.
+  await crearNotificacion(resultado.profesionalUid, 'invitacion_hogar_canjeada',
+    'Tu cliente ha abierto la invitación',
+    `Tu cliente ya tiene "${resultado.titulo || 'el trabajo'}" en REPARA Hogar. Te avisaremos cuando lo guarde.`,
+    { invitacionHogarId: resultado.invitacionId });
+
+  return { ok: true, titulo: resultado.titulo, profesionalNombre: resultado.profesionalNombre };
 });
 
 // -----------------------------------------------------------------------------
@@ -1208,6 +1283,11 @@ exports.responderInvitacionHogar = onCall({ region: REGION }, async (request) =>
       elementoRef = db.collection('casas').doc(casaId).collection('elementos').doc(elementoId);
       const elementoSnap = await tx.get(elementoRef);
       if (!elementoSnap.exists) throw new HttpsError('not-found', 'Ese elemento ya no existe.');
+      // X1 (auditoría Firebase 2027-01-01): mismo criterio que la regla de
+      // crear registros: un elemento archivado no inicia trabajo nuevo.
+      if (elementoSnap.data().archivado === true) {
+        throw new HttpsError('failed-precondition', 'Ese elemento está archivado. Restáuralo o elige otro.');
+      }
       elementoNombreFinal = elementoSnap.data().nombre || inv.titulo;
     } else {
       // La habitación se lee antes de cualquier escritura de la
@@ -1236,6 +1316,9 @@ exports.responderInvitacionHogar = onCall({ region: REGION }, async (request) =>
     // aparte, solo informativo, en `presupuestoEstimado`.
     const registroRefNuevo = elementoRef.collection('registros').doc();
     tx.set(registroRefNuevo, {
+      // X2 (auditoría Firebase 2027-01-01): como los creados desde la app
+      // (registro_service.dart); lo usa resumen/pendientes.
+      casaId,
       elementoNombre: elementoNombreFinal,
       tipo: inv.tipo || 'otro',
       esConProfesional: true,
@@ -1638,6 +1721,8 @@ const CATEGORIA_POR_TIPO = {
   invitacion_recibida: 'seguridad',
   invitacion_hogar_aceptada: 'seguridad',
   invitacion_hogar_rechazada: 'seguridad',
+  // MB-05 (QA 2027-01-01): el cliente ha canjeado el código del profesional.
+  invitacion_hogar_canjeada: 'seguridad',
   // Avisos inteligentes (sistema de notificaciones activas, noviembre
   // 2026): garantías/mantenimiento son categorías nuevas y propias;
   // "trabajo_saldo_actualizado" cae en "pagos" -- es un cambio económico
