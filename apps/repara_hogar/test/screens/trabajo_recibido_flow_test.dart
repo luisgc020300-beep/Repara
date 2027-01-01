@@ -88,6 +88,7 @@ void main() {
           titulo: 'Arreglar toldo',
           propietarioUid: 'yo',
           profesionalUid: 'pro-1',
+          profesionalNombre: 'Fontanería López',
           estado: EstadoInvitacionHogar.pendiente,
           fechaProgramada: DateTime(2027, 1, 8, 10),
         ),
