@@ -107,6 +107,8 @@ class PresupuestoProDetailScreen extends StatelessWidget {
                 registroId: trabajo.ref.registroId,
                 presupuesto: presupuesto,
                 rol: RolEnTrabajo.profesional,
+                // Con el trabajo cerrado ya no se envía ni se corrige.
+                registroCerrado: registro != null && !activo,
                 verificarAcceso: verificarAccesoDocumento,
                 registroTitulo: registro?.titulo ?? trabajo.ref.registroTitulo,
                 elementoNombre:
