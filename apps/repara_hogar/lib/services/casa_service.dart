@@ -78,6 +78,20 @@ class CasaService {
     await callable.call<Map<String, dynamic>>({'casaId': casaId});
   }
 
+  /// El propietario quita a otro miembro de la casa (CEO, 2027-01-01).
+  static Future<void> quitarMiembro(String casaId, String uid) async {
+    final callable = FirebaseFunctions.instanceFor(region: _region).httpsCallable('quitarMiembroCasa');
+    await callable.call<Map<String, dynamic>>({'casaId': casaId, 'uid': uid});
+  }
+
+  /// Un miembro que no es el propietario sale de la casa (CEO, 2027-01-01).
+  /// Deja de tener acceso: se refresca el token para que Storage lo sepa.
+  static Future<void> salirDeCasa(String casaId) async {
+    final callable = FirebaseFunctions.instanceFor(region: _region).httpsCallable('salirDeCasa');
+    await callable.call<Map<String, dynamic>>({'casaId': casaId});
+    await _refrescarToken();
+  }
+
   static Future<({String casaId, String joinCode})> createCasa(String nombre) async {
     final callable = FirebaseFunctions.instanceFor(region: _region).httpsCallable('createCasa');
     final result = await callable.call<Map<String, dynamic>>({'nombre': nombre});

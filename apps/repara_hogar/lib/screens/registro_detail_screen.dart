@@ -76,6 +76,28 @@ import 'registro_simple/registro_simple_progreso.dart';
 
 String _formatoImporte(double v) => v.euros;
 
+/// «Quitar profesional» (CEO, 2027-01-01) solo mientras el profesional no
+/// ha enviado ningún presupuesto (enviado, aceptado o rechazado) y el
+/// trabajo sigue abierto. El servidor (quitarProfesionalTrabajo) lo vuelve
+/// a comprobar.
+bool puedeQuitarProfesional(Registro registro, List<Presupuesto> presupuestos) {
+  if (registro.profesionalUid == null) return false;
+  if (!admiteCambiosDeDinero(registro.estado)) return false;
+  if (registro.presupuesto != null) return false;
+  return !presupuestos.any(
+    (p) =>
+        p.estado == EstadoPresupuesto.enviado ||
+        p.estado == EstadoPresupuesto.aceptado ||
+        p.estado == EstadoPresupuesto.rechazado,
+  );
+}
+
+const textoQuitarProfesional = 'Quitar profesional';
+
+/// Pregunta de «Quitar profesional».
+String preguntaQuitarProfesional(String nombre) =>
+    '¿Quitar a $nombre de este trabajo? Dejará de verlo.';
+
 /// "Repetir mantenimiento" (CEO, noviembre 2026) solo tiene sentido para
 /// mantenimientos/revisiones periódicas -- una avería, compra, instalación,
 /// reforma, sustitución, reparación puntual o nota libre no es algo que
@@ -1618,6 +1640,57 @@ class _BloqueProfesionalHogarState extends State<_BloqueProfesionalHogar> {
       ContactoService.streamContactos(widget.casa.id);
   late final Stream<MiValoracion?> _valoracionStream =
       PerfilProfesionalService.streamMiValoracion(widget.registro.id);
+  late final Stream<List<Presupuesto>> _presupuestosStream =
+      PresupuestoService.streamPresupuestos(
+        widget.casa.id,
+        widget.elementoId,
+        widget.registro.id,
+      );
+  bool _quitando = false;
+
+  Future<void> _quitarProfesional(String nombre) async {
+    final confirmado = await AppDialog.confirm(
+      context,
+      title: preguntaQuitarProfesional(nombre),
+      cancelLabel: 'Volver',
+      confirmLabel: 'Sí, quitar',
+      destructive: true,
+    );
+    if (!confirmado || !mounted) return;
+    setState(() => _quitando = true);
+    try {
+      await RegistroService.quitarProfesional(
+        widget.casa.id,
+        widget.elementoId,
+        widget.registro.id,
+      );
+      if (mounted) {
+        AppError.showSuccess(context, '$nombre ya no está en este trabajo.');
+      }
+    } on FirebaseFunctionsException catch (e, st) {
+      // failed-precondition trae el motivo («ya ha enviado un
+      // presupuesto», trabajo terminado...).
+      if (mounted) {
+        AppError.show(
+          context,
+          e.message ?? 'No se pudo quitar al profesional.',
+          error: e,
+          stackTrace: st,
+        );
+      }
+    } catch (e, st) {
+      if (mounted) {
+        AppError.show(
+          context,
+          'No se pudo quitar al profesional.',
+          error: e,
+          stackTrace: st,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _quitando = false);
+    }
+  }
 
   void _abrirValorar(String nombre) {
     final registro = widget.registro;
@@ -1721,6 +1794,29 @@ class _BloqueProfesionalHogarState extends State<_BloqueProfesionalHogar> {
               );
             },
           ),
+        // Profesional equivocado (CEO, 2027-01-01; MB-09): solo mientras no
+        // ha enviado ningún presupuesto.
+        StreamBuilder<List<Presupuesto>>(
+          stream: _presupuestosStream,
+          builder: (context, snap) {
+            if (!snap.hasData ||
+                !puedeQuitarProfesional(registro, snap.data!)) {
+              return const SizedBox.shrink();
+            }
+            return Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: TextButton.icon(
+                key: const ValueKey('info-quitar-profesional'),
+                onPressed: _quitando ? null : () => _quitarProfesional(nombre),
+                style: TextButton.styleFrom(
+                  foregroundColor: context.colors.errorText,
+                ),
+                icon: const Icon(Icons.person_remove_outlined, size: 18),
+                label: const Text(textoQuitarProfesional),
+              ),
+            );
+          },
+        ),
       ],
     );
   }
