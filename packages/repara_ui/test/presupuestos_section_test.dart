@@ -88,6 +88,84 @@ void main() {
     expect(find.textContaining('nov'), findsOneWidget);
   });
 
+  Widget tarjeta(Presupuesto p, RolEnTrabajo rol, {bool cerrado = false}) =>
+      MaterialApp(
+        theme: buildReparaLightTheme(),
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: PresupuestoCard(
+              casaId: 'c1',
+              elementoId: 'e1',
+              registroId: 'r1',
+              presupuesto: p,
+              rol: rol,
+              registroCerrado: cerrado,
+            ),
+          ),
+        ),
+      );
+
+  const enviado = Presupuesto(
+    id: 'p1',
+    numero: 1,
+    version: 1,
+    estado: EstadoPresupuesto.enviado,
+    lineas: [],
+    subtotal: 100,
+    iva: 21,
+    total: 121,
+  );
+
+  testWidgets('MB-06: aceptar o rechazar un presupuesto pide confirmación', (
+    tester,
+  ) async {
+    DocumentoService.debugFirestoreOverride = FakeFirebaseFirestore();
+    await tester.pumpWidget(tarjeta(enviado, RolEnTrabajo.propietario));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Aceptar'));
+    await tester.pumpAndSettle();
+    expect(find.text('¿Aceptar el presupuesto de 121,00 €?'), findsOneWidget);
+    await tester.tap(find.text('Volver'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Rechazar'));
+    await tester.pumpAndSettle();
+    expect(find.text('¿Rechazar el presupuesto de 121,00 €?'), findsOneWidget);
+  });
+
+  testWidgets('B-02: con el trabajo cerrado no se ofrece responder', (
+    tester,
+  ) async {
+    DocumentoService.debugFirestoreOverride = FakeFirebaseFirestore();
+    await tester.pumpWidget(
+      tarjeta(enviado, RolEnTrabajo.propietario, cerrado: true),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Aceptar'), findsNothing);
+    expect(find.text('Rechazar'), findsNothing);
+  });
+
+  testWidgets('D-04: un borrador de Pro se puede corregir', (tester) async {
+    DocumentoService.debugFirestoreOverride = FakeFirebaseFirestore();
+    const borrador = Presupuesto(
+      id: 'p1',
+      numero: 1,
+      version: 1,
+      estado: EstadoPresupuesto.borrador,
+      lineas: [],
+      subtotal: 100,
+      iva: 21,
+      total: 121,
+    );
+    await tester.pumpWidget(tarjeta(borrador, RolEnTrabajo.profesional));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('presupuesto-corregir-borrador')),
+      findsOneWidget,
+    );
+  });
+
   testWidgets(
     'el editor ofrece los conceptos frecuentes guardados y los inserta al tocarlos',
     (tester) async {
