@@ -16,6 +16,7 @@
 // Sin funciones ni reglas nuevas: la invitación pendiente ya guarda todo
 // lo que se enseña y responderInvitacionHogar ya admite elemento existente,
 // elemento nuevo con habitación o sin habitación.
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:repara_core/design_tokens.dart';
 import 'package:repara_core/documento.dart' show fechaCortaEs;
@@ -39,6 +40,7 @@ const textoLoDecidoLuego = 'Lo decido luego';
 const textoSinColocar = 'Este trabajo aún no está en ningún elemento';
 const textoColocar = 'Colocar';
 const textoEligeDondeGuardar = 'Elige dónde guardar este trabajo';
+const textoFechaPrevista = 'Fecha prevista';
 const textoQuedaEnInicio =
     'Lo tienes en Inicio para guardarlo cuando quieras.';
 
@@ -140,6 +142,10 @@ Future<void> colocarTrabajoRecibido(
     return;
   }
 
+  // «Guardando…» mientras tanto (QA 2027-01-01, M-03): sin indicador, con
+  // red lenta parecía que no pasaba nada y se podía volver a tocar.
+  final cerrarGuardando = _mostrarGuardando(context);
+  String? habitacionCreada;
   try {
     final nuevo = destino.nuevo;
     var habitacionId = nuevo?.habitacionId;
@@ -150,6 +156,7 @@ Future<void> colocarTrabajoRecibido(
         habitacionNueva,
         orden: habitaciones.length,
       );
+      habitacionCreada = habitacionId;
     }
     final responder = debugResponderInvitacionHogar;
     final vinculo = responder != null
@@ -167,6 +174,7 @@ Future<void> colocarTrabajoRecibido(
             elementoNombre: nuevo?.nombre,
             habitacionId: habitacionId,
           );
+    cerrarGuardando();
     if (vinculo == null || !context.mounted) return;
     await Navigator.push<void>(
       context,
@@ -179,15 +187,69 @@ Future<void> colocarTrabajoRecibido(
       ),
     );
   } catch (e, st) {
+    cerrarGuardando();
+    // La habitación recién creada no se queda vacía si falla (X1).
+    if (habitacionCreada != null) {
+      try {
+        await HabitacionService.eliminar(casa.id, habitacionCreada);
+      } catch (e2, st2) {
+        AppError.registrar(e2, st2);
+      }
+    }
     if (context.mounted) {
       AppError.show(
         context,
-        'No se pudo guardar el trabajo. $textoQuedaEnInicio',
+        mensajeErrorGuardarTrabajo(e),
         error: e,
         stackTrace: st,
       );
     }
   }
+}
+
+/// Mensaje al fallar el guardado: el del servidor si lo trae (p. ej. la
+/// invitación ya no existe o la canceló el profesional); si no, el
+/// genérico. Antes siempre decía «Lo tienes en Inicio», falso si la
+/// invitación ya no valía (QA 2027-01-01, M-03).
+@visibleForTesting
+String mensajeErrorGuardarTrabajo(Object e) {
+  if (e is FirebaseFunctionsException) {
+    final motivo = e.message?.trim() ?? '';
+    if (motivo.isNotEmpty) return motivo;
+  }
+  return 'No se pudo guardar el trabajo. $textoQuedaEnInicio';
+}
+
+/// Diálogo «Guardando el trabajo…» que no se puede cerrar tocando fuera.
+/// Devuelve la función para cerrarlo (se puede llamar más de una vez).
+VoidCallback _mostrarGuardando(BuildContext context) {
+  final navigator = Navigator.of(context);
+  var abierto = true;
+  showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => const PopScope(
+      canPop: false,
+      child: AlertDialog(
+        content: Row(
+          children: [
+            SizedBox(
+              width: 22,
+              height: 22,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+            SizedBox(width: ReparaSpace.s4),
+            Expanded(child: Text('Guardando el trabajo…')),
+          ],
+        ),
+      ),
+    ),
+  );
+  return () {
+    if (!abierto) return;
+    abierto = false;
+    navigator.pop();
+  };
 }
 
 /// Paso 1: el trabajo tal y como lo manda el profesional. Devuelve true si
@@ -273,7 +335,10 @@ class TrabajoRecibidoScreen extends StatelessWidget {
               if (cita != null)
                 _Dato(
                   icono: Icons.event_outlined,
-                  etiqueta: 'Cita',
+                  // Es la fecha que puso el profesional, no una cita de la
+                  // agenda (QA 2027-01-01, M5/M-04): al aceptar no aparece
+                  // en Citas, así que no se llama «Cita».
+                  etiqueta: textoFechaPrevista,
                   valor: textoCitaTrabajo(cita),
                 ),
             ],
