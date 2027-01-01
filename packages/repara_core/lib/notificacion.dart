@@ -53,6 +53,18 @@ const _tiposParaProfesional = {
   // (BUG-06) -- los dos van dirigidos al profesional.
   'trabajo_finalizado_profesional',
   'invitacion_recibida',
+  // Auditoría QA 2027-01-01 (B1): la respuesta del propietario a una cita
+  // (confirmada, rechazada u otra fecha) va al profesional; sin estar aquí,
+  // Pro no la veía ni en la campana ni en la lista. El aviso a la casa
+  // cuando Pro acepta la otra fecha es `cita_contrapropuesta_aceptada`.
+  'cita_confirmada',
+  'cita_rechazada',
+  'cita_contrapropuesta',
+  // MB-05: el cliente ha canjeado el código; MB-11: valoración nueva;
+  // el propietario quita al profesional del trabajo (CEO 2027-01-01).
+  'invitacion_hogar_canjeada',
+  'valoracion_recibida',
+  'trabajo_profesional_quitado',
 };
 
 bool tipoEsParaProfesional(String tipo) => _tiposParaProfesional.contains(tipo);

@@ -36,9 +36,16 @@ IconData iconoNotificacion(String tipo) => switch (tipo) {
   'pago_registrado' => Icons.payments_outlined,
   'cita_creada' ||
   'cita_modificada' ||
+  'cita_confirmada' ||
+  'cita_contrapropuesta' ||
+  'cita_contrapropuesta_aceptada' ||
+  'cita_contrapropuesta_rechazada' ||
   'recordatorio_cita_cliente' ||
   'recordatorio_cita_profesional' => Icons.event_outlined,
-  'cita_cancelada' => Icons.event_busy_outlined,
+  'cita_cancelada' || 'cita_rechazada' => Icons.event_busy_outlined,
+  'valoracion_recibida' => Icons.star_outline,
+  'trabajo_profesional_quitado' ||
+  'miembro_quitado_casa' => Icons.person_remove_outlined,
   'documento_anadido_cliente' ||
   'documento_anadido_profesional' => Icons.description_outlined,
   'invitacion_aceptada' ||
@@ -46,7 +53,8 @@ IconData iconoNotificacion(String tipo) => switch (tipo) {
   'invitacion_recibida' => Icons.person_add_alt_outlined,
   'invitacion_hogar_recibida' ||
   'invitacion_hogar_aceptada' ||
-  'invitacion_hogar_rechazada' => Icons.link_outlined,
+  'invitacion_hogar_rechazada' ||
+  'invitacion_hogar_canjeada' => Icons.link_outlined,
   _ => Icons.notifications_outlined,
 };
 
@@ -58,6 +66,9 @@ const _tiposNegativos = {
   'invitacion_rechazada',
   'invitacion_hogar_rechazada',
   'cita_cancelada',
+  'cita_rechazada',
+  'trabajo_profesional_quitado',
+  'miembro_quitado_casa',
 };
 
 const _tiposDeAtencion = {
@@ -68,6 +79,8 @@ const _tiposDeAtencion = {
   'elemento_archivado',
   'invitacion_hogar_recibida',
   'invitacion_recibida',
+  'cita_contrapropuesta',
+  'invitacion_hogar_canjeada',
 };
 
 const _tiposPositivos = {
@@ -79,6 +92,8 @@ const _tiposPositivos = {
   'invitacion_aceptada',
   'invitacion_hogar_aceptada',
   'cita_creada',
+  'cita_confirmada',
+  'cita_contrapropuesta_aceptada',
   'elemento_restaurado',
 };
 
