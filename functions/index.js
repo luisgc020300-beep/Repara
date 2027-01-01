@@ -45,6 +45,17 @@ function bloqueoEliminacionActivo(casa) {
   return Date.now() - casa.eliminandoDesde.toMillis() < TTL_BLOQUEO_ELIMINACION_MS;
 }
 
+// M3 (auditoría Firebase 2027-01-01): los triggers que escriben DENTRO de
+// una vivienda (historial, resumen/pendientes) no deben hacerlo mientras
+// esa vivienda, o el registro, se está borrando: recursiveDelete dispara un
+// trigger por documento y lo que escribían volvía a crear datos bajo una
+// vivienda ya borrada. eliminarCuenta marca la casa (eliminandoDesde) y
+// eliminarRegistro/eliminarElemento marcan sus registros antes de borrar.
+async function viviendaEnBorrado(casaId) {
+  const snap = await db.collection('casas').doc(casaId).get();
+  return !snap.exists || bloqueoEliminacionActivo(snap.data());
+}
+
 // Secreto propio de Repara -- nunca se reutiliza el de RiskRunner/Convive,
 // aunque los tres proyectos usen el mismo patrón de proxy a Anthropic.
 const _anthropicKey = defineSecret('ANTHROPIC_API_KEY');
@@ -442,6 +453,8 @@ exports.onRegistroEstadoCambiado = onDocumentWritten(
   { region: REGION, document: 'casas/{casaId}/elementos/{elementoId}/registros/{registroId}' },
   async (event) => {
     const { casaId } = event.params;
+    // M3: no recrear casas/{id}/resumen/pendientes en una vivienda borrada.
+    if (await viviendaEnBorrado(casaId)) return;
     const registrosSnap = await db.collectionGroup('registros')
       .where('casaId', '==', casaId)
       .where('esConProfesional', '==', true)
@@ -481,8 +494,40 @@ exports.onRegistroProBorradoQuitaRef = onDocumentWritten(
     if (despues && despues.profesionalUid === profesionalUid) return;
     const { casaId, registroId } = event.params;
     await podarRegistrosProRefs(profesionalUid, (r) => r.casaId === casaId && r.registroId === registroId);
+    await desvincularLadoPro(profesionalUid, casaId, registroId);
   }
 );
+
+// M4 y MB-14 (auditoría Firebase y QA 2027-01-01): cuando el registro
+// desaparece (vivienda o cuenta del propietario borradas) o deja de ser de
+// este profesional (quitarProfesionalTrabajo, cuenta de Pro borrada):
+// - el trabajo privado de Pro que apuntaba a él deja de estar «vinculado»
+//   (antes quedaba en solo lectura y no se podía volver a invitar);
+// - sus citas compartidas de ese trabajo dejan de estar compartidas (antes
+//   seguían con recordatorio sobre un trabajo que ya no existe).
+// onCitaEscrita no avisa de esa descompartición: el registro ya no existe
+// o ya no es de este profesional (ver M6).
+async function desvincularLadoPro(profesionalUid, casaId, registroId) {
+  const profRef = db.collection('profesionales').doc(profesionalUid);
+  const [trabajosSnap, citasSnap] = await Promise.all([
+    profRef.collection('trabajosPro').where('vinculo.registroId', '==', registroId).get(),
+    profRef.collection('citas').where('registroId', '==', registroId).get(),
+  ]);
+  const batch = db.batch();
+  let cambios = 0;
+  for (const d of trabajosSnap.docs) {
+    if (d.data().vinculo?.casaId !== casaId) continue;
+    batch.update(d.ref, { vinculo: FieldValue.delete() });
+    cambios += 1;
+  }
+  for (const d of citasSnap.docs) {
+    const c = d.data();
+    if (c.casaId !== casaId || c.compartida !== true) continue;
+    batch.update(d.ref, { compartida: false });
+    cambios += 1;
+  }
+  if (cambios > 0) await batch.commit();
+}
 
 // =============================================================================
 // REPARA PRO — rol profesional, invitación a un trabajo y aceptación
@@ -1542,6 +1587,64 @@ async function limpiarDatosDeCuenta(uid) {
   await limpiezaCuentas.limpiarDatosDeCuenta({ db, bucket: getStorage().bucket(), FieldValue }, uid);
 }
 
+// X6: quita profesionalUid de los trabajos ajenos sin terminar (nuevo,
+// presupuestado, enCurso) de una cuenta que se borra, anula lo que dejó
+// sin responder en ellos (presupuestos y cambios) y cancela las
+// invitaciones que tenía pendientes. Idempotente.
+const MOTIVO_CUENTA_PRO_ELIMINADA = 'El profesional ha eliminado su cuenta';
+
+async function desasignarProfesionalDeTrabajosEnMarcha(uid) {
+  const registrosSnap = await db.collectionGroup('registros').where('profesionalUid', '==', uid).get();
+  for (const d of registrosSnap.docs) {
+    if (!_ESTADOS_PREVIOS_VALIDOS.includes(d.data().estado)) continue;
+    await db.runTransaction(async (tx) => {
+      const [snap, presupuestosSnap, cambiosSnap] = await Promise.all([
+        tx.get(d.ref),
+        tx.get(d.ref.collection('presupuestos').where('estado', 'in', ['enviado', 'borrador'])),
+        tx.get(d.ref.collection('cambiosAlcance').where('estado', '==', 'pendiente')),
+      ]);
+      if (!snap.exists || snap.data().profesionalUid !== uid || !_ESTADOS_PREVIOS_VALIDOS.includes(snap.data().estado)) return;
+      anularDeProfesional(tx, d.ref, presupuestosSnap, cambiosSnap, uid, null, MOTIVO_CUENTA_PRO_ELIMINADA);
+      tx.update(d.ref, { profesionalUid: FieldValue.delete() });
+      registrarHistorial(d.ref, {
+        tx, actorUid: null, entidad: 'registro', entidadId: d.id, accion: 'profesionalCuentaEliminada',
+        motivo: MOTIVO_CUENTA_PRO_ELIMINADA,
+      });
+    });
+  }
+  const invitacionesSnap = await db.collection('invitaciones')
+    .where('profesionalUid', '==', uid).where('estado', '==', 'pendiente').get();
+  if (!invitacionesSnap.empty) {
+    const batch = db.batch();
+    invitacionesSnap.docs.forEach((d) => batch.update(d.ref, { estado: 'cancelada', motivoCancelacion: 'cuenta_eliminada' }));
+    await batch.commit();
+  }
+}
+
+// Anula, dentro de una transacción ya abierta (lecturas hechas antes), los
+// presupuestos enviados/borrador y cambios pendientes CREADOS por
+// profesionalUid. Lo usan la baja de cuenta de Pro (X6) y
+// quitarProfesionalTrabajo.
+function anularDeProfesional(tx, regRef, presupuestosSnap, cambiosSnap, profesionalUid, actorUid, motivo) {
+  const cancelacion = { estado: 'cancelado', motivoCancelacion: motivo, fechaCancelacion: FieldValue.serverTimestamp() };
+  for (const p of presupuestosSnap.docs) {
+    if (p.data().creadoPorUid !== profesionalUid) continue;
+    tx.update(p.ref, cancelacion);
+    registrarHistorial(regRef, {
+      tx, actorUid, entidad: 'presupuesto', entidadId: p.id, accion: 'cancelado',
+      estadoAnterior: p.data().estado, estadoNuevo: 'cancelado', importe: p.data().total ?? null, motivo,
+    });
+  }
+  for (const c of cambiosSnap.docs) {
+    if (c.data().creadoPorUid !== profesionalUid) continue;
+    tx.update(c.ref, cancelacion);
+    registrarHistorial(regRef, {
+      tx, actorUid, entidad: 'cambioAlcance', entidadId: c.id, accion: 'cancelado',
+      estadoAnterior: 'pendiente', estadoNuevo: 'cancelado', importe: c.data().importeAdicional ?? null, motivo,
+    });
+  }
+}
+
 exports.eliminarCuenta = onCall({ region: REGION }, async (request) => {
   if (!request.auth) throw new HttpsError('unauthenticated', 'Debes estar autenticado.');
   const uid = request.auth.uid;
@@ -1561,7 +1664,7 @@ exports.eliminarCuenta = onCall({ region: REGION }, async (request) => {
   if (bloqueantesDeAntemano.length > 0) {
     throw new HttpsError(
       'failed-precondition',
-      `No puedes eliminar tu cuenta mientras seas propietario de estas casas y tengan otros miembros: ${bloqueantesDeAntemano.join(', ')}. Sal de esas casas o contacta con soporte primero.`,
+      `No puedes eliminar tu cuenta mientras seas propietario de estas casas y tengan otros miembros: ${bloqueantesDeAntemano.join(', ')}. Quita antes a los demás miembros de esas casas y vuelve a intentarlo.`,
     );
   }
 
@@ -1628,6 +1731,12 @@ exports.eliminarCuenta = onCall({ region: REGION }, async (request) => {
       `No se ha podido completar la limpieza de estas casas por un fallo técnico (no por otros miembros): ${fallosDeLimpieza.join(', ')}. Tu cuenta NO se ha eliminado todavía. Vuelve a intentarlo en unos minutos.`,
     );
   }
+
+  // X6 (auditoría Firebase 2027-01-01): si era profesional en trabajos
+  // ajenos todavía en marcha, se le desasigna para que el cliente pueda
+  // invitar a otro. Lo ya terminado conserva profesionalUid (política de
+  // borrado: lo hecho en la vivienda de otro se conserva).
+  await desasignarProfesionalDeTrabajosEnMarcha(uid);
 
   // Perfil profesional (privado con todas sus subcolecciones, y visible),
   // fotos de perfil, valoraciones escritas, invitaciones enviadas, avisos y
@@ -3043,6 +3152,8 @@ exports.eliminarRegistro = onCall({ region: REGION }, async (request) => {
     throw new HttpsError('failed-precondition', 'Un evento con profesional no se puede eliminar, solo archivar el elemento.');
   }
 
+  // M3: marca para que los triggers de sus pagos no recreen historial.
+  await regRef.update({ eliminandoDesde: FieldValue.serverTimestamp() });
   await borrarDocumentosDe(casaId, 'registroId', registroId);
   await getStorage().bucket().deleteFiles({ prefix: `casas/${casaId}/elementos/${elementoId}/registros/${registroId}/` });
   await getStorage().bucket().deleteFiles({ prefix: `casas/${casaId}/documentos/porRegistro/${elementoId}/${registroId}/` });
@@ -3071,6 +3182,12 @@ exports.eliminarElemento = onCall({ region: REGION }, async (request) => {
   // registros (ambos campos) -- el propio Documento guarda elementoId en
   // los dos casos (ver nuevo_documento_flow.dart), así que este único
   // filtro los cubre todos sin recorrer los registros uno a uno.
+  // M3: marca sus registros para que los triggers de pagos no recreen nada.
+  if (!registrosSnap.empty) {
+    const marca = db.batch();
+    registrosSnap.docs.forEach((d) => marca.update(d.ref, { eliminandoDesde: FieldValue.serverTimestamp() }));
+    await marca.commit();
+  }
   await borrarDocumentosDe(casaId, 'elementoId', elementoId);
   await getStorage().bucket().deleteFiles({ prefix: `casas/${casaId}/elementos/${elementoId}/` });
   // Se borra el elemento ENTERO, no un registro concreto -- a diferencia de
@@ -3855,6 +3972,13 @@ exports.onPagoEscritoHistorial = onDocumentWritten(
     const after = event.data?.after?.exists ? event.data.after.data() : null;
     if (!before && !after) return;
     const accion = !before ? 'creado' : !after ? 'eliminado' : 'editado';
+    // M3: un pago borrado por el borrado de su trabajo, elemento o vivienda
+    // no deja historial (lo recrearía bajo un registro que desaparece).
+    if (accion === 'eliminado') {
+      if (await viviendaEnBorrado(casaId)) return;
+      const regSnap = await registroRef(casaId, elementoId, registroId).get();
+      if (!regSnap.exists || regSnap.data().eliminandoDesde) return;
+    }
     // El pago solo lo puede crear/editar/borrar quien lo creó (createdBy,
     // ver firestore.rules) -- así que createdBy es siempre el actor real de
     // cualquiera de los tres casos, no solo de la creación.
