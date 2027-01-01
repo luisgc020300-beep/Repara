@@ -109,6 +109,25 @@ void main() {
     expect(find.text('Rechazar'), findsOneWidget);
   });
 
+  testWidgets('MB-06: aprobar o rechazar un cambio pide confirmación', (
+    tester,
+  ) async {
+    await _prepararCambio(estado: 'pendiente');
+
+    await tester.pumpWidget(_envolver(RolEnTrabajo.propietario));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Rechazar'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('¿Rechazar el cambio de presupuesto'), findsOneWidget);
+    await tester.tap(find.text('Volver'));
+    await tester.pumpAndSettle();
+    expect(find.text('Rechazar'), findsOneWidget);
+
+    await tester.tap(find.text('Aprobar'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('¿Aceptar el cambio de presupuesto'), findsOneWidget);
+  });
+
   for (final estado in ['aprobado', 'rechazado', 'cancelado']) {
     testWidgets('un cambio ya $estado no ofrece "Cancelar solicitud" a nadie', (tester) async {
       await _prepararCambio(estado: estado);

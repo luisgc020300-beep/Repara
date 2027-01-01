@@ -18,6 +18,7 @@ const finTrabajo = require('./finalizar_trabajo');
 const origenDocumento = require('./origen_documento');
 const limpiezaCuentas = require('./limpieza_cuentas');
 const { parsearInstanteCita, formatearFechaCita } = require('./fechas_cita');
+const { calcularClaims } = require('./claims');
 
 // Guard idempotente (noviembre 2026): en producción nunca hay una app por
 // defecto ya creada, así que esto sigue llamando a initializeApp() exacto
@@ -42,6 +43,17 @@ const TTL_BLOQUEO_ELIMINACION_MS = 2 * 60 * 1000;
 function bloqueoEliminacionActivo(casa) {
   if (!casa.eliminandoDesde) return false;
   return Date.now() - casa.eliminandoDesde.toMillis() < TTL_BLOQUEO_ELIMINACION_MS;
+}
+
+// M3 (auditoría Firebase 2027-01-01): los triggers que escriben DENTRO de
+// una vivienda (historial, resumen/pendientes) no deben hacerlo mientras
+// esa vivienda, o el registro, se está borrando: recursiveDelete dispara un
+// trigger por documento y lo que escribían volvía a crear datos bajo una
+// vivienda ya borrada. eliminarCuenta marca la casa (eliminandoDesde) y
+// eliminarRegistro/eliminarElemento marcan sus registros antes de borrar.
+async function viviendaEnBorrado(casaId) {
+  const snap = await db.collection('casas').doc(casaId).get();
+  return !snap.exists || bloqueoEliminacionActivo(snap.data());
 }
 
 // Secreto propio de Repara -- nunca se reutiliza el de RiskRunner/Convive,
@@ -156,8 +168,18 @@ async function sincronizarClaimsUid(uid) {
     db.collectionGroup('registros').where('profesionalUid', '==', uid).get(),
   ]);
   const casaIds = casasSnap.docs.map((d) => d.id);
-  const registrosProId = registrosSnap.docs.map((d) => d.id);
-  await getAuth().setCustomUserClaims(uid, { casaIds, registrosProId });
+  // M2 / MB-16 (auditoría Firebase 2027-01-01): solo trabajos activos, con
+  // la casa aparte (casasPro) y recorte si no cabe -- ver claims.js.
+  const registrosPro = registrosSnap.docs.map((d) => ({
+    casaId: d.ref.parent.parent.parent.parent.id,
+    registroId: d.id,
+    estado: d.data().estado,
+  }));
+  const { claims, recortados } = calcularClaims(casaIds, registrosPro);
+  if (recortados > 0) {
+    console.warn(`sincronizarClaimsUid: ${uid} tiene ${recortados} trabajos activos que no caben en las claims`);
+  }
+  await getAuth().setCustomUserClaims(uid, claims);
   // Trabajos fantasma en Pro (prueba del CEO, 2026-12-09): limpia las refs
   // que quedaron huérfanas antes de que existiera
   // onRegistroProBorradoQuitaRef. Se reutiliza la consulta de arriba para
@@ -431,6 +453,8 @@ exports.onRegistroEstadoCambiado = onDocumentWritten(
   { region: REGION, document: 'casas/{casaId}/elementos/{elementoId}/registros/{registroId}' },
   async (event) => {
     const { casaId } = event.params;
+    // M3: no recrear casas/{id}/resumen/pendientes en una vivienda borrada.
+    if (await viviendaEnBorrado(casaId)) return;
     const registrosSnap = await db.collectionGroup('registros')
       .where('casaId', '==', casaId)
       .where('esConProfesional', '==', true)
@@ -470,8 +494,40 @@ exports.onRegistroProBorradoQuitaRef = onDocumentWritten(
     if (despues && despues.profesionalUid === profesionalUid) return;
     const { casaId, registroId } = event.params;
     await podarRegistrosProRefs(profesionalUid, (r) => r.casaId === casaId && r.registroId === registroId);
+    await desvincularLadoPro(profesionalUid, casaId, registroId);
   }
 );
+
+// M4 y MB-14 (auditoría Firebase y QA 2027-01-01): cuando el registro
+// desaparece (vivienda o cuenta del propietario borradas) o deja de ser de
+// este profesional (quitarProfesionalTrabajo, cuenta de Pro borrada):
+// - el trabajo privado de Pro que apuntaba a él deja de estar «vinculado»
+//   (antes quedaba en solo lectura y no se podía volver a invitar);
+// - sus citas compartidas de ese trabajo dejan de estar compartidas (antes
+//   seguían con recordatorio sobre un trabajo que ya no existe).
+// onCitaEscrita no avisa de esa descompartición: el registro ya no existe
+// o ya no es de este profesional (ver M6).
+async function desvincularLadoPro(profesionalUid, casaId, registroId) {
+  const profRef = db.collection('profesionales').doc(profesionalUid);
+  const [trabajosSnap, citasSnap] = await Promise.all([
+    profRef.collection('trabajosPro').where('vinculo.registroId', '==', registroId).get(),
+    profRef.collection('citas').where('registroId', '==', registroId).get(),
+  ]);
+  const batch = db.batch();
+  let cambios = 0;
+  for (const d of trabajosSnap.docs) {
+    if (d.data().vinculo?.casaId !== casaId) continue;
+    batch.update(d.ref, { vinculo: FieldValue.delete() });
+    cambios += 1;
+  }
+  for (const d of citasSnap.docs) {
+    const c = d.data();
+    if (c.casaId !== casaId || c.compartida !== true) continue;
+    batch.update(d.ref, { compartida: false });
+    cambios += 1;
+  }
+  if (cambios > 0) await batch.commit();
+}
 
 // =============================================================================
 // REPARA PRO — rol profesional, invitación a un trabajo y aceptación
@@ -591,7 +647,9 @@ exports.invitarProfesional = onCall({ region: REGION }, async (request) => {
   // (estado sigue protegido aparte), pero sí le daba a un profesional acceso
   // de lectura permanente a un registro que ya no debería poder vincular a
   // nadie nuevo.
-  if (registro.estado === 'terminado' || registro.estado === 'archivado' || registro.estado === 'pendienteConfirmacion') {
+  // MB-13 (QA 2027-01-01): también pendientePago -- responderInvitacion ya
+  // no deja aceptar en ese estado, así que la invitación nacía muerta.
+  if (estadoControlado(registro.estado)) {
     throw new HttpsError('failed-precondition', 'Este evento ya está cerrado. No se puede invitar a un profesional.');
   }
   // Apropiación de trabajos (corrección de seguridad, noviembre 2026): un
@@ -674,8 +732,14 @@ exports.invitarProfesional = onCall({ region: REGION }, async (request) => {
   // Sin cuenta profesional encontrada -- código abierto para compartir a
   // mano. Válido 30 días; pasado ese plazo el propietario puede generar
   // otro sin problema (no hay límite de reintentos, es su propio contacto).
-  const codigo = await generarCodigoInvitacionUnico('invitacionesAbiertas');
-  await db.collection('invitacionesAbiertas').doc(codigo).set({
+  //
+  // MB-07 (QA 2027-01-01): como mucho UN código vivo por trabajo, igual que
+  // en la dirección Pro->Hogar (invitarClienteAHogar). Si ya hay uno para
+  // el mismo contacto y no ha caducado, se reutiliza (volver a abrir la
+  // pantalla no genera otro); si es para otra persona, el anterior se
+  // anula -- antes seguía valiendo 30 días y un profesional equivocado
+  // podía canjearlo.
+  const datosAbierta = {
     casaId,
     elementoId,
     elementoNombre: registro.elementoNombre || '',
@@ -687,6 +751,39 @@ exports.invitarProfesional = onCall({ region: REGION }, async (request) => {
     contactoEmail: email || null,
     contactoTelefono: telefono || null,
     contactoId: contactoIdLimpio,
+  };
+  const vivasSnap = await db.collection('invitacionesAbiertas')
+    .where('registroId', '==', registroId)
+    .where('estado', '==', 'pendiente_registro')
+    .get();
+  const vivas = vivasSnap.docs.filter((d) => d.data().casaId === casaId);
+  const reutilizable = vivas.find((d) => {
+    const v = d.data();
+    const expira = v.expiraEn;
+    return (!expira || expira.toMillis() > Date.now())
+      && (v.contactoEmail || null) === datosAbierta.contactoEmail
+      && (v.contactoTelefono || null) === datosAbierta.contactoTelefono
+      && (v.contactoId || null) === datosAbierta.contactoId;
+  });
+  const aAnular = vivas.filter((d) => d !== reutilizable);
+  if (aAnular.length > 0) {
+    const batch = db.batch();
+    for (const d of aAnular) batch.update(d.ref, { estado: 'cancelada', motivoCancelacion: 'nueva_invitacion' });
+    await batch.commit();
+  }
+  if (reutilizable) {
+    await reutilizable.ref.update({
+      elementoNombre: datosAbierta.elementoNombre,
+      registroTitulo: datosAbierta.registroTitulo,
+      casaNombre: datosAbierta.casaNombre,
+      fotoUrl,
+    });
+    return { ok: true, tipo: 'abierta', codigo: reutilizable.id, reutilizada: true };
+  }
+
+  const codigo = await generarCodigoInvitacionUnico('invitacionesAbiertas');
+  await db.collection('invitacionesAbiertas').doc(codigo).set({
+    ...datosAbierta,
     estado: 'pendiente_registro',
     createdAt: FieldValue.serverTimestamp(),
     expiraEn: Timestamp.fromMillis(Date.now() + 30 * 24 * 60 * 60 * 1000),
@@ -715,6 +812,10 @@ exports.canjearCodigoInvitacion = onCall({ region: REGION }, async (request) => 
     const snap = await tx.get(abiertaRef);
     if (!snap.exists) throw new HttpsError('not-found', 'No existe ninguna invitación con ese código.');
     const inv = snap.data();
+    if (inv.estado === 'cancelada') {
+      // MB-07: el propietario generó otro código para este trabajo.
+      throw new HttpsError('failed-precondition', 'Este código ya no es válido. Pide a tu cliente el código más reciente.');
+    }
     if (inv.estado !== 'pendiente_registro') {
       throw new HttpsError('failed-precondition', 'Este código ya se ha usado.');
     }
@@ -903,6 +1004,141 @@ exports.cancelarInvitacion = onCall({ region: REGION }, async (request) => {
   return { ok: true };
 });
 
+// -----------------------------------------------------------------------------
+// 3d-bis. QUITAR AL PROFESIONAL DE UN TRABAJO (CEO, 2027-01-01; MB-09 de la
+// matriz QA): un miembro de la casa quita a un profesional que ya aceptó
+// (p. ej. se equivocó de persona), SOLO si ese profesional todavía no ha
+// enviado ningún presupuesto (ni pendiente ni aceptado). Admin SDK porque
+// profesionalUid nunca lo escribe un cliente (ver firestore.rules).
+// Efectos: se quita profesionalUid (y el nombre que puso la aceptación),
+// se anulan sus borradores y cambios pendientes, queda en el historial, se
+// recalculan sus claims (pierde el acceso a archivos) y se le avisa. El
+// trigger onRegistroProBorradoQuitaRef quita el trabajo de su lista, el
+// vínculo de su trabajo privado y descomparte sus citas de este trabajo.
+// -----------------------------------------------------------------------------
+const MOTIVO_PROFESIONAL_QUITADO = 'Se ha quitado al profesional del trabajo';
+
+exports.quitarProfesionalTrabajo = onCall({ region: REGION }, async (request) => {
+  if (!request.auth) throw new HttpsError('unauthenticated', 'Debes estar autenticado.');
+  const uid = request.auth.uid;
+  const { casaId, elementoId, registroId } = request.data || {};
+  if (!casaId || !elementoId || !registroId) throw new HttpsError('invalid-argument', 'Faltan datos.');
+  if (!(await esMiembroCasa(casaId, uid))) throw new HttpsError('permission-denied', 'No perteneces a esa casa.');
+
+  const regRef = registroRef(casaId, elementoId, registroId);
+  const casaRef = db.collection('casas').doc(casaId);
+  const resultado = await db.runTransaction(async (tx) => {
+    const [snap, presupuestosSnap, cambiosSnap, casaSnap] = await Promise.all([
+      tx.get(regRef),
+      tx.get(regRef.collection('presupuestos')),
+      tx.get(regRef.collection('cambiosAlcance').where('estado', '==', 'pendiente')),
+      tx.get(casaRef),
+    ]);
+    if (!snap.exists) throw new HttpsError('not-found', 'El registro no existe.');
+    const data = snap.data();
+    const profesionalUid = data.profesionalUid;
+    if (!profesionalUid) throw new HttpsError('failed-precondition', 'Este trabajo no tiene ningún profesional asignado.');
+    if (estadoControlado(data.estado)) {
+      throw new HttpsError('failed-precondition', 'Este trabajo ya está terminado o pendiente de confirmar. No se puede quitar al profesional.');
+    }
+    const yaEnvio = data.presupuestoAceptadoId != null || presupuestosSnap.docs.some((d) => {
+      const p = d.data();
+      return p.estado === 'aceptado' || (p.estado === 'enviado' && p.creadoPorUid === profesionalUid);
+    });
+    if (yaEnvio) throw new HttpsError('failed-precondition', 'Este profesional ya ha enviado un presupuesto');
+
+    const borradores = { docs: presupuestosSnap.docs.filter((d) => d.data().estado === 'borrador') };
+    anularDeProfesional(tx, regRef, borradores, cambiosSnap, profesionalUid, uid, 'profesional_quitado', MOTIVO_PROFESIONAL_QUITADO);
+    tx.update(regRef, { profesionalUid: FieldValue.delete(), profesionalNombre: FieldValue.delete() });
+    registrarHistorial(regRef, {
+      tx, actorUid: uid, actorNombre: nombreActorPropietario(casaSnap.data(), uid), entidad: 'registro', entidadId: registroId,
+      accion: 'profesionalQuitado', motivo: MOTIVO_PROFESIONAL_QUITADO,
+    });
+    return { profesionalUid, titulo: data.titulo || '' };
+  });
+
+  try {
+    await sincronizarClaimsUid(resultado.profesionalUid);
+  } catch (e) {
+    // El acceso en Firestore ya se ha cortado (profesionalUid); las claims
+    // se recalculan también en su próximo arranque.
+    console.error('quitarProfesionalTrabajo: no se pudieron recalcular las claims', e);
+  }
+  await crearNotificacion(resultado.profesionalUid, 'trabajo_profesional_quitado',
+    'Ya no estás en este trabajo',
+    `Tu cliente te ha quitado de "${resultado.titulo || 'un trabajo'}" en REPARA.`,
+    {});
+  return { ok: true };
+});
+
+// -----------------------------------------------------------------------------
+// 3d-ter. SALIR DE UNA CASA / QUITAR A UN MIEMBRO (CEO, 2027-01-01; MB-10):
+// sin esto un propietario con más miembros no podía eliminar su cuenta
+// (requisito de Google Play). members solo lo escriben Cloud Functions.
+// - salirDeCasa: cualquier miembro que NO sea el propietario.
+// - quitarMiembroCasa: solo el propietario, a otro miembro.
+// Las dos quitan al miembro de members/memberProfiles, de su casaIds (y
+// de activeCasaId si era esa) y recalculan sus claims (deja de ver los
+// archivos de la casa). Transacción sobre el documento de la casa, el
+// mismo que leen joinCasa y eliminarCuenta.
+// -----------------------------------------------------------------------------
+async function quitarMiembroDeCasa(casaId, miembroUid, validar) {
+  const casaRef = db.collection('casas').doc(casaId);
+  const userRef = db.collection('users').doc(miembroUid);
+  const casa = await db.runTransaction(async (tx) => {
+    const [casaSnap, userSnap] = await Promise.all([tx.get(casaRef), tx.get(userRef)]);
+    if (!casaSnap.exists) throw new HttpsError('not-found', 'Esa casa ya no existe.');
+    const data = casaSnap.data();
+    validar(data);
+    tx.update(casaRef, {
+      members: FieldValue.arrayRemove(miembroUid),
+      [`memberProfiles.${miembroUid}`]: FieldValue.delete(),
+    });
+    if (userSnap.exists) {
+      const restantes = (userSnap.data().casaIds || []).filter((id) => id !== casaId);
+      const cambiosUsuario = { casaIds: FieldValue.arrayRemove(casaId) };
+      if (userSnap.data().activeCasaId === casaId) {
+        cambiosUsuario.activeCasaId = restantes.length > 0 ? restantes[0] : FieldValue.delete();
+      }
+      tx.update(userRef, cambiosUsuario);
+    }
+    return data;
+  });
+  await sincronizarClaimsUid(miembroUid);
+  return casa;
+}
+
+exports.salirDeCasa = onCall({ region: REGION }, async (request) => {
+  if (!request.auth) throw new HttpsError('unauthenticated', 'Debes estar autenticado.');
+  const uid = request.auth.uid;
+  const { casaId } = request.data || {};
+  if (!casaId || typeof casaId !== 'string') throw new HttpsError('invalid-argument', 'Falta la casa.');
+  await quitarMiembroDeCasa(casaId, uid, (casa) => {
+    if (!(casa.members || []).includes(uid)) throw new HttpsError('permission-denied', 'No perteneces a esa casa.');
+    if (casa.ownerUid === uid) {
+      throw new HttpsError('failed-precondition', 'Eres el propietario de esta casa, así que no puedes salir de ella. Quita antes a los demás miembros si quieres eliminar tu cuenta.');
+    }
+  });
+  return { ok: true };
+});
+
+exports.quitarMiembroCasa = onCall({ region: REGION }, async (request) => {
+  if (!request.auth) throw new HttpsError('unauthenticated', 'Debes estar autenticado.');
+  const uid = request.auth.uid;
+  const { casaId, uid: miembroUid } = request.data || {};
+  if (!casaId || typeof casaId !== 'string' || !miembroUid || typeof miembroUid !== 'string') {
+    throw new HttpsError('invalid-argument', 'Faltan datos.');
+  }
+  if (miembroUid === uid) throw new HttpsError('invalid-argument', 'No puedes quitarte a ti mismo de tu casa.');
+  const casa = await quitarMiembroDeCasa(casaId, miembroUid, (c) => {
+    if (c.ownerUid !== uid) throw new HttpsError('permission-denied', 'Solo el propietario puede quitar miembros.');
+    if (!(c.members || []).includes(miembroUid)) throw new HttpsError('not-found', 'Esa persona ya no es miembro de la casa.');
+  });
+  await crearNotificacion(miembroUid, 'miembro_quitado_casa', 'Ya no eres miembro de una casa',
+    `El propietario te ha quitado de "${casa.nombre || 'una casa'}".`, {});
+  return { ok: true };
+});
+
 // =============================================================================
 // VINCULAR UN TRABAJO/CLIENTE PRIVADO DEL PROFESIONAL A UNA CUENTA REAL DE
 // REPARA HOGAR (Fase 2, noviembre 2026). Espejo exacto de la invitación de
@@ -932,6 +1168,13 @@ exports.cancelarInvitacion = onCall({ region: REGION }, async (request) => {
 // aquí en la dirección que de verdad importa: el profesional trae a SUS
 // clientes a la app).
 // -----------------------------------------------------------------------------
+// Datos del trabajo privado que se refrescan en una invitación reutilizada
+// (M-05). Nunca cambia quién invita ni a quién.
+function datosActualizables(datosTrabajo) {
+  const { clienteId, clienteNombre, titulo, descripcion, tipo, presupuestoEstimado, fechaProgramada, profesionalNombre } = datosTrabajo;
+  return { clienteId, clienteNombre, titulo, descripcion, tipo, presupuestoEstimado, fechaProgramada, profesionalNombre };
+}
+
 exports.invitarClienteAHogar = onCall({ region: REGION }, async (request) => {
   if (!request.auth) throw new HttpsError('unauthenticated', 'Debes estar autenticado.');
   const profesionalUid = request.auth.uid;
@@ -1004,6 +1247,18 @@ exports.invitarClienteAHogar = onCall({ region: REGION }, async (request) => {
       .where('estado', '==', 'pendiente_registro')
       .get(),
   ]);
+  //
+  // MB-01 (QA 2027-01-01): la hoja «Vincular» de Pro llama aquí SIN correo
+  // nada más abrirse. Si el cliente ya tiene una invitación pendiente de
+  // este trabajo (canjeó el código y pulsó «Lo decido luego», o le llegó
+  // por correo), eso no es «otra invitación»: se devuelve la suya tal cual
+  // (clienteYaLaTiene: true, para que la hoja diga «Tu cliente ya la
+  // tiene») y no se cancela nada. Antes se anulaba sin avisar.
+  if (!propietarioUid && directasSnap.docs.length > 0) {
+    const yaLaTiene = directasSnap.docs[0];
+    await yaLaTiene.ref.update(datosActualizables(datosTrabajo));
+    return { ok: true, tipo: 'directa', invitacionId: yaLaTiene.id, reutilizada: true, clienteYaLaTiene: true };
+  }
   const reutilizable = propietarioUid
     ? directasSnap.docs.find((d) => d.data().propietarioUid === propietarioUid)
     : abiertasSnap.docs.find((d) => {
@@ -1019,6 +1274,9 @@ exports.invitarClienteAHogar = onCall({ region: REGION }, async (request) => {
     await batch.commit();
   }
   if (reutilizable) {
+    // M-05 (QA 2027-01-01): mismo código, pero con los datos actuales del
+    // trabajo -- si el profesional lo editó, el cliente ve lo nuevo.
+    await reutilizable.ref.update(datosActualizables(datosTrabajo));
     return propietarioUid
       ? { ok: true, tipo: 'directa', invitacionId: reutilizable.id, reutilizada: true }
       : { ok: true, tipo: 'abierta', codigo: reutilizable.id, reutilizada: true };
@@ -1104,10 +1362,18 @@ exports.canjearCodigoInvitacionHogar = onCall({ region: REGION }, async (request
     });
     tx.update(abiertaRef, { estado: 'canjeado', propietarioUidCanjeo: uid });
 
-    return { titulo: inv.titulo, profesionalNombre: inv.profesionalNombre || null };
+    return { titulo: inv.titulo, profesionalNombre: inv.profesionalNombre || null, profesionalUid: inv.profesionalUid, invitacionId: invitacionRef.id };
   });
 
-  return { ok: true, ...resultado };
+  // MB-05 (QA 2027-01-01): sin esto el profesional no se enteraba de que el
+  // cliente ya tenía el código hasta que aceptaba (y si pulsaba «Lo decido
+  // luego», nunca). Tipo propio, para la lista de REPARA Pro.
+  await crearNotificacion(resultado.profesionalUid, 'invitacion_hogar_canjeada',
+    'Tu cliente ha abierto la invitación',
+    `Tu cliente ya tiene "${resultado.titulo || 'el trabajo'}" en REPARA Hogar. Te avisaremos cuando lo guarde.`,
+    { invitacionHogarId: resultado.invitacionId });
+
+  return { ok: true, titulo: resultado.titulo, profesionalNombre: resultado.profesionalNombre };
 });
 
 // -----------------------------------------------------------------------------
@@ -1197,6 +1463,11 @@ exports.responderInvitacionHogar = onCall({ region: REGION }, async (request) =>
       elementoRef = db.collection('casas').doc(casaId).collection('elementos').doc(elementoId);
       const elementoSnap = await tx.get(elementoRef);
       if (!elementoSnap.exists) throw new HttpsError('not-found', 'Ese elemento ya no existe.');
+      // X1 (auditoría Firebase 2027-01-01): mismo criterio que la regla de
+      // crear registros: un elemento archivado no inicia trabajo nuevo.
+      if (elementoSnap.data().archivado === true) {
+        throw new HttpsError('failed-precondition', 'Ese elemento está archivado. Restáuralo o elige otro.');
+      }
       elementoNombreFinal = elementoSnap.data().nombre || inv.titulo;
     } else {
       // La habitación se lee antes de cualquier escritura de la
@@ -1225,6 +1496,9 @@ exports.responderInvitacionHogar = onCall({ region: REGION }, async (request) =>
     // aparte, solo informativo, en `presupuestoEstimado`.
     const registroRefNuevo = elementoRef.collection('registros').doc();
     tx.set(registroRefNuevo, {
+      // X2 (auditoría Firebase 2027-01-01): como los creados desde la app
+      // (registro_service.dart); lo usa resumen/pendientes.
+      casaId,
       elementoNombre: elementoNombreFinal,
       tipo: inv.tipo || 'otro',
       esConProfesional: true,
@@ -1448,6 +1722,64 @@ async function limpiarDatosDeCuenta(uid) {
   await limpiezaCuentas.limpiarDatosDeCuenta({ db, bucket: getStorage().bucket(), FieldValue }, uid);
 }
 
+// X6: quita profesionalUid de los trabajos ajenos sin terminar (nuevo,
+// presupuestado, enCurso) de una cuenta que se borra, anula lo que dejó
+// sin responder en ellos (presupuestos y cambios) y cancela las
+// invitaciones que tenía pendientes. Idempotente.
+const MOTIVO_CUENTA_PRO_ELIMINADA = 'El profesional ha eliminado su cuenta';
+
+async function desasignarProfesionalDeTrabajosEnMarcha(uid) {
+  const registrosSnap = await db.collectionGroup('registros').where('profesionalUid', '==', uid).get();
+  for (const d of registrosSnap.docs) {
+    if (!_ESTADOS_PREVIOS_VALIDOS.includes(d.data().estado)) continue;
+    await db.runTransaction(async (tx) => {
+      const [snap, presupuestosSnap, cambiosSnap] = await Promise.all([
+        tx.get(d.ref),
+        tx.get(d.ref.collection('presupuestos').where('estado', 'in', ['enviado', 'borrador'])),
+        tx.get(d.ref.collection('cambiosAlcance').where('estado', '==', 'pendiente')),
+      ]);
+      if (!snap.exists || snap.data().profesionalUid !== uid || !_ESTADOS_PREVIOS_VALIDOS.includes(snap.data().estado)) return;
+      anularDeProfesional(tx, d.ref, presupuestosSnap, cambiosSnap, uid, null, 'cuenta_profesional_eliminada', MOTIVO_CUENTA_PRO_ELIMINADA);
+      tx.update(d.ref, { profesionalUid: FieldValue.delete() });
+      registrarHistorial(d.ref, {
+        tx, actorUid: null, entidad: 'registro', entidadId: d.id, accion: 'profesionalCuentaEliminada',
+        motivo: MOTIVO_CUENTA_PRO_ELIMINADA,
+      });
+    });
+  }
+  const invitacionesSnap = await db.collection('invitaciones')
+    .where('profesionalUid', '==', uid).where('estado', '==', 'pendiente').get();
+  if (!invitacionesSnap.empty) {
+    const batch = db.batch();
+    invitacionesSnap.docs.forEach((d) => batch.update(d.ref, { estado: 'cancelada', motivoCancelacion: 'cuenta_eliminada' }));
+    await batch.commit();
+  }
+}
+
+// Anula, dentro de una transacción ya abierta (lecturas hechas antes), los
+// presupuestos enviados/borrador y cambios pendientes CREADOS por
+// profesionalUid. Lo usan la baja de cuenta de Pro (X6) y
+// quitarProfesionalTrabajo.
+function anularDeProfesional(tx, regRef, presupuestosSnap, cambiosSnap, profesionalUid, actorUid, codigoMotivo, motivo) {
+  const cancelacion = { estado: 'cancelado', motivoCancelacion: codigoMotivo, fechaCancelacion: FieldValue.serverTimestamp() };
+  for (const p of presupuestosSnap.docs) {
+    if (p.data().creadoPorUid !== profesionalUid) continue;
+    tx.update(p.ref, cancelacion);
+    registrarHistorial(regRef, {
+      tx, actorUid, entidad: 'presupuesto', entidadId: p.id, accion: 'cancelado',
+      estadoAnterior: p.data().estado, estadoNuevo: 'cancelado', importe: p.data().total ?? null, motivo,
+    });
+  }
+  for (const c of cambiosSnap.docs) {
+    if (c.data().creadoPorUid !== profesionalUid) continue;
+    tx.update(c.ref, cancelacion);
+    registrarHistorial(regRef, {
+      tx, actorUid, entidad: 'cambioAlcance', entidadId: c.id, accion: 'cancelado',
+      estadoAnterior: 'pendiente', estadoNuevo: 'cancelado', importe: c.data().importeAdicional ?? null, motivo,
+    });
+  }
+}
+
 exports.eliminarCuenta = onCall({ region: REGION }, async (request) => {
   if (!request.auth) throw new HttpsError('unauthenticated', 'Debes estar autenticado.');
   const uid = request.auth.uid;
@@ -1467,7 +1799,7 @@ exports.eliminarCuenta = onCall({ region: REGION }, async (request) => {
   if (bloqueantesDeAntemano.length > 0) {
     throw new HttpsError(
       'failed-precondition',
-      `No puedes eliminar tu cuenta mientras seas propietario de estas casas y tengan otros miembros: ${bloqueantesDeAntemano.join(', ')}. Sal de esas casas o contacta con soporte primero.`,
+      `No puedes eliminar tu cuenta mientras seas propietario de estas casas y tengan otros miembros: ${bloqueantesDeAntemano.join(', ')}. Quita antes a los demás miembros de esas casas y vuelve a intentarlo.`,
     );
   }
 
@@ -1534,6 +1866,12 @@ exports.eliminarCuenta = onCall({ region: REGION }, async (request) => {
       `No se ha podido completar la limpieza de estas casas por un fallo técnico (no por otros miembros): ${fallosDeLimpieza.join(', ')}. Tu cuenta NO se ha eliminado todavía. Vuelve a intentarlo en unos minutos.`,
     );
   }
+
+  // X6 (auditoría Firebase 2027-01-01): si era profesional en trabajos
+  // ajenos todavía en marcha, se le desasigna para que el cliente pueda
+  // invitar a otro. Lo ya terminado conserva profesionalUid (política de
+  // borrado: lo hecho en la vivienda de otro se conserva).
+  await desasignarProfesionalDeTrabajosEnMarcha(uid);
 
   // Perfil profesional (privado con todas sus subcolecciones, y visible),
   // fotos de perfil, valoraciones escritas, invitaciones enviadas, avisos y
@@ -1617,6 +1955,10 @@ const CATEGORIA_POR_TIPO = {
   cita_rechazada: 'citas',
   cita_contrapropuesta: 'citas',
   cita_contrapropuesta_rechazada: 'citas',
+  // B1: el profesional acepta la contrapropuesta -> aviso a la casa.
+  cita_contrapropuesta_aceptada: 'citas',
+  // MB-11: valoración nueva -> aviso al profesional.
+  valoracion_recibida: 'cambios',
   documento_anadido_cliente: 'documentos',
   documento_anadido_profesional: 'documentos',
   invitacion_aceptada: 'seguridad',
@@ -1627,6 +1969,12 @@ const CATEGORIA_POR_TIPO = {
   invitacion_recibida: 'seguridad',
   invitacion_hogar_aceptada: 'seguridad',
   invitacion_hogar_rechazada: 'seguridad',
+  // MB-05 (QA 2027-01-01): el cliente ha canjeado el código del profesional.
+  invitacion_hogar_canjeada: 'seguridad',
+  // CEO 2027-01-01: quitar al profesional de un trabajo (aviso PARA él) y
+  // quitar a un miembro de la casa (aviso para ese miembro).
+  trabajo_profesional_quitado: 'seguridad',
+  miembro_quitado_casa: 'seguridad',
   // Avisos inteligentes (sistema de notificaciones activas, noviembre
   // 2026): garantías/mantenimiento son categorías nuevas y propias;
   // "trabajo_saldo_actualizado" cae en "pagos" -- es un cambio económico
@@ -1643,6 +1991,7 @@ const CATEGORIA_POR_TIPO = {
 const TIPOS_OBLIGATORIOS = new Set([
   'invitacion_aceptada', 'invitacion_rechazada', 'invitacion_recibida',
   'invitacion_hogar_recibida', 'invitacion_hogar_aceptada', 'invitacion_hogar_rechazada',
+  'trabajo_profesional_quitado', 'miembro_quitado_casa',
 ]);
 
 async function crearNotificacion(uid, tipo, titulo, cuerpo, extra) {
@@ -1884,7 +2233,9 @@ exports.crearPresupuesto = onCall({ region: REGION }, async (request) => {
   // presupuesto nuevo sobre un registro ya cerrado, o de un elemento ya
   // archivado (que exige tener todos sus registros ya terminado/archivado
   // para poder archivarse, así que bloquear esto aquí ya cubre ese caso).
-  if (registro.estado === 'terminado' || registro.estado === 'archivado' || registro.estado === 'pendienteConfirmacion') {
+  // D-07 (auditoría QA dinero 2027-01-01): también pendientePago -- antes se
+  // creaba el borrador y luego enviarPresupuesto lo rechazaba siempre.
+  if (estadoControlado(registro.estado)) {
     throw new HttpsError('failed-precondition', 'Este evento ya está finalizado o pendiente de confirmación, no se pueden crear presupuestos nuevos.');
   }
 
@@ -1969,10 +2320,31 @@ exports.enviarPresupuesto = onCall({ region: REGION }, async (request) => {
     throw new HttpsError('failed-precondition', 'Este evento ya está finalizado o pendiente de confirmación, no se puede enviar el presupuesto.');
   }
 
-  await ref.update({ estado: 'enviado', fechaEnvio: FieldValue.serverTimestamp() });
-  await registrarHistorial(regRef, {
-    actorUid: uid, entidad: 'presupuesto', entidadId: presupuestoId, accion: 'enviado',
-    estadoAnterior: 'borrador', estadoNuevo: 'enviado', importe: p.total, version: p.version,
+  // D-02 (auditoría QA dinero 2027-01-01): nunca dos presupuestos esperando
+  // respuesta a la vez (p. ej. «+ Documento» → «Enviar al cliente» con otro
+  // ya enviado), ni uno nuevo si ya hay uno aceptado. Transacción: el
+  // estado de los demás se comprueba en la misma operación que envía, así
+  // que dos envíos simultáneos no pasan los dos.
+  await db.runTransaction(async (tx) => {
+    const [actualSnap, otrosSnap] = await Promise.all([
+      tx.get(ref),
+      tx.get(regRef.collection('presupuestos').where('estado', 'in', ['enviado', 'aceptado'])),
+    ]);
+    if (!actualSnap.exists || actualSnap.data().estado !== 'borrador') {
+      throw new HttpsError('failed-precondition', 'Este presupuesto ya se envió.');
+    }
+    const otros = otrosSnap.docs.filter((d) => d.id !== presupuestoId);
+    if (otros.some((d) => d.data().estado === 'aceptado')) {
+      throw new HttpsError('failed-precondition', 'Este trabajo ya tiene un presupuesto aceptado. Si cambia el precio, envía un cambio de presupuesto.');
+    }
+    if (otros.length > 0) {
+      throw new HttpsError('failed-precondition', 'Tu cliente todavía tiene que responder al presupuesto anterior.');
+    }
+    tx.update(ref, { estado: 'enviado', fechaEnvio: FieldValue.serverTimestamp() });
+    registrarHistorial(regRef, {
+      tx, actorUid: uid, entidad: 'presupuesto', entidadId: presupuestoId, accion: 'enviado',
+      estadoAnterior: 'borrador', estadoNuevo: 'enviado', importe: p.total, version: p.version,
+    });
   });
 
   const registro = registroSnap.data();
@@ -2004,12 +2376,13 @@ exports.responderPresupuesto = onCall({ region: REGION }, async (request) => {
   // actualización. Todas las lecturas van antes que las escrituras (regla
   // de las transacciones de Firestore).
   const p = await db.runTransaction(async (tx) => {
-    const [registroSnap, snap, aceptadosSnap] = await Promise.all([
+    const [registroSnap, snap, aceptadosSnap, pagosSnap] = await Promise.all([
       tx.get(regRef),
       tx.get(ref),
       aceptar
         ? tx.get(regRef.collection('presupuestos').where('estado', '==', 'aceptado').limit(1))
         : Promise.resolve(null),
+      aceptar ? tx.get(regRef.collection('pagos')) : Promise.resolve(null),
     ]);
     if (!registroSnap.exists) throw new HttpsError('not-found', 'El registro no existe.');
     // Un registro ya cerrado no debe poder "reabrirse" en silencio al
@@ -2056,6 +2429,15 @@ exports.responderPresupuesto = onCall({ region: REGION }, async (request) => {
     // autoapruebe un presupuesto").
     if (presupuesto.creadoPorUid === uid) throw new HttpsError('permission-denied', 'No puedes aprobar tu propio presupuesto.');
     if (presupuesto.estado !== 'enviado') throw new HttpsError('failed-precondition', 'Este presupuesto no está pendiente de respuesta.');
+    // D-03 (auditoría QA dinero 2027-01-01): mismo control que las rebajas
+    // (comprobarRebajaPresupuesto) -- aceptar un presupuesto menor que lo
+    // ya adelantado dejaba un saldo negativo oculto y bloqueaba editar pagos.
+    if (aceptar) {
+      const totalPagado = redondear2(pagosSnap.docs.reduce((acc, d) => acc + (Number(d.data().importe) || 0), 0));
+      if (redondear2(presupuesto.total) + 0.01 < totalPagado) {
+        throw new HttpsError('failed-precondition', `Este presupuesto (${presupuesto.total.toFixed(2)} €) es menor que lo que ya has pagado (${totalPagado.toFixed(2)} €). Pide al profesional que lo revise.`);
+      }
+    }
 
     tx.update(ref, {
       estado: aceptar ? 'aceptado' : 'rechazado',
@@ -2063,7 +2445,13 @@ exports.responderPresupuesto = onCall({ region: REGION }, async (request) => {
       respondidoPorUid: uid,
     });
     if (aceptar) {
-      tx.update(regRef, { presupuesto: presupuesto.total, estado: 'presupuestado', presupuestoAceptadoId: presupuestoId });
+      // M1 (auditoría Firebase 2027-01-01): si el profesional ya ha dado el
+      // trabajo por terminado (pendienteConfirmacion), aceptar fija el
+      // importe pero NO toca el estado -- antes lo devolvía a
+      // 'presupuestado' y borraba en silencio su «Confirmar / Todavía no».
+      const cambiosRegistro = { presupuesto: presupuesto.total, presupuestoAceptadoId: presupuestoId };
+      if (estadoRegistro !== 'pendienteConfirmacion') cambiosRegistro.estado = 'presupuestado';
+      tx.update(regRef, cambiosRegistro);
     }
     registrarHistorial(regRef, {
       tx, actorUid: uid, entidad: 'presupuesto', entidadId: presupuestoId,
@@ -2306,6 +2694,8 @@ async function notificarCambioDeSaldo({ casaId, elementoId, registroId, actorUid
   }
 }
 
+const CAMPOS_OPCIONALES_PAGO = ['concepto', 'descripcion', 'metodo', 'comprobante'];
+
 function validarDatosPago(data) {
   const importe = redondear2(Number(data?.importe));
   if (!Number.isFinite(importe) || importe <= 0 || importe > 1000000) {
@@ -2318,7 +2708,13 @@ function validarDatosPago(data) {
   if (typeof data?.descripcion === 'string' && data.descripcion.trim()) opcionales.descripcion = data.descripcion.trim().slice(0, 1000);
   if (typeof data?.metodo === 'string' && data.metodo) opcionales.metodo = data.metodo;
   if (typeof data?.comprobante === 'string' && data.comprobante.trim()) opcionales.comprobante = data.comprobante.trim().slice(0, 2000);
-  return { importe, fecha: Timestamp.fromMillis(fechaMillis), opcionales };
+  // D-05 (auditoría QA dinero 2027-01-01): al EDITAR, un campo que llega
+  // presente pero vacío (null o "") es que el usuario lo ha borrado --
+  // antes se omitía y update() dejaba el valor antiguo. Un campo que no
+  // llega en la petición sigue sin tocarse.
+  const vaciados = CAMPOS_OPCIONALES_PAGO.filter((campo) => data && Object.prototype.hasOwnProperty.call(data, campo)
+    && !(campo in opcionales));
+  return { importe, fecha: Timestamp.fromMillis(fechaMillis), opcionales, vaciados };
 }
 
 exports.registrarPago = onCall({ region: REGION }, async (request) => {
@@ -2359,10 +2755,15 @@ exports.registrarPago = onCall({ region: REGION }, async (request) => {
 
     const regData = registroSnap.data();
     const totalActual = existentesSnap.docs.reduce((acc, d) => acc + (Number(d.data().importe) || 0), 0);
-    const presupuesto = regData.presupuesto;
-    if (presupuesto != null) {
-      if (redondear2(totalActual + importe) > presupuesto + 0.01) {
-        throw new HttpsError('failed-precondition', 'Ese importe supera el presupuesto disponible para este registro.');
+    // D-06 (auditoría QA dinero 2027-01-01): el tope es lo que se debe
+    // (presupuesto, o el coste si no hay profesional), no solo el
+    // presupuesto -- sin profesional se podía pagar 1.000 € de un coste de 100.
+    const tope = montoDebido(regData);
+    if (tope != null) {
+      if (redondear2(totalActual + importe) > tope + 0.01) {
+        throw new HttpsError('failed-precondition', regData.presupuesto != null
+          ? 'Ese importe supera el presupuesto disponible para este registro.'
+          : 'Ese importe supera el coste de este registro.');
       }
     }
     tx.create(pagoRef, { fecha, importe, ...opcionales, createdAt: FieldValue.serverTimestamp(), createdBy: uid });
@@ -2388,7 +2789,7 @@ exports.actualizarPago = onCall({ region: REGION }, async (request) => {
   const { casaId, elementoId, registroId, pagoId } = request.data || {};
   if (!casaId || !elementoId || !registroId || !pagoId) throw new HttpsError('invalid-argument', 'Faltan datos.');
   if (!(await esMiembroCasa(casaId, uid))) throw new HttpsError('permission-denied', 'No perteneces a esa casa.');
-  const { importe, fecha, opcionales } = validarDatosPago(request.data);
+  const { importe, fecha, opcionales, vaciados } = validarDatosPago(request.data);
 
   const regRef = registroRef(casaId, elementoId, registroId);
   const pagosCol = regRef.collection('pagos');
@@ -2410,10 +2811,13 @@ exports.actualizarPago = onCall({ region: REGION }, async (request) => {
     const regData = registroSnap.data();
     const totalSinEste = existentesSnap.docs.reduce((acc, d) => (d.id === pagoId ? acc : acc + (Number(d.data().importe) || 0)), 0);
     const nuevoTotal = redondear2(totalSinEste + importe);
-    const presupuesto = regData.presupuesto;
+    // D-06: mismo tope que registrarPago (presupuesto o, sin él, coste).
+    const presupuesto = montoDebido(regData);
     if (presupuesto != null) {
       if (nuevoTotal > presupuesto + 0.01) {
-        throw new HttpsError('failed-precondition', 'Ese importe supera el presupuesto disponible para este registro.');
+        throw new HttpsError('failed-precondition', regData.presupuesto != null
+          ? 'Ese importe supera el presupuesto disponible para este registro.'
+          : 'Ese importe supera el coste de este registro.');
       }
       // Auditoría R8 (octubre 2026, H4): archivar un elemento exige que su
       // saldo esté cubierto EN ESE MOMENTO (ver tieneSaldoPendiente) -- sin
@@ -2425,7 +2829,8 @@ exports.actualizarPago = onCall({ region: REGION }, async (request) => {
         throw new HttpsError('failed-precondition', 'Este elemento está archivado: esta edición dejaría un saldo pendiente de pago.');
       }
     }
-    tx.update(pagoRef, { fecha, importe, ...opcionales });
+    const borrados = Object.fromEntries(vaciados.map((campo) => [campo, FieldValue.delete()]));
+    tx.update(pagoRef, { fecha, importe, ...opcionales, ...borrados });
     // Reabre a pendientePago si esta edición deja un saldo real, o cierra a
     // terminado si lo acaba de cubrir (CEO, octubre 2026: "si falla una de
     // las dos, el trabajo no está terminado" -- ver estadoTrasCambioDePago).
@@ -2439,6 +2844,50 @@ exports.actualizarPago = onCall({ region: REGION }, async (request) => {
   }
   return { ok: true };
 });
+
+// D-01 (auditoría QA dinero 2027-01-01): el estado terminado/pendientePago
+// solo se recalculaba al tocar pagos. Si el propietario corrige o quita el
+// coste de un evento sin profesional (escritura directa permitida por
+// firestore.rules, editar_registro_sheet.dart), el trabajo se quedaba
+// «pendiente de pago» para siempre -- sin coste, ni un pago lo cerraba. Este
+// trigger recalcula con la misma regla que finalizarTrabajoPropietario
+// (sin deuda o deuda cubierta -> terminado; si no, pendientePago) y solo
+// cuando cambia `coste` sin presupuesto formal (con presupuesto manda él,
+// y coste no cuenta -- ver montoDebido).
+exports.onRegistroCosteCambiado = onDocumentWritten(
+  { region: REGION, document: 'casas/{casaId}/elementos/{elementoId}/registros/{registroId}' },
+  async (event) => {
+    const antes = event.data?.before?.exists ? event.data.before.data() : null;
+    const despues = event.data?.after?.exists ? event.data.after.data() : null;
+    if (!antes || !despues) return;
+    if ((antes.coste ?? null) === (despues.coste ?? null)) return;
+    if (despues.presupuesto != null) return;
+    if (despues.estado !== 'terminado' && despues.estado !== 'pendientePago') return;
+    const regRef = event.data.after.ref;
+    const resultado = await db.runTransaction(async (tx) => {
+      const [snap, pagosSnap] = await Promise.all([tx.get(regRef), tx.get(regRef.collection('pagos'))]);
+      if (!snap.exists) return null;
+      const data = snap.data();
+      if (data.estado !== 'terminado' && data.estado !== 'pendientePago') return null;
+      // Un terminado SIN ningún pago (p. ej. una compra registrada con su
+      // coste al crear el elemento) no se reabre al corregir el coste: ahí
+      // nadie está llevando los pagos en la app.
+      if (data.estado === 'terminado' && pagosSnap.empty) return null;
+      const deuda = montoDebido(data);
+      const totalPagado = redondear2(pagosSnap.docs.reduce((acc, d) => acc + (Number(d.data().importe) || 0), 0));
+      const cubierto = deuda == null || redondear2(deuda - totalPagado) <= 0.01;
+      const nuevoEstado = cubierto ? 'terminado' : 'pendientePago';
+      if (nuevoEstado === data.estado) return null;
+      tx.update(regRef, { estado: nuevoEstado });
+      registrarHistorial(regRef, {
+        tx, actorUid: null, entidad: 'registro', entidadId: regRef.id, accion: 'costeCorregido',
+        estadoAnterior: data.estado, estadoNuevo: nuevoEstado, importe: deuda,
+      });
+      return nuevoEstado;
+    });
+    if (resultado) console.log(`onRegistroCosteCambiado: ${regRef.path} -> ${resultado}`);
+  }
+);
 
 // Auditoría R8 (octubre 2026, H4): antes de esto, borrar un pago era una
 // escritura directa del cliente (firestore.rules: allow delete: if
@@ -2847,6 +3296,8 @@ exports.eliminarRegistro = onCall({ region: REGION }, async (request) => {
     throw new HttpsError('failed-precondition', 'Un evento con profesional no se puede eliminar, solo archivar el elemento.');
   }
 
+  // M3: marca para que los triggers de sus pagos no recreen historial.
+  await regRef.update({ eliminandoDesde: FieldValue.serverTimestamp() });
   await borrarDocumentosDe(casaId, 'registroId', registroId);
   await getStorage().bucket().deleteFiles({ prefix: `casas/${casaId}/elementos/${elementoId}/registros/${registroId}/` });
   await getStorage().bucket().deleteFiles({ prefix: `casas/${casaId}/documentos/porRegistro/${elementoId}/${registroId}/` });
@@ -2875,6 +3326,12 @@ exports.eliminarElemento = onCall({ region: REGION }, async (request) => {
   // registros (ambos campos) -- el propio Documento guarda elementoId en
   // los dos casos (ver nuevo_documento_flow.dart), así que este único
   // filtro los cubre todos sin recorrer los registros uno a uno.
+  // M3: marca sus registros para que los triggers de pagos no recreen nada.
+  if (!registrosSnap.empty) {
+    const marca = db.batch();
+    registrosSnap.docs.forEach((d) => marca.update(d.ref, { eliminandoDesde: FieldValue.serverTimestamp() }));
+    await marca.commit();
+  }
   await borrarDocumentosDe(casaId, 'elementoId', elementoId);
   await getStorage().bucket().deleteFiles({ prefix: `casas/${casaId}/elementos/${elementoId}/` });
   // Se borra el elemento ENTERO, no un registro concreto -- a diferencia de
@@ -2894,6 +3351,69 @@ exports.eliminarElemento = onCall({ region: REGION }, async (request) => {
 // propietario siga funcionando. El propio registro (con su estado y fecha)
 // es ya el historial -- no hace falta crear un evento aparte.
 // =============================================================================
+// -----------------------------------------------------------------------------
+// B-02 (auditoría QA 2027-01-01): regla única de «cerrar con cosas de dinero
+// sin responder». Antes, finalizar con un presupuesto enviado o un cambio de
+// alcance pendiente los dejaba en «Revisar» para siempre: responder daba
+// error (trabajo cerrado) y el profesional tampoco podía cancelarlos.
+//
+// Regla: CERRAR el trabajo (el propietario lo finaliza directamente o
+// confirma el «Terminar trabajo» del profesional) ANULA lo que siga sin
+// responder -- presupuestos enviados o en borrador y cambios pendientes
+// pasan a 'cancelado' (estado que ya conocen las dos apps) con
+// motivoCancelacion 'trabajo_cerrado', con su evento en el historial, y el
+// aviso de cierre lo dice. Igual para los dos lados: el «Terminar» del
+// profesional no cierra nada por sí solo (deja pendienteConfirmacion);
+// mientras tanto el propietario aún puede responder al presupuesto (M1:
+// fija el importe sin deshacer la finalización) o pulsar «Todavía no». Los
+// cambios de alcance ya estaban bloqueados en pendienteConfirmacion.
+// Se eligió anular y no bloquear el cierre porque bloquear dejaría al
+// propietario sin poder cerrar un trabajo hecho por culpa de un papel que
+// solo el profesional puede retirar.
+// -----------------------------------------------------------------------------
+// Texto visible: la ficha lo enseña como subtítulo del evento del historial.
+const MOTIVO_ANULADO_AL_CERRAR = 'Anulado al cerrar el trabajo';
+
+function leerPendientesDeDinero(tx, regRef) {
+  return Promise.all([
+    tx.get(regRef.collection('presupuestos').where('estado', 'in', ['enviado', 'borrador'])),
+    tx.get(regRef.collection('cambiosAlcance').where('estado', '==', 'pendiente')),
+  ]);
+}
+
+function anularPendientesAlCerrar(tx, regRef, [presupuestosSnap, cambiosSnap], actorUid) {
+  const cancelacion = { estado: 'cancelado', motivoCancelacion: 'trabajo_cerrado', fechaCancelacion: FieldValue.serverTimestamp() };
+  let presupuestos = 0;
+  for (const d of presupuestosSnap.docs) {
+    const p = d.data();
+    tx.update(d.ref, cancelacion);
+    registrarHistorial(regRef, {
+      tx, actorUid, entidad: 'presupuesto', entidadId: d.id, accion: 'cancelado',
+      estadoAnterior: p.estado, estadoNuevo: 'cancelado', importe: p.total ?? null, version: p.version ?? null,
+      motivo: MOTIVO_ANULADO_AL_CERRAR,
+    });
+    if (p.estado === 'enviado') presupuestos += 1;
+  }
+  for (const d of cambiosSnap.docs) {
+    const c = d.data();
+    tx.update(d.ref, cancelacion);
+    registrarHistorial(regRef, {
+      tx, actorUid, entidad: 'cambioAlcance', entidadId: d.id, accion: 'cancelado',
+      estadoAnterior: 'pendiente', estadoNuevo: 'cancelado', importe: c.importeAdicional ?? null, motivo: MOTIVO_ANULADO_AL_CERRAR,
+    });
+  }
+  return { presupuestos, cambios: cambiosSnap.size };
+}
+
+function textoPendientesAnulados(anulados) {
+  const partes = [];
+  if (anulados?.presupuestos) partes.push(anulados.presupuestos === 1 ? '1 presupuesto' : `${anulados.presupuestos} presupuestos`);
+  if (anulados?.cambios) partes.push(anulados.cambios === 1 ? '1 cambio de presupuesto' : `${anulados.cambios} cambios de presupuesto`);
+  if (partes.length === 0) return '';
+  const total = (anulados.presupuestos || 0) + (anulados.cambios || 0);
+  return ` Al cerrarlo se ${total === 1 ? 'ha anulado' : 'han anulado'} ${partes.join(' y ')} sin responder.`;
+}
+
 exports.finalizarTrabajoPropietario = onCall({ region: REGION }, async (request) => {
   if (!request.auth) throw new HttpsError('unauthenticated', 'Debes estar autenticado.');
   const uid = request.auth.uid;
@@ -2907,12 +3427,17 @@ exports.finalizarTrabajoPropietario = onCall({ region: REGION }, async (request)
   // podía pasar la comprobación de estado las dos veces antes de que
   // ninguna hubiera escrito.
   const registro = await db.runTransaction(async (tx) => {
-    const [snap, pagosSnap] = await Promise.all([tx.get(regRef), tx.get(regRef.collection('pagos'))]);
+    const [snap, pagosSnap, pendientesSnaps] = await Promise.all([
+      tx.get(regRef), tx.get(regRef.collection('pagos')), leerPendientesDeDinero(tx, regRef),
+    ]);
     if (!snap.exists) throw new HttpsError('not-found', 'El registro no existe.');
     const data = snap.data();
     if (data.estado === 'terminado' || data.estado === 'archivado' || data.estado === 'pendientePago') {
       throw new HttpsError('failed-precondition', 'Este registro ya estaba finalizado.');
     }
+    // B-02 (auditoría QA 2027-01-01): cerrar el trabajo anula lo que siga
+    // sin responder -- ver anularPendientesAlCerrar.
+    const anulados = anularPendientesAlCerrar(tx, regRef, pendientesSnaps, uid);
     // Confirma tanto si el propietario lo cierra directamente como si está
     // confirmando que el profesional de verdad ha terminado (modelo de dos
     // pasos). "Terminado" exige además que coste/presupuesto esté cubierto
@@ -2932,15 +3457,16 @@ exports.finalizarTrabajoPropietario = onCall({ region: REGION }, async (request)
       tx, actorUid: uid, entidad: 'registro', entidadId: registroId, accion: 'confirmado',
       estadoAnterior: data.estado, estadoNuevo: cubierto ? 'terminado' : 'pendientePago',
     });
-    return { ...data, cubierto };
+    return { ...data, cubierto, anulados };
   });
+  const textoAnulados = textoPendientesAnulados(registro.anulados);
 
   // Avisa al resto de la casa (si hay más de un miembro), nunca a quien
   // acaba de finalizarlo.
   const casaSnap = await db.collection('casas').doc(casaId).get();
-  const mensaje = registro.cubierto
+  const mensaje = (registro.cubierto
     ? `"${registro.titulo}" se ha marcado como terminado.`
-    : `"${registro.titulo}" está confirmado, pero todavía falta cobrarlo del todo.`;
+    : `"${registro.titulo}" está confirmado, pero todavía falta cobrarlo del todo.`) + textoAnulados;
   for (const memberUid of casaSnap.data().members || []) {
     if (memberUid === uid) continue;
     await crearNotificacion(memberUid, 'trabajo_finalizado',
@@ -2953,9 +3479,9 @@ exports.finalizarTrabajoPropietario = onCall({ region: REGION }, async (request)
   if (registro.profesionalUid && registro.profesionalUid !== uid) {
     await crearNotificacion(registro.profesionalUid, 'trabajo_finalizado_profesional',
       'Trabajo confirmado por el cliente',
-      registro.cubierto
+      (registro.cubierto
         ? `Tu cliente ha confirmado "${registro.titulo}" como terminado.`
-        : `Tu cliente ha confirmado "${registro.titulo}". Queda pendiente el cobro.`,
+        : `Tu cliente ha confirmado "${registro.titulo}". Queda pendiente el cobro.`) + textoAnulados,
       { casaId, elementoId, registroId });
   }
   return { ok: true };
@@ -3371,7 +3897,7 @@ exports.crearValoracion = onCall({ region: REGION }, async (request) => {
   const comentarioLimpio = typeof comentario === 'string' && comentario.trim() ? comentario.trim().slice(0, 500) : null;
   const valRef = db.collection('valoraciones').doc(`${registroId}_${uid}`);
 
-  await db.runTransaction(async (tx) => {
+  const valorado = await db.runTransaction(async (tx) => {
     const [valSnap, regSnap] = await Promise.all([tx.get(valRef), tx.get(registroRef(casaId, elementoId, registroId))]);
     if (valSnap.exists) throw new HttpsError('already-exists', 'Ya has valorado este trabajo.');
     if (!regSnap.exists) throw new HttpsError('not-found', 'El registro ya no existe.');
@@ -3408,7 +3934,15 @@ exports.crearValoracion = onCall({ region: REGION }, async (request) => {
       sumaPuntuaciones: FieldValue.increment(puntuacion),
       numValoraciones: FieldValue.increment(1),
     }, { merge: true });
+    return { profesionalUid, titulo: registro.titulo || '' };
   });
+
+  // MB-11 (QA 2027-01-01): el profesional no se enteraba de una valoración
+  // nueva. Sin el comentario ni datos de la vivienda: solo el trabajo, que
+  // ya conoce, y la puntuación (la ve igual en «Mi reputación»).
+  await crearNotificacion(valorado.profesionalUid, 'valoracion_recibida', 'Nueva valoración',
+    `Te han valorado "${valorado.titulo}" con ${puntuacion} ${puntuacion === 1 ? 'estrella' : 'estrellas'}.`,
+    { casaId, elementoId, registroId });
 
   return { ok: true };
 });
@@ -3582,6 +4116,13 @@ exports.onPagoEscritoHistorial = onDocumentWritten(
     const after = event.data?.after?.exists ? event.data.after.data() : null;
     if (!before && !after) return;
     const accion = !before ? 'creado' : !after ? 'eliminado' : 'editado';
+    // M3: un pago borrado por el borrado de su trabajo, elemento o vivienda
+    // no deja historial (lo recrearía bajo un registro que desaparece).
+    if (accion === 'eliminado') {
+      if (await viviendaEnBorrado(casaId)) return;
+      const regSnap = await registroRef(casaId, elementoId, registroId).get();
+      if (!regSnap.exists || regSnap.data().eliminandoDesde) return;
+    }
     // El pago solo lo puede crear/editar/borrar quien lo creó (createdBy,
     // ver firestore.rules) -- así que createdBy es siempre el actor real de
     // cualquiera de los tres casos, no solo de la creación.
@@ -3691,6 +4232,16 @@ exports.onDocumentoCreado = onDocumentCreated(
 // a los cambios de `estado` que produce cualquiera de los dos caminos,
 // igual que ya reaccionaba a `compartida`/`fecha`/`horaFin`/`titulo`.
 // =============================================================================
+// M6 (auditoría Firebase 2027-01-01): una cita solo vale para la casa si la
+// escribió el profesional asignado a ese trabajo -- si no, es una cita
+// escrita con ids ajenos y el propietario no debe poder «responderla».
+async function comprobarCitaDelProfesionalDelTrabajo(tx, cita, profesionalUid) {
+  const regSnap = await tx.get(registroRef(cita.casaId, cita.elementoId, cita.registroId));
+  if (!regSnap.exists || regSnap.data().profesionalUid !== profesionalUid) {
+    throw new HttpsError('permission-denied', 'Esta cita no está compartida contigo.');
+  }
+}
+
 exports.responderCitaPropietario = onCall({ region: REGION }, async (request) => {
   if (!request.auth) throw new HttpsError('unauthenticated', 'Debes estar autenticado.');
   const uid = request.auth.uid;
@@ -3708,6 +4259,7 @@ exports.responderCitaPropietario = onCall({ region: REGION }, async (request) =>
       throw new HttpsError('permission-denied', 'Esta cita no está compartida contigo.');
     }
     if (!(await esMiembroCasa(c.casaId, uid))) throw new HttpsError('permission-denied', 'No perteneces a esa casa.');
+    await comprobarCitaDelProfesionalDelTrabajo(tx, c, profesionalUid);
     const estadoActual = c.estado || 'confirmada';
     if (estadoActual !== 'pendienteConfirmacion') throw new HttpsError('failed-precondition', 'Esta cita ya se respondió.');
     const nuevoEstado = respuesta === 'confirmar' ? 'confirmada' : 'rechazada';
@@ -3756,6 +4308,7 @@ exports.proponerOtraFechaCita = onCall({ region: REGION }, async (request) => {
       throw new HttpsError('permission-denied', 'Esta cita no está compartida contigo.');
     }
     if (!(await esMiembroCasa(c.casaId, uid))) throw new HttpsError('permission-denied', 'No perteneces a esa casa.');
+    await comprobarCitaDelProfesionalDelTrabajo(tx, c, profesionalUid);
     const estadoActual = c.estado || 'confirmada';
     if (estadoActual !== 'pendienteConfirmacion') throw new HttpsError('failed-precondition', 'Esta cita ya se respondió, o ya hay una contrapropuesta esperando respuesta.');
     tx.update(ref, {
@@ -3803,9 +4356,18 @@ exports.onCitaEscrita = onDocumentWritten(
     let accion;
     const estadoAntes = before?.estado || 'confirmada';
     const estadoAhora = after?.estado || 'confirmada';
+    const mismaFechaYTitulo = (a, b) => a && b
+      && (a.fecha?.toMillis?.() ?? null) === (b.fecha?.toMillis?.() ?? null)
+      && (a.horaFin?.toMillis?.() ?? null) === (b.horaFin?.toMillis?.() ?? null)
+      && a.titulo === b.titulo;
     if (compartidaAntes && compartidaAhora && estadoAntes === 'contrapropuestaPropietario' && estadoAhora === 'confirmada') {
       accion = 'confirmada';
-    } else if (compartidaAntes && compartidaAhora && estadoAntes === 'contrapropuestaPropietario' && estadoAhora === 'pendienteConfirmacion') {
+    } else if (compartidaAntes && compartidaAhora && estadoAntes === 'contrapropuestaPropietario' && estadoAhora === 'pendienteConfirmacion'
+        && mismaFechaYTitulo(before, after)) {
+      // MB-04 (QA 2027-01-01): solo es «no ha aceptado tu propuesta» si el
+      // profesional no ha cambiado la fecha ni el título; si los cambia
+      // (editor de Pro), es una cita modificada y el cliente debe ver la
+      // fecha nueva (rama de abajo).
       accion = 'contrapropuestaRechazada';
     } else if (!compartidaAntes && compartidaAhora) accion = 'creada';
     else if (compartidaAntes && !compartidaAhora) accion = 'cancelada';
@@ -3825,6 +4387,14 @@ exports.onCitaEscrita = onDocumentWritten(
 
     const datos = compartidaAhora ? after : before;
     const regRef = registroRef(datos.casaId, datos.elementoId, datos.registroId);
+    // M6 (auditoría Firebase 2027-01-01): la agenda es de escritura libre
+    // para su dueño, así que cualquiera podía crear una cita con los ids de
+    // una casa ajena y mandar avisos (con su texto) e historial a esa casa.
+    // Solo actúa si quien escribe es el profesional asignado a ese trabajo.
+    // También corta si el trabajo o la vivienda ya no existen (MB-14/M3: al
+    // descompartir citas de una vivienda borrada no se recrea nada).
+    const regSnap = await regRef.get();
+    if (!regSnap.exists || regSnap.data().profesionalUid !== profesionalUid) return;
     const actorNombre = await nombreActorProfesional(profesionalUid);
     await registrarHistorial(regRef, {
       actorUid: profesionalUid, actorNombre, entidad: 'cita', entidadId: citaId, accion,
@@ -3839,7 +4409,11 @@ exports.onCitaEscrita = onDocumentWritten(
       creada: 'cita_creada',
       modificada: 'cita_modificada',
       cancelada: 'cita_cancelada',
-      confirmada: 'cita_confirmada',
+      // B1 (auditoría Firebase 2027-01-01): cita_confirmada es ya el aviso
+      // AL PROFESIONAL (el cliente confirma); cuando es el profesional quien
+      // acepta la contrapropuesta, el aviso a la casa lleva tipo propio para
+      // que notificacion.dart no lo clasifique como de Pro.
+      confirmada: 'cita_contrapropuesta_aceptada',
       contrapropuestaRechazada: 'cita_contrapropuesta_rechazada',
     }[accion];
     for (const memberUid of casaSnap.data()?.members || []) {
@@ -3890,19 +4464,28 @@ async function recordarCitasProximas(ahoraMs) {
   for (const d of snap.docs) {
     const cita = d.data();
     if (!cita.casaId || !cita.elementoId || !cita.registroId) continue;
+    // MB-03 (QA 2027-01-01): nada de «visita en breve» de una cita que el
+    // cliente rechazó o que ya está hecha.
+    if (cita.estado === 'rechazada' || cita.completada === true) continue;
     const marcaFecha = cita.fecha.toMillis();
     if (cita.recordatorioEnviadoPara === marcaFecha) continue;
+    const profesionalUid = d.ref.parent.parent.id;
+    // M6: solo citas del profesional asignado a ese trabajo.
+    const regSnap = await registroRef(cita.casaId, cita.elementoId, cita.registroId).get();
+    if (!regSnap.exists || regSnap.data().profesionalUid !== profesionalUid) continue;
     await d.ref.update({ recordatorioEnviadoPara: marcaFecha });
 
-    const profesionalUid = d.ref.parent.parent.id;
+    // Con la fecha aún sin confirmar se dice (MB-03).
+    const sinConfirmar = cita.estado === 'pendienteConfirmacion' || cita.estado === 'contrapropuestaPropietario';
+    const coletilla = sinConfirmar ? ' La fecha aún no está confirmada.' : '';
     const casaSnap = await db.collection('casas').doc(cita.casaId).get();
     for (const memberUid of casaSnap.data()?.members || []) {
       await crearNotificacion(memberUid, 'recordatorio_cita_cliente',
-        'Visita próxima', `Tienes una visita programada para "${cita.registroTitulo || 'tu vivienda'}" en breve.`,
+        'Visita próxima', `Tienes una visita programada para "${cita.registroTitulo || 'tu vivienda'}" en breve.${coletilla}`,
         { casaId: cita.casaId, elementoId: cita.elementoId, registroId: cita.registroId });
     }
     await crearNotificacion(profesionalUid, 'recordatorio_cita_profesional',
-      'Visita próxima', `Tienes una visita programada para "${cita.registroTitulo || 'un trabajo'}" en breve.`,
+      'Visita próxima', `Tienes una visita programada para "${cita.registroTitulo || 'un trabajo'}" en breve.${coletilla}`,
       { casaId: cita.casaId, elementoId: cita.elementoId, registroId: cita.registroId });
   }
 }

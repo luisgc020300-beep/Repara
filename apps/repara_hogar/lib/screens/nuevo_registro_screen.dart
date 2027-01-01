@@ -33,12 +33,14 @@ import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:repara_core/analytics_service.dart';
+import 'package:repara_core/importe_entrada.dart';
 import 'package:repara_core/registro.dart';
 
 import 'package:repara_core/registro_service.dart';
 import 'package:repara_core/design_tokens.dart';
 import 'package:repara_ui/app_error.dart';
 import 'package:repara_ui/confirmar_salida_formulario.dart';
+import 'package:repara_ui/importe_se_guardara.dart';
 import 'package:repara_ui/seccion_formulario.dart';
 import '../models/casa.dart';
 import '../widgets/selector_profesional_field.dart';
@@ -131,6 +133,10 @@ class _NuevoRegistroScreenState extends State<_NuevoRegistroScreen> {
   /// sheet.dart: no sustituye ese aviso, hace más fácil ver qué campo
   /// exacto falta sin tener que recordar el mensaje que acaba de desaparecer.
   bool _mostrarErrorTitulo = false;
+  // «1.200» se guardaba como 1,20 € y «1.200,50» se perdía (QA 2027-01-01,
+  // B-03): lo que no se entiende da error en el campo.
+  String? _errorCoste;
+  String? _errorPlazoImporte;
 
   @override
   void initState() {
@@ -164,14 +170,27 @@ class _NuevoRegistroScreenState extends State<_NuevoRegistroScreen> {
       AppError.show(context, 'Escribe un título para el evento.');
       return;
     }
+    if (!_esConProfesional) {
+      final errorCoste = validarImporte(_costeCtrl.text);
+      final errorPlazo = _pagaAPlazos
+          ? validarImporte(_plazoImporteCtrl.text)
+          : null;
+      if (errorCoste != null || errorPlazo != null) {
+        setState(() {
+          _errorCoste = errorCoste;
+          _errorPlazoImporte = errorPlazo;
+        });
+        return;
+      }
+    }
     setState(() => _guardando = true);
     final uid = FirebaseAuth.instance.currentUser?.uid ?? '';
-    final coste = double.tryParse(_costeCtrl.text.replaceAll(',', '.'));
+    final coste = importeDe(_costeCtrl.text);
     final frecuencia = _pagaAPlazos
         ? int.tryParse(_plazoFrecuenciaCtrl.text)
         : null;
     final importePlazo = _pagaAPlazos
-        ? double.tryParse(_plazoImporteCtrl.text.replaceAll(',', '.'))
+        ? importeDe(_plazoImporteCtrl.text)
         : null;
     // Un registro con profesional (esConProfesional) fija su profesional más
     // tarde, al invitarlo -- aquí la lista solo se guarda en un registro
@@ -410,8 +429,18 @@ class _NuevoRegistroScreenState extends State<_NuevoRegistroScreen> {
                       keyboardType: const TextInputType.numberWithOptions(
                         decimal: true,
                       ),
-                      decoration: const InputDecoration(labelText: 'Coste (€)'),
+                      onChanged: (_) {
+                        if (_errorCoste != null) {
+                          setState(() => _errorCoste = null);
+                        }
+                      },
+                      decoration: InputDecoration(
+                        labelText: 'Coste (€)',
+                        errorText: _errorCoste,
+                        errorMaxLines: 2,
+                      ),
                     ),
+                    ImporteSeGuardara(controller: _costeCtrl),
                     const SizedBox(height: ReparaSpace.s3),
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
@@ -442,8 +471,15 @@ class _NuevoRegistroScreenState extends State<_NuevoRegistroScreen> {
                                   const TextInputType.numberWithOptions(
                                     decimal: true,
                                   ),
-                              decoration: const InputDecoration(
+                              onChanged: (_) {
+                                if (_errorPlazoImporte != null) {
+                                  setState(() => _errorPlazoImporte = null);
+                                }
+                              },
+                              decoration: InputDecoration(
                                 labelText: 'Importe por plazo (€)',
+                                errorText: _errorPlazoImporte,
+                                errorMaxLines: 3,
                               ),
                             ),
                           ),

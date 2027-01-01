@@ -16,6 +16,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:repara_core/analytics_service.dart';
 import 'package:repara_core/idempotency.dart';
+import 'package:repara_core/importe_entrada.dart';
 import 'package:repara_core/pago.dart';
 import 'package:repara_core/pago_service.dart';
 
@@ -24,6 +25,7 @@ import 'adjunto_ia.dart' show guardarJustificanteDePago, numeroParaCampo;
 import 'app_dialog.dart';
 import 'app_error.dart';
 import 'package:repara_core/design_tokens.dart';
+import 'importe_se_guardara.dart';
 import 'miniatura_documento.dart';
 
 /// Etiqueta del importe en el recibo, desde quien paga (Hogar).
@@ -162,27 +164,53 @@ class _PagoDetailScreenState extends State<PagoDetailScreen> {
   }
 
   Future<void> _guardar() async {
-    final importe = double.tryParse(_importeCtrl.text.replaceAll(',', '.'));
+    if (_guardando) return;
+    final lectura = leerImporte(_importeCtrl.text);
+    final importe = lectura.valor;
     if (importe == null || importe <= 0) {
-      AppError.show(context, 'Introduce un importe válido.');
+      AppError.show(
+        context,
+        lectura.error ??
+            (importe == null
+                ? 'Introduce un importe válido.'
+                : 'El importe tiene que ser mayor que 0.'),
+      );
       return;
     }
+    // «Guardar» desactivado desde ya, también mientras se leen los pagos
+    // (QA 2027-01-01, J-07: un doble toque podía cerrar dos pantallas).
+    setState(() => _guardando = true);
 
     // No se puede pagar más de lo presupuestado -- si el profesional sube
     // el presupuesto (o se acepta uno nuevo), ese límite sube solo, porque
     // aquí siempre se compara contra el valor en vivo de trabajo.presupuesto.
     final presupuesto = widget.presupuesto;
     if (presupuesto != null) {
-      final totalActual = await PagoService.totalPagado(
-        widget.casaId,
-        widget.elementoId,
-        widget.registroId,
-      );
+      final double totalActual;
+      try {
+        totalActual = await PagoService.totalPagado(
+          widget.casaId,
+          widget.elementoId,
+          widget.registroId,
+        );
+      } catch (e, st) {
+        if (mounted) {
+          setState(() => _guardando = false);
+          AppError.show(
+            context,
+            'No se pudo guardar el pago.',
+            error: e,
+            stackTrace: st,
+          );
+        }
+        return;
+      }
       final totalSinEste = totalActual - (widget.pago?.importe ?? 0);
       final nuevoTotal = totalSinEste + importe;
       if (nuevoTotal > presupuesto + 0.01) {
         final disponible = (presupuesto - totalSinEste).clamp(0, presupuesto);
         if (mounted) {
+          setState(() => _guardando = false);
           AppError.show(
             context,
             'Ese importe supera el presupuesto (${presupuesto.euros} €). '
@@ -193,7 +221,6 @@ class _PagoDetailScreenState extends State<PagoDetailScreen> {
       }
     }
 
-    setState(() => _guardando = true);
     final pago = Pago(
       id: widget.pago?.id ?? '',
       fecha: _fecha,
@@ -500,6 +527,11 @@ class _PagoDetailScreenState extends State<PagoDetailScreen> {
                       fontWeight: FontWeight.w700,
                     ),
                   ),
+            if (widget.editable)
+              ImporteSeGuardara(
+                controller: _importeCtrl,
+                padding: EdgeInsets.zero,
+              ),
             const SizedBox(height: 14),
             const _LineaPunteada(),
             const SizedBox(height: 14),

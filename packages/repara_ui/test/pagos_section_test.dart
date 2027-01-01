@@ -50,6 +50,7 @@ Future<FakeFirebaseFirestore> _prepararConPago({String? comprobante}) async {
         'comprobante': ?comprobante,
       });
   PagoService.debugFirestoreOverride = db;
+  PagoService.debugUidOverride = 'u1';
   return db;
 }
 
@@ -58,7 +59,10 @@ void main() {
 
   setUpAll(() => initializeDateFormatting('es_ES'));
   setUp(() => fakeLauncher = _FakeUrlLauncherPlatform());
-  tearDown(() => PagoService.debugFirestoreOverride = null);
+  tearDown(() {
+    PagoService.debugFirestoreOverride = null;
+    PagoService.debugUidOverride = null;
+  });
 
   Widget envolver(Widget child) => MaterialApp(
     theme: buildReparaLightTheme(),
@@ -292,4 +296,31 @@ void main() {
       expect(pantalla.editable, isFalse);
     },
   );
+
+  testWidgets('J-05: el pago de otro miembro se ve, pero no se edita', (
+    tester,
+  ) async {
+    await _prepararConPago();
+    PagoService.debugUidOverride = 'otro-miembro';
+    await tester.pumpWidget(
+      envolver(
+        const PagosSection(
+          casaId: _casaId,
+          elementoId: _elementoId,
+          registroId: _registroId,
+          registroTitulo: 'Caldera',
+          presupuesto: 1000,
+          rol: RolEnTrabajo.propietario,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Primer pago'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Editar datos'), findsNothing);
+    expect(find.text('Ver datos'), findsOneWidget);
+    expect(find.text('Adjuntar PDF o foto'), findsNothing);
+  });
 }

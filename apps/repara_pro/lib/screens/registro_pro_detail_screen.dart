@@ -36,6 +36,7 @@ import 'package:repara_ui/adjunto_ia.dart'
         nombreDeArchivoLocal;
 import 'package:repara_ui/app_dialog.dart';
 import 'package:repara_ui/app_error.dart';
+import 'package:repara_ui/aviso_pendientes_al_terminar.dart';
 import 'package:repara_ui/cambio_alcance_section.dart';
 import 'package:repara_ui/documento_ficha.dart';
 import 'package:repara_ui/estado_registro_chip.dart';
@@ -85,6 +86,16 @@ class RegistroProDetailScreen extends StatelessWidget {
   /// hoja es la confirmación: sustituye al diálogo «Marcar como finalizado».
   /// Sigue siendo el modelo de dos pasos: el propietario confirma después.
   Future<void> _finalizar(BuildContext context, Registro registro) async {
+    // Presupuesto o cambio sin responder: el cliente ya no podrá
+    // contestarlo (QA 2027-01-01, B-02).
+    final seguirConPendientes = await confirmarTerminarConPendientes(
+      context,
+      casaId: casaId,
+      elementoId: elementoId,
+      registroId: registroId,
+      rol: RolEnTrabajo.profesional,
+    );
+    if (!seguirConPendientes || !context.mounted) return;
     // Mismo aviso no bloqueante que en el lado del propietario: al
     // profesional también le interesa no perder de vista un cobro
     // pendiente, pero no se le impide cerrar el registro por ello.
@@ -94,7 +105,8 @@ class RegistroProDetailScreen extends StatelessWidget {
         elementoId,
         registroId,
       );
-      if (pagado < registro.presupuesto! && context.mounted) {
+      if (!estaPagadoDelTodo(pagado, registro.presupuesto!) &&
+          context.mounted) {
         final seguir = await AppDialog.confirm(
           context,
           title: 'El cliente todavía no ha pagado del todo',
@@ -482,12 +494,10 @@ class _FichaProState extends State<_FichaPro> {
     super.dispose();
   }
 
-  static bool _cerradoDe(Registro r) {
-    final e = r.estado;
-    return e == EstadoRegistro.terminado ||
-        e == EstadoRegistro.archivado ||
-        e == EstadoRegistro.pendientePago;
-  }
+  /// Ya no admite presupuestos, cambios ni citas nuevas: el servidor los
+  /// rechaza también con el trabajo pendiente de confirmar (QA
+  /// 2027-01-01, D-07).
+  static bool _cerradoDe(Registro r) => !admiteCambiosDeDinero(r.estado);
 
   bool get _cerrado => _cerradoDe(widget.registro);
 
@@ -1056,6 +1066,33 @@ class _FichaProState extends State<_FichaPro> {
     );
   }
 
+  /// Borra un documento que subió el propio profesional, con confirmación.
+  Future<void> _eliminarDocumento(BuildContext context, Documento d) async {
+    final confirmar = await AppDialog.confirmText(
+      context,
+      title: '¿Eliminar este documento?',
+      message:
+          'Tu cliente dejará de verlo. No cambia importes ni el trabajo.',
+      confirmLabel: 'Eliminar',
+    );
+    if (!confirmar || !context.mounted) return;
+    try {
+      await DocumentoService.eliminarDocumentoPropio(casaId, d);
+      if (context.mounted) {
+        AppError.showSuccess(context, 'Documento eliminado.');
+      }
+    } catch (e, st) {
+      if (context.mounted) {
+        AppError.show(
+          context,
+          'No se pudo eliminar el documento.',
+          error: e,
+          stackTrace: st,
+        );
+      }
+    }
+  }
+
   Widget _documentos(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1102,7 +1139,7 @@ class _FichaProState extends State<_FichaPro> {
             }
             // Cada fila abre la ficha del documento, solo lectura
             // (CEO, 2026-12-10: «una lista en la que no puedes
-            // entrar»). Pro nunca edita ni borra documentos.
+            // entrar»). Pro no edita documentos; solo borra los suyos.
             final miUid = DocumentoService.uidActual;
             return IosSection(
               rows: documentos.map((d) {
@@ -1144,6 +1181,19 @@ class _FichaProState extends State<_FichaPro> {
                         casaId: casaId,
                         subidoPor: subidoPor,
                         verificarAcceso: verificarAccesoDocumento,
+                        // Solo lo que subió él (documento equivocado,
+                        // CEO 2027-01-01); nunca lo del propietario.
+                        acciones: documentoSubidoPorMi(d, miUid)
+                            ? [
+                                AccionDocumento(
+                                  icono: Icons.delete_outline,
+                                  titulo: 'Eliminar',
+                                  destructiva: true,
+                                  alPulsar: () =>
+                                      _eliminarDocumento(context, d),
+                                ),
+                              ]
+                            : const [],
                       ),
                     ),
                   ),

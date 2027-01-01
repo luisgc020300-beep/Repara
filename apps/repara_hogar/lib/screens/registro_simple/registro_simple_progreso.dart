@@ -37,7 +37,7 @@ class RegistroSimpleProgreso extends StatelessWidget {
         trabajoHecho ? _PasoEstado.completado : _PasoEstado.actual,
       ),
       (
-        'Cobro pendiente',
+        'Pago pendiente',
         cobrado
             ? _PasoEstado.completado
             : (trabajoHecho ? _PasoEstado.actual : _PasoEstado.pendiente),

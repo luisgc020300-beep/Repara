@@ -14,6 +14,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:repara_core/design_tokens.dart';
+import 'package:repara_core/importe_entrada.dart';
 import 'package:repara_core/pago.dart';
 import 'package:repara_core/pago_service.dart';
 import 'package:repara_ui/miniatura_documento.dart';
@@ -69,6 +70,58 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Introduce un importe válido.'), findsOneWidget);
+  });
+
+  testWidgets('B-03: «1.200» son 1.200 € y se enseña antes de guardar', (
+    tester,
+  ) async {
+    PagoService.debugFirestoreOverride = FakeFirebaseFirestore();
+    await tester.pumpWidget(
+      envolver(
+        const PagoDetailScreen(
+          casaId: _casaId,
+          elementoId: _elementoId,
+          registroId: _registroId,
+          registroTitulo: 'Caldera',
+          presupuesto: 1000,
+          editable: true,
+        ),
+      ),
+    );
+    await tester.enterText(find.byType(TextField).first, '1.200');
+    await tester.pump();
+    expect(find.text('Se guardará: 1.200,00 €'), findsOneWidget);
+
+    await tester.tap(find.text('Guardar'));
+    await tester.pumpAndSettle();
+    // Antes se leía 1,20 € y pasaba el tope sin avisar.
+    expect(
+      find.textContaining('Como mucho puedes registrar 1.000,00 €'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('B-03: un importe que no se entiende da error, no otro valor', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      envolver(
+        const PagoDetailScreen(
+          casaId: _casaId,
+          elementoId: _elementoId,
+          registroId: _registroId,
+          registroTitulo: 'Caldera',
+          presupuesto: null,
+          editable: true,
+        ),
+      ),
+    );
+    await tester.enterText(find.byType(TextField).first, '1.20.0');
+    await tester.pump();
+    expect(find.textContaining('Se guardará'), findsNothing);
+    await tester.tap(find.text('Guardar'));
+    await tester.pumpAndSettle();
+    expect(find.text(kErrorImporteNoSeEntiende), findsOneWidget);
   });
 
   testWidgets(

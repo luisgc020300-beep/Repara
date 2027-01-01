@@ -166,6 +166,10 @@ void main() {
 
     await tester.tap(find.text('Aceptar'));
     await tester.pumpAndSettle();
+    // Confirmación antes de responder (QA 2027-01-01, MB-06).
+    expect(find.textContaining('¿Aceptar la nueva fecha'), findsOneWidget);
+    await tester.tap(find.text('Sí, aceptar'));
+    await tester.pumpAndSettle();
 
     final datos = await _datosActuales(db);
     expect(datos['estado'], 'confirmada');
@@ -184,11 +188,60 @@ void main() {
 
     await tester.tap(find.text('No, proponer otra'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Sí, rechazar'));
+    await tester.pumpAndSettle();
 
     final datos = await _datosActuales(db);
     expect(datos['estado'], 'pendienteConfirmacion');
     expect((datos['fecha'] as Timestamp).toDate(), fechaOriginal);
     expect(datos.containsKey('fechaPropuesta'), isFalse);
+  });
+
+  testWidgets('MB-06: responder sin confirmar no cambia nada («Volver»)', (tester) async {
+    final db = await _prepararCita(estado: 'contrapropuestaPropietario', fechaPropuesta: DateTime(2026, 11, 22, 16));
+    CitaService.debugUidOverride = _profesionalUid;
+
+    await tester.pumpWidget(_envolver(RolEnTrabajo.profesional));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Aceptar'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Volver'));
+    await tester.pumpAndSettle();
+
+    expect((await _datosActuales(db))['estado'], 'contrapropuestaPropietario');
+  });
+
+  testWidgets('MB-02: aceptar la hora propuesta de una cita «todo el día» la deja con hora', (tester) async {
+    final db = await _prepararCita(estado: 'contrapropuestaPropietario', fechaPropuesta: DateTime(2026, 11, 22, 16));
+    await db.collection('profesionales').doc(_profesionalUid).collection('citas').doc(_citaId).update({'todoElDia': true});
+    CitaService.debugUidOverride = _profesionalUid;
+
+    await CitaService.responderContrapropuesta(citaId: _citaId, aceptar: true);
+
+    expect((await _datosActuales(db))['todoElDia'], isFalse);
+  });
+
+  testWidgets('propietario: Rechazar pide confirmación antes de llamar al servidor', (tester) async {
+    await _prepararCita(estado: 'pendienteConfirmacion');
+
+    await tester.pumpWidget(_envolver(RolEnTrabajo.propietario));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Rechazar'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('¿Rechazar la cita del'), findsOneWidget);
+    await tester.tap(find.text('Volver'));
+    await tester.pumpAndSettle();
+    expect(find.text('Rechazar'), findsOneWidget);
+  });
+
+  testWidgets('J-01: al profesional no se le dice «Propones otra fecha»', (tester) async {
+    await _prepararCita(estado: 'contrapropuestaPropietario', fechaPropuesta: DateTime(2026, 11, 22, 16));
+    await tester.pumpWidget(_envolver(RolEnTrabajo.profesional));
+    await tester.pumpAndSettle();
+    expect(find.text('PROPONES OTRA FECHA'), findsNothing);
+    expect(find.text('EL CLIENTE PROPONE OTRA FECHA'), findsOneWidget);
   });
 
   // NO IMPLEMENTADO (limitación real, no simulada): confirmar/rechazar/

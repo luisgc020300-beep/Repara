@@ -19,7 +19,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:repara_core/design_tokens.dart';
 import 'package:repara_core/presupuesto.dart';
-import 'package:repara_core/registro_service.dart';
+import 'package:repara_core/registro.dart' show admiteCambiosDeDinero;
 import 'package:repara_ui/app_dialog.dart';
 import 'package:repara_ui/app_error.dart';
 import 'package:repara_ui/barra_filtros.dart';
@@ -122,8 +122,10 @@ List<TrabajoProfesional> privadosParaPresupuesto(
     )
     .toList();
 
+/// Admite presupuestos y cambios: mismo criterio que el servidor (QA
+/// 2027-01-01, D-07; antes contaba «pendiente de confirmar» y «de pago»).
 bool _activo(TrabajoProAgregado t) =>
-    t.registro != null && RegistroService.esTrabajoActivo(t.registro!);
+    t.registro != null && admiteCambiosDeDinero(t.registro!.estado);
 
 void _abrirFicha(BuildContext context, TrabajoProAgregado t) =>
     Navigator.push<void>(

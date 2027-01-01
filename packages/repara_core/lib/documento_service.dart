@@ -9,6 +9,7 @@ import 'package:firebase_storage/firebase_storage.dart';
 import 'package:repara_core/storage_upload.dart';
 import 'package:flutter/foundation.dart';
 import 'package:repara_core/documento.dart';
+import 'package:repara_core/importe_entrada.dart';
 import 'package:repara_core/stream_error_logging.dart';
 import 'package:repara_core/stream_sharing.dart';
 
@@ -198,13 +199,8 @@ class SugerenciaIA {
   static double? numeroTolerante(Object? raw) {
     if (raw is num) return raw.isFinite ? raw.toDouble() : null;
     if (raw is! String) return null;
-    var limpio = raw.replaceAll('€', '').replaceAll(RegExp(r'\s'), '');
-    if (limpio.contains(',') && limpio.contains('.')) {
-      limpio = limpio.replaceAll('.', '');
-    }
-    limpio = limpio.replaceAll(',', '.');
-    final n = double.tryParse(limpio);
-    return n != null && n.isFinite ? n : null;
+    // Misma lectura que los campos de importe (B-03): «1.200» son 1200.
+    return leerNumeroEs(raw, permitirNegativo: true, maxDecimales: 4).valor;
   }
 
   /// Fecha «YYYY-MM-DD» (o cualquier formato que entienda DateTime.parse).
@@ -387,6 +383,29 @@ class DocumentoService {
 
   static Future<void> eliminar(String casaId, String documentoId) async {
     await _col(casaId).doc(documentoId).delete();
+  }
+
+  /// El profesional borra un documento que subió él (CEO, 2027-01-01:
+  /// documento equivocado, MB-12). Las reglas solo lo permiten si
+  /// `createdBy` es él y es de su trabajo. El archivo se borra solo si el
+  /// documento es manual: los de un cambio, un presupuesto o un pago
+  /// comparten la URL con ese registro y se quedarían sin foto. Un archivo
+  /// que no se pueda borrar (subidas antiguas sin autoría) no impide borrar
+  /// el documento.
+  static Future<void> eliminarDocumentoPropio(
+    String casaId,
+    Documento documento,
+  ) async {
+    await _col(casaId).doc(documento.id).delete();
+    if (documento.origen != OrigenDocumento.manual) return;
+    for (final url in [documento.url, ...documento.archivosAdicionales]) {
+      if (url.isEmpty) continue;
+      try {
+        await FirebaseStorage.instance.refFromURL(url).delete();
+      } catch (e, st) {
+        debugPrint('eliminarDocumentoPropio: archivo no borrado: $e\n$st');
+      }
+    }
   }
 
   /// Heurística simple de duplicado (sección 10 del spec): mismo proveedor,

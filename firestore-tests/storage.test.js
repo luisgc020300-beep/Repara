@@ -50,8 +50,11 @@ after(async () => {
 function miembro(casaId) {
   return testEnv.authenticatedContext('owner-a', { casaIds: [casaId] }).storage();
 }
+// casasPro (auditoría Firebase 2027-01-01, MB-16): sincronizarClaimsUid pone
+// también la casa de cada trabajo activo; storage.rules exige las dos cosas.
+// Todos los registros de este archivo son de CASA_A.
 function profesionalDe(registroId) {
-  return testEnv.authenticatedContext('profesional-x', { registrosProId: [registroId] }).storage();
+  return testEnv.authenticatedContext('profesional-x', { registrosProId: [registroId], casasPro: [CASA_A] }).storage();
 }
 function extrano() {
   return testEnv.authenticatedContext('usuario-externo', {}).storage();

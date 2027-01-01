@@ -1,5 +1,6 @@
 // Trabajo recibido de un profesional (CEO, 2026-12-30): primero el trabajo,
 // después «¿Dónde lo guardo?» con la respuesta ya propuesta, sin IA.
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:repara_core/design_tokens.dart';
@@ -74,6 +75,43 @@ void main() {
     await tester.tap(find.text(textoGuardarEnMiCasa));
     await tester.pumpAndSettle();
     expect(resultados, [true]);
+  });
+
+  testWidgets('M5: la fecha del profesional es «Fecha prevista», no «Cita»', (
+    tester,
+  ) async {
+    await _abrir(
+      tester,
+      TrabajoRecibidoScreen(
+        invitacion: InvitacionHogar(
+          id: 'i1',
+          titulo: 'Arreglar toldo',
+          propietarioUid: 'yo',
+          profesionalUid: 'pro-1',
+          profesionalNombre: 'Fontanería López',
+          estado: EstadoInvitacionHogar.pendiente,
+          fechaProgramada: DateTime(2027, 1, 8, 10),
+        ),
+      ),
+    );
+    expect(find.text(textoFechaPrevista), findsOneWidget);
+    expect(find.text('Cita'), findsNothing);
+  });
+
+  test('M-03: al fallar se enseña el motivo del servidor si lo hay', () {
+    expect(
+      mensajeErrorGuardarTrabajo(
+        FirebaseFunctionsException(
+          code: 'failed-precondition',
+          message: 'Esta invitación ya no está disponible.',
+        ),
+      ),
+      'Esta invitación ya no está disponible.',
+    );
+    expect(
+      mensajeErrorGuardarTrabajo(StateError('red')),
+      'No se pudo guardar el trabajo. $textoQuedaEnInicio',
+    );
   });
 
   testWidgets('pantalla 2: propone el elemento que ya existe', (tester) async {

@@ -27,6 +27,7 @@ import 'package:repara_core/profesional.dart';
 import 'package:repara_core/registro.dart';
 
 import 'package:repara_core/design_tokens.dart';
+import 'package:repara_ui/app_dialog.dart';
 import 'package:repara_ui/app_error.dart';
 import 'package:repara_ui/canjear_codigo_trabajo.dart';
 import 'package:repara_ui/estado_registro_chip.dart' show estadoRegistroMostrado;
@@ -1434,6 +1435,20 @@ class _InvitacionCardState extends State<_InvitacionCard> {
   bool _respondiendo = false;
 
   Future<void> _responder(bool aceptar) async {
+    // Con confirmación (QA 2027-01-01, MB-06): un toque accidental
+    // rechazaba la invitación del cliente.
+    final titulo = widget.invitacion.registroTitulo;
+    final confirmado = await AppDialog.confirm(
+      context,
+      title: aceptar ? '¿Aceptar «$titulo»?' : '¿Rechazar «$titulo»?',
+      message: aceptar
+          ? 'Verás el trabajo y podrás mandar presupuestos y citas a tu cliente.'
+          : 'Tu cliente verá que la has rechazado.',
+      cancelLabel: 'Volver',
+      confirmLabel: aceptar ? 'Sí, aceptar' : 'Sí, rechazar',
+      destructive: !aceptar,
+    );
+    if (!confirmado || !mounted) return;
     setState(() => _respondiendo = true);
     try {
       await InvitacionService.responder(widget.invitacion.id, aceptar: aceptar);
