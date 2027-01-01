@@ -1895,7 +1895,9 @@ exports.crearPresupuesto = onCall({ region: REGION }, async (request) => {
   // presupuesto nuevo sobre un registro ya cerrado, o de un elemento ya
   // archivado (que exige tener todos sus registros ya terminado/archivado
   // para poder archivarse, así que bloquear esto aquí ya cubre ese caso).
-  if (registro.estado === 'terminado' || registro.estado === 'archivado' || registro.estado === 'pendienteConfirmacion') {
+  // D-07 (auditoría QA dinero 2027-01-01): también pendientePago -- antes se
+  // creaba el borrador y luego enviarPresupuesto lo rechazaba siempre.
+  if (estadoControlado(registro.estado)) {
     throw new HttpsError('failed-precondition', 'Este evento ya está finalizado o pendiente de confirmación, no se pueden crear presupuestos nuevos.');
   }
 
@@ -1980,10 +1982,31 @@ exports.enviarPresupuesto = onCall({ region: REGION }, async (request) => {
     throw new HttpsError('failed-precondition', 'Este evento ya está finalizado o pendiente de confirmación, no se puede enviar el presupuesto.');
   }
 
-  await ref.update({ estado: 'enviado', fechaEnvio: FieldValue.serverTimestamp() });
-  await registrarHistorial(regRef, {
-    actorUid: uid, entidad: 'presupuesto', entidadId: presupuestoId, accion: 'enviado',
-    estadoAnterior: 'borrador', estadoNuevo: 'enviado', importe: p.total, version: p.version,
+  // D-02 (auditoría QA dinero 2027-01-01): nunca dos presupuestos esperando
+  // respuesta a la vez (p. ej. «+ Documento» → «Enviar al cliente» con otro
+  // ya enviado), ni uno nuevo si ya hay uno aceptado. Transacción: el
+  // estado de los demás se comprueba en la misma operación que envía, así
+  // que dos envíos simultáneos no pasan los dos.
+  await db.runTransaction(async (tx) => {
+    const [actualSnap, otrosSnap] = await Promise.all([
+      tx.get(ref),
+      tx.get(regRef.collection('presupuestos').where('estado', 'in', ['enviado', 'aceptado'])),
+    ]);
+    if (!actualSnap.exists || actualSnap.data().estado !== 'borrador') {
+      throw new HttpsError('failed-precondition', 'Este presupuesto ya se envió.');
+    }
+    const otros = otrosSnap.docs.filter((d) => d.id !== presupuestoId);
+    if (otros.some((d) => d.data().estado === 'aceptado')) {
+      throw new HttpsError('failed-precondition', 'Este trabajo ya tiene un presupuesto aceptado. Si cambia el precio, envía un cambio de presupuesto.');
+    }
+    if (otros.length > 0) {
+      throw new HttpsError('failed-precondition', 'Tu cliente todavía tiene que responder al presupuesto anterior.');
+    }
+    tx.update(ref, { estado: 'enviado', fechaEnvio: FieldValue.serverTimestamp() });
+    registrarHistorial(regRef, {
+      tx, actorUid: uid, entidad: 'presupuesto', entidadId: presupuestoId, accion: 'enviado',
+      estadoAnterior: 'borrador', estadoNuevo: 'enviado', importe: p.total, version: p.version,
+    });
   });
 
   const registro = registroSnap.data();
@@ -2333,6 +2356,8 @@ async function notificarCambioDeSaldo({ casaId, elementoId, registroId, actorUid
   }
 }
 
+const CAMPOS_OPCIONALES_PAGO = ['concepto', 'descripcion', 'metodo', 'comprobante'];
+
 function validarDatosPago(data) {
   const importe = redondear2(Number(data?.importe));
   if (!Number.isFinite(importe) || importe <= 0 || importe > 1000000) {
@@ -2345,7 +2370,13 @@ function validarDatosPago(data) {
   if (typeof data?.descripcion === 'string' && data.descripcion.trim()) opcionales.descripcion = data.descripcion.trim().slice(0, 1000);
   if (typeof data?.metodo === 'string' && data.metodo) opcionales.metodo = data.metodo;
   if (typeof data?.comprobante === 'string' && data.comprobante.trim()) opcionales.comprobante = data.comprobante.trim().slice(0, 2000);
-  return { importe, fecha: Timestamp.fromMillis(fechaMillis), opcionales };
+  // D-05 (auditoría QA dinero 2027-01-01): al EDITAR, un campo que llega
+  // presente pero vacío (null o "") es que el usuario lo ha borrado --
+  // antes se omitía y update() dejaba el valor antiguo. Un campo que no
+  // llega en la petición sigue sin tocarse.
+  const vaciados = CAMPOS_OPCIONALES_PAGO.filter((campo) => data && Object.prototype.hasOwnProperty.call(data, campo)
+    && !(campo in opcionales));
+  return { importe, fecha: Timestamp.fromMillis(fechaMillis), opcionales, vaciados };
 }
 
 exports.registrarPago = onCall({ region: REGION }, async (request) => {
@@ -2386,10 +2417,15 @@ exports.registrarPago = onCall({ region: REGION }, async (request) => {
 
     const regData = registroSnap.data();
     const totalActual = existentesSnap.docs.reduce((acc, d) => acc + (Number(d.data().importe) || 0), 0);
-    const presupuesto = regData.presupuesto;
-    if (presupuesto != null) {
-      if (redondear2(totalActual + importe) > presupuesto + 0.01) {
-        throw new HttpsError('failed-precondition', 'Ese importe supera el presupuesto disponible para este registro.');
+    // D-06 (auditoría QA dinero 2027-01-01): el tope es lo que se debe
+    // (presupuesto, o el coste si no hay profesional), no solo el
+    // presupuesto -- sin profesional se podía pagar 1.000 € de un coste de 100.
+    const tope = montoDebido(regData);
+    if (tope != null) {
+      if (redondear2(totalActual + importe) > tope + 0.01) {
+        throw new HttpsError('failed-precondition', regData.presupuesto != null
+          ? 'Ese importe supera el presupuesto disponible para este registro.'
+          : 'Ese importe supera el coste de este registro.');
       }
     }
     tx.create(pagoRef, { fecha, importe, ...opcionales, createdAt: FieldValue.serverTimestamp(), createdBy: uid });
@@ -2415,7 +2451,7 @@ exports.actualizarPago = onCall({ region: REGION }, async (request) => {
   const { casaId, elementoId, registroId, pagoId } = request.data || {};
   if (!casaId || !elementoId || !registroId || !pagoId) throw new HttpsError('invalid-argument', 'Faltan datos.');
   if (!(await esMiembroCasa(casaId, uid))) throw new HttpsError('permission-denied', 'No perteneces a esa casa.');
-  const { importe, fecha, opcionales } = validarDatosPago(request.data);
+  const { importe, fecha, opcionales, vaciados } = validarDatosPago(request.data);
 
   const regRef = registroRef(casaId, elementoId, registroId);
   const pagosCol = regRef.collection('pagos');
@@ -2437,10 +2473,13 @@ exports.actualizarPago = onCall({ region: REGION }, async (request) => {
     const regData = registroSnap.data();
     const totalSinEste = existentesSnap.docs.reduce((acc, d) => (d.id === pagoId ? acc : acc + (Number(d.data().importe) || 0)), 0);
     const nuevoTotal = redondear2(totalSinEste + importe);
-    const presupuesto = regData.presupuesto;
+    // D-06: mismo tope que registrarPago (presupuesto o, sin él, coste).
+    const presupuesto = montoDebido(regData);
     if (presupuesto != null) {
       if (nuevoTotal > presupuesto + 0.01) {
-        throw new HttpsError('failed-precondition', 'Ese importe supera el presupuesto disponible para este registro.');
+        throw new HttpsError('failed-precondition', regData.presupuesto != null
+          ? 'Ese importe supera el presupuesto disponible para este registro.'
+          : 'Ese importe supera el coste de este registro.');
       }
       // Auditoría R8 (octubre 2026, H4): archivar un elemento exige que su
       // saldo esté cubierto EN ESE MOMENTO (ver tieneSaldoPendiente) -- sin
@@ -2452,7 +2491,8 @@ exports.actualizarPago = onCall({ region: REGION }, async (request) => {
         throw new HttpsError('failed-precondition', 'Este elemento está archivado: esta edición dejaría un saldo pendiente de pago.');
       }
     }
-    tx.update(pagoRef, { fecha, importe, ...opcionales });
+    const borrados = Object.fromEntries(vaciados.map((campo) => [campo, FieldValue.delete()]));
+    tx.update(pagoRef, { fecha, importe, ...opcionales, ...borrados });
     // Reabre a pendientePago si esta edición deja un saldo real, o cierra a
     // terminado si lo acaba de cubrir (CEO, octubre 2026: "si falla una de
     // las dos, el trabajo no está terminado" -- ver estadoTrasCambioDePago).
@@ -2466,6 +2506,46 @@ exports.actualizarPago = onCall({ region: REGION }, async (request) => {
   }
   return { ok: true };
 });
+
+// D-01 (auditoría QA dinero 2027-01-01): el estado terminado/pendientePago
+// solo se recalculaba al tocar pagos. Si el propietario corrige o quita el
+// coste de un evento sin profesional (escritura directa permitida por
+// firestore.rules, editar_registro_sheet.dart), el trabajo se quedaba
+// «pendiente de pago» para siempre -- sin coste, ni un pago lo cerraba. Este
+// trigger recalcula con la misma regla que finalizarTrabajoPropietario
+// (sin deuda o deuda cubierta -> terminado; si no, pendientePago) y solo
+// cuando cambia `coste` sin presupuesto formal (con presupuesto manda él,
+// y coste no cuenta -- ver montoDebido).
+exports.onRegistroCosteCambiado = onDocumentWritten(
+  { region: REGION, document: 'casas/{casaId}/elementos/{elementoId}/registros/{registroId}' },
+  async (event) => {
+    const antes = event.data?.before?.exists ? event.data.before.data() : null;
+    const despues = event.data?.after?.exists ? event.data.after.data() : null;
+    if (!antes || !despues) return;
+    if ((antes.coste ?? null) === (despues.coste ?? null)) return;
+    if (despues.presupuesto != null) return;
+    if (despues.estado !== 'terminado' && despues.estado !== 'pendientePago') return;
+    const regRef = event.data.after.ref;
+    const resultado = await db.runTransaction(async (tx) => {
+      const [snap, pagosSnap] = await Promise.all([tx.get(regRef), tx.get(regRef.collection('pagos'))]);
+      if (!snap.exists) return null;
+      const data = snap.data();
+      if (data.estado !== 'terminado' && data.estado !== 'pendientePago') return null;
+      const deuda = montoDebido(data);
+      const totalPagado = redondear2(pagosSnap.docs.reduce((acc, d) => acc + (Number(d.data().importe) || 0), 0));
+      const cubierto = deuda == null || redondear2(deuda - totalPagado) <= 0.01;
+      const nuevoEstado = cubierto ? 'terminado' : 'pendientePago';
+      if (nuevoEstado === data.estado) return null;
+      tx.update(regRef, { estado: nuevoEstado });
+      registrarHistorial(regRef, {
+        tx, actorUid: null, entidad: 'registro', entidadId: regRef.id, accion: 'costeCorregido',
+        estadoAnterior: data.estado, estadoNuevo: nuevoEstado, importe: deuda,
+      });
+      return nuevoEstado;
+    });
+    if (resultado) console.log(`onRegistroCosteCambiado: ${regRef.path} -> ${resultado}`);
+  }
+);
 
 // Auditoría R8 (octubre 2026, H4): antes de esto, borrar un pago era una
 // escritura directa del cliente (firestore.rules: allow delete: if
@@ -2941,6 +3021,9 @@ exports.eliminarElemento = onCall({ region: REGION }, async (request) => {
 // propietario sin poder cerrar un trabajo hecho por culpa de un papel que
 // solo el profesional puede retirar.
 // -----------------------------------------------------------------------------
+// Texto visible: la ficha lo enseña como subtítulo del evento del historial.
+const MOTIVO_ANULADO_AL_CERRAR = 'Anulado al cerrar el trabajo';
+
 function leerPendientesDeDinero(tx, regRef) {
   return Promise.all([
     tx.get(regRef.collection('presupuestos').where('estado', 'in', ['enviado', 'borrador'])),
@@ -2957,7 +3040,7 @@ function anularPendientesAlCerrar(tx, regRef, [presupuestosSnap, cambiosSnap], a
     registrarHistorial(regRef, {
       tx, actorUid, entidad: 'presupuesto', entidadId: d.id, accion: 'cancelado',
       estadoAnterior: p.estado, estadoNuevo: 'cancelado', importe: p.total ?? null, version: p.version ?? null,
-      motivo: 'trabajo_cerrado',
+      motivo: MOTIVO_ANULADO_AL_CERRAR,
     });
     if (p.estado === 'enviado') presupuestos += 1;
   }
@@ -2966,7 +3049,7 @@ function anularPendientesAlCerrar(tx, regRef, [presupuestosSnap, cambiosSnap], a
     tx.update(d.ref, cancelacion);
     registrarHistorial(regRef, {
       tx, actorUid, entidad: 'cambioAlcance', entidadId: d.id, accion: 'cancelado',
-      estadoAnterior: 'pendiente', estadoNuevo: 'cancelado', importe: c.importeAdicional ?? null, motivo: 'trabajo_cerrado',
+      estadoAnterior: 'pendiente', estadoNuevo: 'cancelado', importe: c.importeAdicional ?? null, motivo: MOTIVO_ANULADO_AL_CERRAR,
     });
   }
   return { presupuestos, cambios: cambiosSnap.size };
