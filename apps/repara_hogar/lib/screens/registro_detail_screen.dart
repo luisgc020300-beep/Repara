@@ -1471,12 +1471,15 @@ class _InformacionGeneralState extends State<_InformacionGeneral> {
             ),
             const SizedBox(height: 12),
           ],
-          _SeccionInvitarProfesional(
-            key: const ValueKey('resumen-invitar-profesional'),
-            casa: casa,
-            elementoId: elementoId,
-            registro: registro,
-          ),
+          // Con el trabajo pendiente de pago, terminado o archivado el
+          // profesional ya no podría aceptar (QA 2027-01-01, MB-13).
+          if (admiteCambiosDeDinero(registro.estado))
+            _SeccionInvitarProfesional(
+              key: const ValueKey('resumen-invitar-profesional'),
+              casa: casa,
+              elementoId: elementoId,
+              registro: registro,
+            ),
         ],
         // (2) El trabajo.
         const TituloBloqueFicha('El trabajo'),
