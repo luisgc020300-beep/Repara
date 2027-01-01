@@ -1628,7 +1628,14 @@ class _RevisionDocumentoScreenState extends State<RevisionDocumentoScreen> {
       String? registroId = _registroId ?? _registroCreadoEnIntento;
       final crearRegistroNuevo =
           !comoBorrador && registroId == null && _elementoId != null;
-      final registrarPago = crearRegistroNuevo && _preguntarSiPagada && _yaPagada;
+      // El evento es de este documento: recién creado, o creado en un
+      // intento anterior que falló después (el reintento termina el trabajo).
+      final registroPropio =
+          crearRegistroNuevo ||
+          (!comoBorrador &&
+              _registroId == null &&
+              _registroCreadoEnIntento != null);
+      final registrarPago = registroPropio && _preguntarSiPagada && _yaPagada;
       if (crearRegistroNuevo) {
         registroId = await RegistroService.crear(
           widget.casaId,
@@ -1700,7 +1707,7 @@ class _RevisionDocumentoScreenState extends State<RevisionDocumentoScreen> {
       unawaited(AnalyticsService.firstDocumentUploaded());
       unawaited(AnalyticsService.documentConfirmed(comoBorrador: comoBorrador));
 
-      if (crearRegistroNuevo) {
+      if (registroPropio) {
         await RegistroService.actualizar(
           widget.casaId,
           _elementoId!,
