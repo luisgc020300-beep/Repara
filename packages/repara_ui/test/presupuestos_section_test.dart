@@ -141,6 +141,12 @@ void main() {
       expect(parsearPrecioLinea('1.234,50'), 1234.5);
     });
 
+    // BUG CONOCIDO (informe QA 2027-01-01, B-03): hoy devuelve 1.2.
+    test('punto como separador de miles sin decimales: 1.200 son 1200', () {
+      expect(parsearPrecioLinea('1.200'), 1200);
+      expect(parsearPrecioLinea('12.500 €'), 12500);
+    });
+
     test('vacío, texto o negativo no valen (ya no se guardan como 0 €)', () {
       expect(parsearPrecioLinea(''), isNull);
       expect(parsearPrecioLinea('   '), isNull);

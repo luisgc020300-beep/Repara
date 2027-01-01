@@ -774,4 +774,24 @@ void main() {
       expect(find.text('Todo al día'), findsOneWidget);
     });
   });
+
+  // BUG CONOCIDO (informe QA 2027-01-01, B-02): con el trabajo cerrado el
+  // servidor rechaza cualquier respuesta, así que no debe pedirse.
+  test('trabajo cerrado: no pide revisar un presupuesto ni un cambio', () {
+    for (final estado in [EstadoRegistro.pendientePago, EstadoRegistro.terminado]) {
+      final conPresupuesto = _queToca(
+        rol: RolEnTrabajo.propietario,
+        registro: _registro(estado: estado),
+        presupuestos: [_presupuesto(EstadoPresupuesto.enviado, 100)],
+      );
+      expect(conPresupuesto.accion, isNot(AccionQueToca.revisarPresupuesto));
+
+      final conCambio = _queToca(
+        rol: RolEnTrabajo.propietario,
+        registro: _registro(estado: estado, presupuesto: 100),
+        cambios: [_cambio(EstadoCambioAlcance.pendiente, 50)],
+      );
+      expect(conCambio.accion, isNot(AccionQueToca.revisarPresupuesto));
+    }
+  });
 }
