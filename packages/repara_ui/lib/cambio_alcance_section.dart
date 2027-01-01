@@ -38,6 +38,8 @@ import 'app_dialog.dart';
 import 'app_error.dart';
 import 'aviso_en_linea.dart';
 import 'package:repara_core/design_tokens.dart';
+import 'ficha_trabajo/revisar_hoja.dart'
+    show importeConSigno, textoNoSePuedeDeshacer;
 import 'importe_se_guardara.dart';
 import 'ios_list.dart';
 
@@ -195,6 +197,20 @@ class _CambioCardState extends State<CambioAlcanceCard> {
   };
 
   Future<void> _responder(BuildContext context, bool aprobar) async {
+    // Con confirmación, igual que la hoja «Revisar» (QA 2027-01-01, MB-06).
+    final importe = widget.cambio.importeAdicional;
+    final cuanto = importe == null ? '' : ' de ${importeConSigno(importe)}';
+    final confirmado = await AppDialog.confirm(
+      context,
+      title: aprobar
+          ? '¿Aceptar el cambio de presupuesto$cuanto?'
+          : '¿Rechazar el cambio de presupuesto$cuanto?',
+      message: textoNoSePuedeDeshacer,
+      cancelLabel: 'Volver',
+      confirmLabel: aprobar ? 'Sí, aceptar' : 'Sí, rechazar',
+      destructive: !aprobar,
+    );
+    if (!confirmado || !context.mounted) return;
     setState(() => _procesando = true);
     try {
       await CambioAlcanceService.responder(
