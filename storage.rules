@@ -16,35 +16,84 @@ service firebase.storage {
           request.auth.token.casaIds != null &&
           casaId in request.auth.token.casaIds;
     }
+    // Profesional asignado a un trabajo ACTIVO de esa casa (auditoría
+    // Firebase 2027-01-01): registrosProId solo lleva trabajos sin terminar
+    // (M2, tamaño de las claims) y casasPro las casas de esos trabajos
+    // (MB-16: antes el permiso de un registro valía para la misma carpeta en
+    // otra vivienda). Ver functions/claims.js.
     function esProfesionalDelRegistro(casaId, elementoId, registroId) {
       return request.auth != null &&
           request.auth.token.registrosProId != null &&
-          registroId in request.auth.token.registrosProId;
+          registroId in request.auth.token.registrosProId &&
+          request.auth.token.casasPro != null &&
+          casaId in request.auth.token.casasPro;
+    }
+    // MB-17: tope de tamaño para cualquier archivo de una vivienda.
+    function tamanoDocumentoValido() {
+      return request.resource.size < 25 * 1024 * 1024;
+    }
+    // El profesional solo CREA archivos nuevos (X3): nunca sobrescribe ni
+    // borra los del propietario. Si marca la autoría en los metadatos
+    // (subidoPor), tiene que ser la suya.
+    function autoriaProValida() {
+      return request.resource.metadata == null
+          || !('subidoPor' in request.resource.metadata)
+          || request.resource.metadata.subidoPor == request.auth.uid;
+    }
+    // Borrar un archivo propio (CEO, 2027-01-01): solo los que subió él,
+    // marcados con metadata.subidoPor == su uid al subirlos.
+    function subidoPorMi() {
+      return resource.metadata != null
+          && 'subidoPor' in resource.metadata
+          && resource.metadata.subidoPor == request.auth.uid;
+    }
+    // Fotos de perfil (MB-17): solo imágenes y como mucho 5 MB. Se admite
+    // application/octet-stream porque es lo que pone el SDK cuando no se
+    // indica el tipo; lo que se bloquea es servir HTML, SVG, etc. desde
+    // una URL pública.
+    function fotoPerfilValida() {
+      return request.resource.size < 5 * 1024 * 1024
+          && (request.resource.contentType.matches('image/(jpeg|png|webp|gif|heic|heif)')
+              || request.resource.contentType == 'application/octet-stream');
     }
 
     // Documentos generales de la casa (sin registro asociado) -- solo
     // miembros, igual que siempre.
     match /casas/{casaId}/documentos/generales/{allPaths=**} {
-      allow read, write: if isMember(casaId);
+      allow read, delete: if isMember(casaId);
+      allow create, update: if isMember(casaId) && tamanoDocumentoValido();
     }
 
     // Documentos ligados a un registro concreto -- además de los miembros,
     // el profesional asignado a ESE registro puede subir/leer aquí (nunca en
     // la carpeta "generales" de arriba, ni en la de otro registro).
+    // Miembros: todo. Profesional del trabajo: leer, crear archivos nuevos
+    // y borrar solo los suyos (X3 y petición del CEO del 2027-01-01).
     match /casas/{casaId}/documentos/porRegistro/{elementoId}/{registroId}/{allPaths=**} {
-      allow read, write: if isMember(casaId) || esProfesionalDelRegistro(casaId, elementoId, registroId);
+      allow read: if isMember(casaId) || esProfesionalDelRegistro(casaId, elementoId, registroId);
+      allow create: if tamanoDocumentoValido() && (isMember(casaId)
+          || (esProfesionalDelRegistro(casaId, elementoId, registroId) && autoriaProValida()));
+      allow update: if isMember(casaId) && tamanoDocumentoValido();
+      allow delete: if isMember(casaId)
+          || (esProfesionalDelRegistro(casaId, elementoId, registroId) && subidoPorMi());
     }
 
     // Fotos de ScopeGuard (cambios de alcance) -- mismo criterio: miembros
     // de la casa o el profesional de ese registro concreto.
     match /casas/{casaId}/elementos/{elementoId}/registros/{registroId}/cambiosAlcance/{allPaths=**} {
-      allow read, write: if isMember(casaId) || esProfesionalDelRegistro(casaId, elementoId, registroId);
+      allow read: if isMember(casaId) || esProfesionalDelRegistro(casaId, elementoId, registroId);
+      allow create: if tamanoDocumentoValido() && (isMember(casaId)
+          || (esProfesionalDelRegistro(casaId, elementoId, registroId) && autoriaProValida()));
+      allow update: if isMember(casaId) && tamanoDocumentoValido();
+      allow delete: if isMember(casaId)
+          || (esProfesionalDelRegistro(casaId, elementoId, registroId) && subidoPorMi());
     }
 
     // Resto de rutas de la casa (elementos, contactos, etc.) -- solo
     // miembros, comportamiento original.
     match /casas/{casaId}/{allPaths=**} {
-      allow read, write: if isMember(casaId);
+      allow read, delete: if isMember(casaId);
+      allow create, update: if isMember(casaId) && tamanoDocumentoValido();
     }
 
     // ── fotos de perfil (mejora de perfiles, noviembre 2026) ───────────────────
@@ -56,7 +105,8 @@ service firebase.storage {
     // archivos sueltos.
     match /users/{uid}/avatar/{allPaths=**} {
       allow read: if request.auth != null;
-      allow write: if request.auth != null && request.auth.uid == uid;
+      allow delete: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null && request.auth.uid == uid && fotoPerfilValida();
     }
 
     // Foto del perfil profesional público (ProfesionalService.actualizarPerfil)
@@ -76,7 +126,8 @@ service firebase.storage {
     // exacta que de verdad se usa.
     match /profesionales/{uid}/foto {
       allow read: if request.auth != null;
-      allow write: if request.auth != null && request.auth.uid == uid;
+      allow delete: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null && request.auth.uid == uid && fotoPerfilValida();
     }
   }
 }

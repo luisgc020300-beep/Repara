@@ -18,6 +18,7 @@ const finTrabajo = require('./finalizar_trabajo');
 const origenDocumento = require('./origen_documento');
 const limpiezaCuentas = require('./limpieza_cuentas');
 const { parsearInstanteCita, formatearFechaCita } = require('./fechas_cita');
+const { calcularClaims } = require('./claims');
 
 // Guard idempotente (noviembre 2026): en producción nunca hay una app por
 // defecto ya creada, así que esto sigue llamando a initializeApp() exacto
@@ -156,8 +157,18 @@ async function sincronizarClaimsUid(uid) {
     db.collectionGroup('registros').where('profesionalUid', '==', uid).get(),
   ]);
   const casaIds = casasSnap.docs.map((d) => d.id);
-  const registrosProId = registrosSnap.docs.map((d) => d.id);
-  await getAuth().setCustomUserClaims(uid, { casaIds, registrosProId });
+  // M2 / MB-16 (auditoría Firebase 2027-01-01): solo trabajos activos, con
+  // la casa aparte (casasPro) y recorte si no cabe -- ver claims.js.
+  const registrosPro = registrosSnap.docs.map((d) => ({
+    casaId: d.ref.parent.parent.parent.parent.id,
+    registroId: d.id,
+    estado: d.data().estado,
+  }));
+  const { claims, recortados } = calcularClaims(casaIds, registrosPro);
+  if (recortados > 0) {
+    console.warn(`sincronizarClaimsUid: ${uid} tiene ${recortados} trabajos activos que no caben en las claims`);
+  }
+  await getAuth().setCustomUserClaims(uid, claims);
   // Trabajos fantasma en Pro (prueba del CEO, 2026-12-09): limpia las refs
   // que quedaron huérfanas antes de que existiera
   // onRegistroProBorradoQuitaRef. Se reutiliza la consulta de arriba para

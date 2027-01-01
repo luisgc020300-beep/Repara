@@ -15,8 +15,9 @@ let env;
 const ARCHIVO = 'casas/casa/documentos/porRegistro/el/reg/comprobante.pdf';
 const como = (uid, claims = {}) => env.authenticatedContext(uid, claims).storage();
 const dueno = () => como('dueno', { casaIds: ['casa'] });
-const pro = () => como('pro', { registrosProId: ['reg'] });
-const otro = () => como('otro', { registrosProId: ['reg-otro'] });
+// casasPro: casas de los trabajos activos (MB-16, ver functions/claims.js).
+const pro = () => como('pro', { registrosProId: ['reg'], casasPro: ['casa'] });
+const otro = () => como('otro', { registrosProId: ['reg-otro'], casasPro: ['casa'] });
 
 before(async () => {
   env = await initializeTestEnvironment({
@@ -60,4 +61,47 @@ describe('tipo de archivo', () => {
   // FALLO conocido: MB-17
   it('DENY subir HTML como foto pública de perfil profesional', async () => assertFails(
     pro().ref('profesionales/pro/foto').putString('<script></script>', 'raw', { contentType: 'text/html' })));
+});
+
+describe('archivos que sube el profesional (CEO 2027-01-01: puede borrar los suyos)', () => {
+  const SUYO = 'casas/casa/documentos/porRegistro/el/reg/albaran-pro.pdf';
+  it('ALLOW Pro crea un archivo nuevo en su trabajo, marcado como suyo', async () => assertSucceeds(
+    pro().ref(SUYO).putString('x', 'raw', { customMetadata: { subidoPor: 'pro' } })));
+  it('DENY Pro marca un archivo como subido por otro', async () => assertFails(
+    pro().ref('casas/casa/documentos/porRegistro/el/reg/falso.pdf').putString('x', 'raw', { customMetadata: { subidoPor: 'dueno' } })));
+  it('ALLOW Pro borra un archivo que subió él', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.storage().ref(SUYO).putString('x', 'raw', { customMetadata: { subidoPor: 'pro' } });
+    });
+    await assertSucceeds(pro().ref(SUYO).delete());
+  });
+  it('DENY Pro sobrescribe su propio archivo (solo crea archivos nuevos)', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.storage().ref(SUYO).putString('x', 'raw', { customMetadata: { subidoPor: 'pro' } });
+    });
+    await assertFails(pro().ref(SUYO).putString('y', 'raw', { customMetadata: { subidoPor: 'pro' } }));
+  });
+  it('DENY otro profesional borra el archivo del Pro', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.storage().ref(SUYO).putString('x', 'raw', { customMetadata: { subidoPor: 'pro' } });
+    });
+    await assertFails(otro().ref(SUYO).delete());
+  });
+  it('ALLOW el dueño borra un archivo del Pro', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.storage().ref(SUYO).putString('x', 'raw', { customMetadata: { subidoPor: 'pro' } });
+    });
+    await assertSucceeds(dueno().ref(SUYO).delete());
+  });
+  it('DENY un Pro con claims antiguas (sin casasPro) ya no escribe', async () => assertFails(
+    como('pro', { registrosProId: ['reg'] }).ref('casas/casa/documentos/porRegistro/el/reg/y.pdf').putString('x', 'raw')));
+});
+
+describe('tipo y tamaño de las fotos de perfil (MB-17)', () => {
+  it('ALLOW foto de perfil profesional JPEG', async () => assertSucceeds(
+    pro().ref('profesionales/pro/foto').putString('x', 'raw', { contentType: 'image/jpeg' })));
+  it('DENY SVG como foto de perfil (puede llevar scripts)', async () => assertFails(
+    pro().ref('profesionales/pro/foto').putString('<svg/>', 'raw', { contentType: 'image/svg+xml' })));
+  it('DENY HTML como avatar de la cuenta', async () => assertFails(
+    dueno().ref('users/dueno/avatar/foto').putString('<p>', 'raw', { contentType: 'text/html' })));
 });
