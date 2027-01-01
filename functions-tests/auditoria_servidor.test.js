@@ -188,9 +188,11 @@ test('B-02: cerrar anula presupuestos enviados y en borrador y cambios pendiente
   assert.equal((await leerDoc(ids, 'presupuestos', borrador)).estado, 'cancelado');
   const c = await leerDoc(ids, 'cambiosAlcance', cambioId);
   assert.equal(c.estado, 'cancelado');
-  assert.equal(c.motivoCancelacion, 'Anulado al cerrar el trabajo');
+  assert.equal(c.motivoCancelacion, 'trabajo_cerrado');
   const h = await leerHistorial(ids.casaId, ids.elementoId, ids.registroId);
-  assert.equal(h.filter((e) => e.accion === 'cancelado').length, 3);
+  const anulados = h.filter((e) => e.accion === 'cancelado');
+  assert.equal(anulados.length, 3);
+  assert.ok(anulados.every((e) => e.motivo === 'Anulado al cerrar el trabajo'));
   const aviso = (await leerNotificaciones(pro.uid)).find((n) => n.tipo === 'trabajo_finalizado_profesional');
   assert.match(aviso.cuerpo, /anulado/);
 });
@@ -233,4 +235,19 @@ test('D-02: el segundo envío dice por qué no se puede', async () => {
   assert.equal(r.error?.status, 'FAILED_PRECONDITION');
   assert.match(r.error.message, /responder al presupuesto anterior/);
   assert.equal((await leerDoc(ids, 'presupuestos', otro)).estado, 'borrador');
+});
+
+test('D-01: corregir el coste de una compra terminada sin pagos no la reabre', async () => {
+  const { ids } = await escenario({ conProfesional: false, estado: 'terminado', extra: { coste: 100 } });
+  await regRef(ids).update({ coste: 150 });
+  await new Promise((r) => setTimeout(r, 4000));
+  assert.equal((await leer(ids)).estado, 'terminado');
+});
+
+test('D-01: subir el coste de un terminado con pagos lo deja pendiente de pago', async () => {
+  const { owner, ids } = await escenario({ conProfesional: false, estado: 'pendientePago', extra: { coste: 100 } });
+  assert.equal((await llamar('registrarPago', owner.idToken, { ...ids, importe: 100, fecha: Date.now() })).error, undefined);
+  assert.equal((await leer(ids)).estado, 'terminado');
+  await regRef(ids).update({ coste: 150 });
+  await esperarA(async () => (await leer(ids)).estado === 'pendientePago', { timeoutMs: 8000 });
 });

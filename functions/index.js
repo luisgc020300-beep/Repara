@@ -1048,7 +1048,7 @@ exports.quitarProfesionalTrabajo = onCall({ region: REGION }, async (request) =>
     if (yaEnvio) throw new HttpsError('failed-precondition', 'Este profesional ya ha enviado un presupuesto');
 
     const borradores = { docs: presupuestosSnap.docs.filter((d) => d.data().estado === 'borrador') };
-    anularDeProfesional(tx, regRef, borradores, cambiosSnap, profesionalUid, uid, MOTIVO_PROFESIONAL_QUITADO);
+    anularDeProfesional(tx, regRef, borradores, cambiosSnap, profesionalUid, uid, 'profesional_quitado', MOTIVO_PROFESIONAL_QUITADO);
     tx.update(regRef, { profesionalUid: FieldValue.delete(), profesionalNombre: FieldValue.delete() });
     registrarHistorial(regRef, {
       tx, actorUid: uid, actorNombre: nombreActorPropietario(casaSnap.data(), uid), entidad: 'registro', entidadId: registroId,
@@ -1739,7 +1739,7 @@ async function desasignarProfesionalDeTrabajosEnMarcha(uid) {
         tx.get(d.ref.collection('cambiosAlcance').where('estado', '==', 'pendiente')),
       ]);
       if (!snap.exists || snap.data().profesionalUid !== uid || !_ESTADOS_PREVIOS_VALIDOS.includes(snap.data().estado)) return;
-      anularDeProfesional(tx, d.ref, presupuestosSnap, cambiosSnap, uid, null, MOTIVO_CUENTA_PRO_ELIMINADA);
+      anularDeProfesional(tx, d.ref, presupuestosSnap, cambiosSnap, uid, null, 'cuenta_profesional_eliminada', MOTIVO_CUENTA_PRO_ELIMINADA);
       tx.update(d.ref, { profesionalUid: FieldValue.delete() });
       registrarHistorial(d.ref, {
         tx, actorUid: null, entidad: 'registro', entidadId: d.id, accion: 'profesionalCuentaEliminada',
@@ -1760,8 +1760,8 @@ async function desasignarProfesionalDeTrabajosEnMarcha(uid) {
 // presupuestos enviados/borrador y cambios pendientes CREADOS por
 // profesionalUid. Lo usan la baja de cuenta de Pro (X6) y
 // quitarProfesionalTrabajo.
-function anularDeProfesional(tx, regRef, presupuestosSnap, cambiosSnap, profesionalUid, actorUid, motivo) {
-  const cancelacion = { estado: 'cancelado', motivoCancelacion: motivo, fechaCancelacion: FieldValue.serverTimestamp() };
+function anularDeProfesional(tx, regRef, presupuestosSnap, cambiosSnap, profesionalUid, actorUid, codigoMotivo, motivo) {
+  const cancelacion = { estado: 'cancelado', motivoCancelacion: codigoMotivo, fechaCancelacion: FieldValue.serverTimestamp() };
   for (const p of presupuestosSnap.docs) {
     if (p.data().creadoPorUid !== profesionalUid) continue;
     tx.update(p.ref, cancelacion);
@@ -2869,6 +2869,10 @@ exports.onRegistroCosteCambiado = onDocumentWritten(
       if (!snap.exists) return null;
       const data = snap.data();
       if (data.estado !== 'terminado' && data.estado !== 'pendientePago') return null;
+      // Un terminado SIN ningún pago (p. ej. una compra registrada con su
+      // coste al crear el elemento) no se reabre al corregir el coste: ahí
+      // nadie está llevando los pagos en la app.
+      if (data.estado === 'terminado' && pagosSnap.empty) return null;
       const deuda = montoDebido(data);
       const totalPagado = redondear2(pagosSnap.docs.reduce((acc, d) => acc + (Number(d.data().importe) || 0), 0));
       const cubierto = deuda == null || redondear2(deuda - totalPagado) <= 0.01;
