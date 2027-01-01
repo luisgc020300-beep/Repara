@@ -2015,12 +2015,13 @@ exports.responderPresupuesto = onCall({ region: REGION }, async (request) => {
   // actualización. Todas las lecturas van antes que las escrituras (regla
   // de las transacciones de Firestore).
   const p = await db.runTransaction(async (tx) => {
-    const [registroSnap, snap, aceptadosSnap] = await Promise.all([
+    const [registroSnap, snap, aceptadosSnap, pagosSnap] = await Promise.all([
       tx.get(regRef),
       tx.get(ref),
       aceptar
         ? tx.get(regRef.collection('presupuestos').where('estado', '==', 'aceptado').limit(1))
         : Promise.resolve(null),
+      aceptar ? tx.get(regRef.collection('pagos')) : Promise.resolve(null),
     ]);
     if (!registroSnap.exists) throw new HttpsError('not-found', 'El registro no existe.');
     // Un registro ya cerrado no debe poder "reabrirse" en silencio al
@@ -2067,6 +2068,15 @@ exports.responderPresupuesto = onCall({ region: REGION }, async (request) => {
     // autoapruebe un presupuesto").
     if (presupuesto.creadoPorUid === uid) throw new HttpsError('permission-denied', 'No puedes aprobar tu propio presupuesto.');
     if (presupuesto.estado !== 'enviado') throw new HttpsError('failed-precondition', 'Este presupuesto no está pendiente de respuesta.');
+    // D-03 (auditoría QA dinero 2027-01-01): mismo control que las rebajas
+    // (comprobarRebajaPresupuesto) -- aceptar un presupuesto menor que lo
+    // ya adelantado dejaba un saldo negativo oculto y bloqueaba editar pagos.
+    if (aceptar) {
+      const totalPagado = redondear2(pagosSnap.docs.reduce((acc, d) => acc + (Number(d.data().importe) || 0), 0));
+      if (redondear2(presupuesto.total) + 0.01 < totalPagado) {
+        throw new HttpsError('failed-precondition', `Este presupuesto (${presupuesto.total.toFixed(2)} €) es menor que lo que ya has pagado (${totalPagado.toFixed(2)} €). Pide al profesional que lo revise.`);
+      }
+    }
 
     tx.update(ref, {
       estado: aceptar ? 'aceptado' : 'rechazado',
@@ -2074,7 +2084,13 @@ exports.responderPresupuesto = onCall({ region: REGION }, async (request) => {
       respondidoPorUid: uid,
     });
     if (aceptar) {
-      tx.update(regRef, { presupuesto: presupuesto.total, estado: 'presupuestado', presupuestoAceptadoId: presupuestoId });
+      // M1 (auditoría Firebase 2027-01-01): si el profesional ya ha dado el
+      // trabajo por terminado (pendienteConfirmacion), aceptar fija el
+      // importe pero NO toca el estado -- antes lo devolvía a
+      // 'presupuestado' y borraba en silencio su «Confirmar / Todavía no».
+      const cambiosRegistro = { presupuesto: presupuesto.total, presupuestoAceptadoId: presupuestoId };
+      if (estadoRegistro !== 'pendienteConfirmacion') cambiosRegistro.estado = 'presupuestado';
+      tx.update(regRef, cambiosRegistro);
     }
     registrarHistorial(regRef, {
       tx, actorUid: uid, entidad: 'presupuesto', entidadId: presupuestoId,
@@ -2905,6 +2921,66 @@ exports.eliminarElemento = onCall({ region: REGION }, async (request) => {
 // propietario siga funcionando. El propio registro (con su estado y fecha)
 // es ya el historial -- no hace falta crear un evento aparte.
 // =============================================================================
+// -----------------------------------------------------------------------------
+// B-02 (auditoría QA 2027-01-01): regla única de «cerrar con cosas de dinero
+// sin responder». Antes, finalizar con un presupuesto enviado o un cambio de
+// alcance pendiente los dejaba en «Revisar» para siempre: responder daba
+// error (trabajo cerrado) y el profesional tampoco podía cancelarlos.
+//
+// Regla: CERRAR el trabajo (el propietario lo finaliza directamente o
+// confirma el «Terminar trabajo» del profesional) ANULA lo que siga sin
+// responder -- presupuestos enviados o en borrador y cambios pendientes
+// pasan a 'cancelado' (estado que ya conocen las dos apps) con
+// motivoCancelacion 'trabajo_cerrado', con su evento en el historial, y el
+// aviso de cierre lo dice. Igual para los dos lados: el «Terminar» del
+// profesional no cierra nada por sí solo (deja pendienteConfirmacion);
+// mientras tanto el propietario aún puede responder al presupuesto (M1:
+// fija el importe sin deshacer la finalización) o pulsar «Todavía no». Los
+// cambios de alcance ya estaban bloqueados en pendienteConfirmacion.
+// Se eligió anular y no bloquear el cierre porque bloquear dejaría al
+// propietario sin poder cerrar un trabajo hecho por culpa de un papel que
+// solo el profesional puede retirar.
+// -----------------------------------------------------------------------------
+function leerPendientesDeDinero(tx, regRef) {
+  return Promise.all([
+    tx.get(regRef.collection('presupuestos').where('estado', 'in', ['enviado', 'borrador'])),
+    tx.get(regRef.collection('cambiosAlcance').where('estado', '==', 'pendiente')),
+  ]);
+}
+
+function anularPendientesAlCerrar(tx, regRef, [presupuestosSnap, cambiosSnap], actorUid) {
+  const cancelacion = { estado: 'cancelado', motivoCancelacion: 'trabajo_cerrado', fechaCancelacion: FieldValue.serverTimestamp() };
+  let presupuestos = 0;
+  for (const d of presupuestosSnap.docs) {
+    const p = d.data();
+    tx.update(d.ref, cancelacion);
+    registrarHistorial(regRef, {
+      tx, actorUid, entidad: 'presupuesto', entidadId: d.id, accion: 'cancelado',
+      estadoAnterior: p.estado, estadoNuevo: 'cancelado', importe: p.total ?? null, version: p.version ?? null,
+      motivo: 'trabajo_cerrado',
+    });
+    if (p.estado === 'enviado') presupuestos += 1;
+  }
+  for (const d of cambiosSnap.docs) {
+    const c = d.data();
+    tx.update(d.ref, cancelacion);
+    registrarHistorial(regRef, {
+      tx, actorUid, entidad: 'cambioAlcance', entidadId: d.id, accion: 'cancelado',
+      estadoAnterior: 'pendiente', estadoNuevo: 'cancelado', importe: c.importeAdicional ?? null, motivo: 'trabajo_cerrado',
+    });
+  }
+  return { presupuestos, cambios: cambiosSnap.size };
+}
+
+function textoPendientesAnulados(anulados) {
+  const partes = [];
+  if (anulados?.presupuestos) partes.push(anulados.presupuestos === 1 ? '1 presupuesto' : `${anulados.presupuestos} presupuestos`);
+  if (anulados?.cambios) partes.push(anulados.cambios === 1 ? '1 cambio de presupuesto' : `${anulados.cambios} cambios de presupuesto`);
+  if (partes.length === 0) return '';
+  const total = (anulados.presupuestos || 0) + (anulados.cambios || 0);
+  return ` Al cerrarlo se ${total === 1 ? 'ha anulado' : 'han anulado'} ${partes.join(' y ')} sin responder.`;
+}
+
 exports.finalizarTrabajoPropietario = onCall({ region: REGION }, async (request) => {
   if (!request.auth) throw new HttpsError('unauthenticated', 'Debes estar autenticado.');
   const uid = request.auth.uid;
@@ -2918,12 +2994,17 @@ exports.finalizarTrabajoPropietario = onCall({ region: REGION }, async (request)
   // podía pasar la comprobación de estado las dos veces antes de que
   // ninguna hubiera escrito.
   const registro = await db.runTransaction(async (tx) => {
-    const [snap, pagosSnap] = await Promise.all([tx.get(regRef), tx.get(regRef.collection('pagos'))]);
+    const [snap, pagosSnap, pendientesSnaps] = await Promise.all([
+      tx.get(regRef), tx.get(regRef.collection('pagos')), leerPendientesDeDinero(tx, regRef),
+    ]);
     if (!snap.exists) throw new HttpsError('not-found', 'El registro no existe.');
     const data = snap.data();
     if (data.estado === 'terminado' || data.estado === 'archivado' || data.estado === 'pendientePago') {
       throw new HttpsError('failed-precondition', 'Este registro ya estaba finalizado.');
     }
+    // B-02 (auditoría QA 2027-01-01): cerrar el trabajo anula lo que siga
+    // sin responder -- ver anularPendientesAlCerrar.
+    const anulados = anularPendientesAlCerrar(tx, regRef, pendientesSnaps, uid);
     // Confirma tanto si el propietario lo cierra directamente como si está
     // confirmando que el profesional de verdad ha terminado (modelo de dos
     // pasos). "Terminado" exige además que coste/presupuesto esté cubierto
@@ -2943,15 +3024,16 @@ exports.finalizarTrabajoPropietario = onCall({ region: REGION }, async (request)
       tx, actorUid: uid, entidad: 'registro', entidadId: registroId, accion: 'confirmado',
       estadoAnterior: data.estado, estadoNuevo: cubierto ? 'terminado' : 'pendientePago',
     });
-    return { ...data, cubierto };
+    return { ...data, cubierto, anulados };
   });
+  const textoAnulados = textoPendientesAnulados(registro.anulados);
 
   // Avisa al resto de la casa (si hay más de un miembro), nunca a quien
   // acaba de finalizarlo.
   const casaSnap = await db.collection('casas').doc(casaId).get();
-  const mensaje = registro.cubierto
+  const mensaje = (registro.cubierto
     ? `"${registro.titulo}" se ha marcado como terminado.`
-    : `"${registro.titulo}" está confirmado, pero todavía falta cobrarlo del todo.`;
+    : `"${registro.titulo}" está confirmado, pero todavía falta cobrarlo del todo.`) + textoAnulados;
   for (const memberUid of casaSnap.data().members || []) {
     if (memberUid === uid) continue;
     await crearNotificacion(memberUid, 'trabajo_finalizado',
@@ -2964,9 +3046,9 @@ exports.finalizarTrabajoPropietario = onCall({ region: REGION }, async (request)
   if (registro.profesionalUid && registro.profesionalUid !== uid) {
     await crearNotificacion(registro.profesionalUid, 'trabajo_finalizado_profesional',
       'Trabajo confirmado por el cliente',
-      registro.cubierto
+      (registro.cubierto
         ? `Tu cliente ha confirmado "${registro.titulo}" como terminado.`
-        : `Tu cliente ha confirmado "${registro.titulo}". Queda pendiente el cobro.`,
+        : `Tu cliente ha confirmado "${registro.titulo}". Queda pendiente el cobro.`) + textoAnulados,
       { casaId, elementoId, registroId });
   }
   return { ok: true };
