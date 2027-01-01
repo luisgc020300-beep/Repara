@@ -167,10 +167,11 @@ service cloud.firestore {
       // nulo la regla de abajo daba error (denegado) y el botón «Valorar»
       // no se actualizaba. Leer un id que termina en el propio uid y no
       // existe no revela nada de nadie.
-      allow read: if isAuth() && (
-          (resource == null && valId.matches('^[^_]+_' + request.auth.uid + '$')) ||
-          (resource != null &&
-           (resource.data.propietarioUid == request.auth.uid || resource.data.profesionalUid == request.auth.uid)));
+      // Regla aparte (solo get), para no tocar la de las consultas.
+      allow get: if isAuth() && resource == null
+          && valId.matches('^[^_]+_' + request.auth.uid + '$');
+      allow read: if isAuth() &&
+          (resource.data.propietarioUid == request.auth.uid || resource.data.profesionalUid == request.auth.uid);
       allow write: if false;
     }
 
