@@ -393,7 +393,9 @@ class RegistroDetailScreen extends StatelessWidget {
                 color: context.colors.inkMuted,
               ),
               const SizedBox(width: 10),
-              Text('Editar ${palabraEvento(registro)}'),
+              // Flexible: con letra grande el texto pasa a dos líneas en vez
+              // de desbordar el menú (ancho máximo 256).
+              Flexible(child: Text('Editar ${palabraEvento(registro)}', maxLines: 2, overflow: TextOverflow.ellipsis)),
             ],
           ),
         ),
@@ -412,7 +414,9 @@ class RegistroDetailScreen extends StatelessWidget {
                   color: context.colors.inkMuted,
                 ),
                 const SizedBox(width: 10),
-                const Text('Repetir mantenimiento'),
+                // Flexible: con letra grande el texto pasa a dos líneas en vez
+                // de desbordar el menú (ancho máximo 256).
+                Flexible(child: Text('Repetir mantenimiento', maxLines: 2, overflow: TextOverflow.ellipsis)),
               ],
             ),
           ),
@@ -432,7 +436,9 @@ class RegistroDetailScreen extends StatelessWidget {
                   color: context.colors.inkMuted,
                 ),
                 const SizedBox(width: 10),
-                Text('Eliminar ${palabraEvento(registro)}'),
+                // Flexible: con letra grande el texto pasa a dos líneas en vez
+                // de desbordar el menú (ancho máximo 256).
+                Flexible(child: Text('Eliminar ${palabraEvento(registro)}', maxLines: 2, overflow: TextOverflow.ellipsis)),
               ],
             ),
           ),
