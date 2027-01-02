@@ -9,6 +9,12 @@ import 'package:repara_core/cita_service.dart';
 import 'package:repara_core/stream_sharing.dart';
 
 void main() {
+  // El Firestore falso tiene que existir ANTES de crear cualquier
+  // FieldValue (los primeros tests crean FieldValue.delete()): si no, la
+  // fábrica de FieldValue queda en la de method channel y luego
+  // fake_cloud_firestore no acepta el serverTimestamp de crearPropia.
+  setUpAll(FakeFirebaseFirestore.new);
+
   test('editar sin hora de fin, descripción ni trabajo los borra', () {
     final datos = CitaService.datosParaActualizarCita(
       Cita(id: 'c1', titulo: 'Visita', fecha: DateTime(2027, 1, 10, 9)),
