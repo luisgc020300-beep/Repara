@@ -305,3 +305,28 @@ test('11. cancelar y aceptar a la vez nunca deja un estado inconsistente', async
     }
   }
 });
+
+// CEO, 2027-01-02: la ficha de un evento simple también ofrece invitar al
+// profesional que lo hizo. Al aceptar, pasa a ser un trabajo con
+// profesional (y ya no se puede borrar como un evento simple).
+test('12. aceptar una invitación sobre un evento simple lo convierte en trabajo con profesional', async () => {
+  const owner = await crearUsuario();
+  const pro = await crearUsuario();
+  await marcarComoProfesional(pro.uid);
+  const { casaId, elementoId, registroId } = await sembrarRegistro({ ownerUid: owner.uid, estado: 'enCurso' });
+  await db.collection('casas').doc(casaId).collection('elementos').doc(elementoId)
+    .collection('registros').doc(registroId).update({ esConProfesional: false });
+  const { result } = await llamar('invitarProfesional', owner.idToken, {
+    casaId, elementoId, registroId, emailProfesional: pro.email,
+  });
+  const { error } = await llamar('responderInvitacion', pro.idToken, {
+    invitacionId: result.invitacionId, aceptar: true,
+  });
+  assert.equal(error, undefined);
+
+  const registro = await leerRegistro(casaId, elementoId, registroId);
+  assert.equal(registro.profesionalUid, pro.uid);
+  assert.equal(registro.esConProfesional, true);
+  const borrar = await llamar('eliminarRegistro', owner.idToken, { casaId, elementoId, registroId });
+  assert.equal(borrar.error?.status, 'FAILED_PRECONDITION');
+});

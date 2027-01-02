@@ -921,8 +921,13 @@ exports.responderInvitacion = onCall({ region: REGION }, async (request) => {
     tx.update(invitacionRef, { estado: aceptar ? 'aceptada' : 'rechazada' });
 
     if (aceptar) {
+      // esConProfesional: true (CEO, 2027-01-02): desde la ficha de un
+      // evento simple también se puede invitar al profesional que lo hizo;
+      // al aceptar pasa a ser un trabajo con profesional, con sus mismas
+      // protecciones (no se borra, cuenta en pendientes...).
       tx.update(regRef, {
         profesionalUid: uid,
+        esConProfesional: true,
         ...(nombreProfesional ? { profesionalNombre: nombreProfesional } : {}),
       });
       tx.set(db.collection('users').doc(uid), {
