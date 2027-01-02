@@ -4675,7 +4675,9 @@ exports.enviarRecordatorios = onSchedule({ region: REGION, schedule: 'every 30 m
   const ahoraMs = Date.now();
   await Promise.all([
     recordarCitasProximas(ahoraMs),
-    recordarCitasPropias(ahoraMs),
+    // Sin el índice (propia, fecha) desplegado, la consulta falla: que no
+    // tumbe el resto de recordatorios.
+    recordarCitasPropias(ahoraMs).catch((e) => console.error('recordarCitasPropias', e)),
     recordarPresupuestosSinRespuesta(ahoraMs),
     recordarGarantiasProximas(ahoraMs),
     recordarMantenimientoPendiente(ahoraMs),
@@ -4689,7 +4691,9 @@ exports.enviarRecordatorios = onSchedule({ region: REGION, schedule: 'every 30 m
 exports._enviarRecordatoriosParaTests = async (ahoraMs) => {
   await Promise.all([
     recordarCitasProximas(ahoraMs),
-    recordarCitasPropias(ahoraMs),
+    // Sin el índice (propia, fecha) desplegado, la consulta falla: que no
+    // tumbe el resto de recordatorios.
+    recordarCitasPropias(ahoraMs).catch((e) => console.error('recordarCitasPropias', e)),
     recordarPresupuestosSinRespuesta(ahoraMs),
     recordarGarantiasProximas(ahoraMs),
     recordarMantenimientoPendiente(ahoraMs),
