@@ -491,7 +491,7 @@ class _FilaFundadorState extends State<_FilaFundador> {
               title: 'Fundador',
               subtitle: yaEs
                   ? 'Ya eres Fundador'
-                  : 'PDF completo, varias viviendas e IA sin límite',
+                  : 'PDF completo, varias viviendas e IA sin el límite diario',
               onTap: () =>
                   abrirHazteFundador(context, origen: OrigenFundador.ajustes),
             ),

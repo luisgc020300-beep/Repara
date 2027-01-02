@@ -5,9 +5,9 @@
 // PDF completo, crear una segunda vivienda, el límite diario de IA y la
 // fila «Fundador» de Ajustes. En iOS solo informa: no hay App Store.
 //
-// El precio sale siempre de Google Play (nunca escrito en el código). Antes
-// de pagar hay que marcar la casilla de entrega inmediata y pérdida del
-// derecho de desistimiento (contenido digital, Términos §7).
+// El precio sale siempre de Google Play (nunca escrito en el código). Sin
+// casilla de renuncia al desistimiento: el CEO eligió (2027-01-02) una
+// garantía de 14 días con devolución de los 19 € (Términos §7.5).
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -22,25 +22,25 @@ import '../services/fundador_service.dart';
 enum OrigenFundador { dossierPdf, segundaVivienda, limiteIA, ajustes }
 
 const textoFundadorTitulo = 'Fundador de Repara Hogar';
-const textoFundadorSubtitulo = 'Un pago único. Tuyo para siempre.';
+const textoFundadorSubtitulo = 'Un pago único. Sin suscripción.';
 const textoFundadorBeneficioPdf = 'Exporta el dossier PDF completo de tu vivienda';
 const textoFundadorBeneficioPdfDetalle =
     'El resumen en pantalla y «Compartir resumen» siguen siendo gratis.';
 const textoFundadorBeneficioViviendas = 'Más de una vivienda';
 const textoFundadorBeneficioViviendasDetalle =
     'La casa de la playa, la del pueblo o el piso que alquilas.';
-const textoFundadorBeneficioIA = 'IA sin límite diario';
+const textoFundadorBeneficioIA = 'IA sin el límite diario';
 const textoFundadorBeneficioIADetalle =
-    'Escanea facturas y garantías y pide sugerencias sin tope.';
-const textoFundadorPrecioFijo = 'Precio fijo para siempre.';
-const textoFundadorCasilla =
-    'Quiero que Fundador se active al momento y acepto que, al ser '
-    'contenido digital que se entrega de inmediato, pierdo el derecho de '
-    'desistimiento de 14 días.';
-const textoFundadorErrorCasilla = 'Marca la casilla para continuar.';
+    'Escanea facturas y garantías y pide sugerencias sin el límite diario '
+    'de la cuenta gratuita (uso razonable).';
+const textoFundadorPrecioFijo = 'Sin más pagos mientras exista Repara Hogar.';
+const textoFundadorGarantia =
+    'Garantía de 14 días: si no te convence, te devolvemos los 19 €. '
+    'Escríbenos a ayudaycontactorepara@gmail.com.';
 const textoFundadorLegal =
     'Compra única, no es una suscripción: no se renueva ni se vuelve a '
-    'cobrar. El pago lo gestiona Google Play.';
+    'cobrar. Vende Luis Gómez Cortés; cobra Google Play (IVA incluido). '
+    'Condiciones en los Términos de uso (apartado 7).';
 const textoFundadorRestaurar = 'Restaurar compra';
 const textoFundadorSoloAndroid = 'Disponible en Android';
 const textoFundadorSoloAndroidDetalle =
@@ -62,7 +62,7 @@ String? _fraseOrigen(OrigenFundador? origen) => switch (origen) {
   OrigenFundador.segundaVivienda =>
     'Para tener más de una vivienda, hazte Fundador.',
   OrigenFundador.limiteIA =>
-    'Has llegado al límite diario de IA. Con Fundador no hay límite.',
+    'Has llegado al límite diario de IA. Con Fundador no tienes ese límite.',
   OrigenFundador.ajustes || null => null,
 };
 
@@ -104,9 +104,6 @@ class _HazteFundadorScreenState extends State<HazteFundadorScreen> {
       widget.plazas ?? FundadorService.streamPlazas();
   late final bool _seVende = widget.seVende ?? fundadorSeVendeAqui;
 
-  bool _aceptado = false;
-  bool _errorCasilla = false;
-
   @override
   void initState() {
     super.initState();
@@ -124,14 +121,6 @@ class _HazteFundadorScreenState extends State<HazteFundadorScreen> {
 
   void _alCambiarCompra() {
     if (mounted) setState(() {});
-  }
-
-  Future<void> _comprar() async {
-    if (!_aceptado) {
-      setState(() => _errorCasilla = true);
-      return;
-    }
-    await _compra.comprar();
   }
 
   @override
@@ -349,7 +338,9 @@ class _HazteFundadorScreenState extends State<HazteFundadorScreen> {
         width: double.infinity,
         child: FilledButton(
           key: const Key('fundadorComprar'),
-          onPressed: producto == null || agotadas || ocupada ? null : _comprar,
+          onPressed: producto == null || agotadas || ocupada
+              ? null
+              : _compra.comprar,
           child: ocupada
               ? const SizedBox(
                   width: 20,
@@ -368,19 +359,8 @@ class _HazteFundadorScreenState extends State<HazteFundadorScreen> {
     return [
       if (aviso != null) aviso,
       if (!agotadas) ...[
-        _casilla(context),
-        if (_errorCasilla && !_aceptado)
-          Padding(
-            padding: const EdgeInsets.only(left: 48, bottom: ReparaSpace.s2),
-            child: Text(
-              textoFundadorErrorCasilla,
-              key: const Key('fundadorErrorCasilla'),
-              style: Theme.of(
-                context,
-              ).textTheme.bodySmall?.copyWith(color: context.colors.errorText),
-            ),
-          ),
-        const SizedBox(height: ReparaSpace.s2),
+        _garantia(context),
+        const SizedBox(height: ReparaSpace.s4),
         botonComprar,
       ],
       const SizedBox(height: ReparaSpace.s2),
@@ -410,39 +390,35 @@ class _HazteFundadorScreenState extends State<HazteFundadorScreen> {
     ];
   }
 
-  Widget _casilla(BuildContext context) => Row(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Checkbox(
-        key: const Key('fundadorCasilla'),
-        value: _aceptado,
-        onChanged: (v) => setState(() {
-          _aceptado = v ?? false;
-          if (_aceptado) _errorCasilla = false;
-        }),
-      ),
-      Expanded(
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () => setState(() {
-            _aceptado = !_aceptado;
-            if (_aceptado) _errorCasilla = false;
-          }),
-          child: Padding(
-            padding: const EdgeInsets.only(top: ReparaSpace.s3),
-            child: Text(
-              textoFundadorCasilla,
-              style: Theme.of(context).textTheme.bodyMedium,
-            ),
+  Widget _garantia(BuildContext context) => Container(
+    key: const Key('fundadorGarantia'),
+    padding: const EdgeInsets.all(ReparaSpace.s3),
+    decoration: BoxDecoration(
+      color: context.colors.brandTint,
+      borderRadius: BorderRadius.circular(ReparaRadius.md),
+    ),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(
+          Icons.verified_user_outlined,
+          color: context.colors.brandStrong,
+          size: 22,
+        ),
+        const SizedBox(width: ReparaSpace.s3),
+        Expanded(
+          child: Text(
+            textoFundadorGarantia,
+            style: Theme.of(context).textTheme.bodyMedium,
           ),
         ),
-      ),
-    ],
+      ],
+    ),
   );
 }
 
 /// Límite diario de IA en Hogar: el aviso de siempre con la acción «Hazte
-/// Fundador» (IA sin límite). Se llama una vez desde main.dart; Pro nunca lo
+/// Fundador» (IA sin el límite diario). Se llama una vez desde main.dart; Pro nunca lo
 /// configura (ver repara_ui/limite_ia.dart).
 void configurarOfertaFundadorLimiteIA() {
   LimiteIA.alAlcanzar = (context, mensaje) {

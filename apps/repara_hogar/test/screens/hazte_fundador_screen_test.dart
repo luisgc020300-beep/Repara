@@ -1,7 +1,7 @@
 // test/screens/hazte_fundador_screen_test.dart
 //
-// «Hazte Fundador» (CEO, 2027-01-02) con una tienda falsa: textos, casilla
-// obligatoria antes de pagar, iOS sin venta, restaurar y las respuestas del
+// «Hazte Fundador» (CEO, 2027-01-02) con una tienda falsa: textos, garantía
+// de 14 días (sin casilla de renuncia), iOS sin venta, restaurar y las respuestas del
 // servidor. La verificación real con Google Play y las plazas están en
 // functions-tests/fundador.test.js.
 import 'dart:async';
@@ -122,26 +122,21 @@ void main() {
     expect(find.text(textoFundadorBeneficioIA), findsOneWidget);
     expect(find.text('Solo 20 plazas · quedan 7'), findsOneWidget);
     expect(find.text('Comprar por 19,00 €'), findsOneWidget);
-    expect(find.text(textoFundadorCasilla), findsOneWidget);
+    expect(find.text(textoFundadorGarantia), findsOneWidget);
     expect(find.text(textoFundadorLegal), findsOneWidget);
     expect(find.text('Términos de uso'), findsOneWidget);
     expect(find.text('Política de privacidad'), findsOneWidget);
     expect(find.text(textoFundadorRestaurar), findsOneWidget);
-    // La casilla empieza sin marcar.
-    expect(tester.widget<Checkbox>(find.byKey(const Key('fundadorCasilla'))).value, isFalse);
+    // Garantía en vez de casilla de renuncia al desistimiento (CEO, 2027-01-02).
+    expect(find.byType(Checkbox), findsNothing);
+    expect(find.textContaining('desistimiento'), findsNothing);
+    // Nada de promesas que choquen con el uso razonable o el aviso de cierre.
+    expect(find.textContaining('para siempre'), findsNothing);
+    expect(find.textContaining('sin tope'), findsNothing);
   });
 
-  testWidgets('sin marcar la casilla no se lanza la compra; marcada, sí', (tester) async {
+  testWidgets('el botón lanza la compra directamente, sin casilla previa', (tester) async {
     await abrir(tester);
-
-    await tester.tap(find.byKey(const Key('fundadorComprar')));
-    await tester.pumpAndSettle();
-    expect(tienda.comprasLanzadas, 0);
-    expect(find.text(textoFundadorErrorCasilla), findsOneWidget);
-
-    await tester.tap(find.byKey(const Key('fundadorCasilla')));
-    await tester.pumpAndSettle();
-    expect(find.text(textoFundadorErrorCasilla), findsNothing);
 
     await tester.tap(find.byKey(const Key('fundadorComprar')));
     // Sin pumpAndSettle: mientras espera a Google Play gira un indicador.
@@ -152,8 +147,6 @@ void main() {
 
   testWidgets('compra completa: verifica el token, la completa y avisa', (tester) async {
     await abrir(tester);
-    await tester.tap(find.byKey(const Key('fundadorCasilla')));
-    await tester.pump();
     await tester.tap(find.byKey(const Key('fundadorComprar')));
     await tester.pump();
     await tester.pump();
@@ -171,8 +164,6 @@ void main() {
   ) async {
     respuestaServidor = (_) async => 'agotado';
     await abrir(tester);
-    await tester.tap(find.byKey(const Key('fundadorCasilla')));
-    await tester.pump();
     await tester.tap(find.byKey(const Key('fundadorComprar')));
     await tester.pump();
     await tester.pump();
@@ -189,8 +180,6 @@ void main() {
   ) async {
     plazasAlComprar = const PlazasFundador(total: 20, vendidas: 20);
     await abrir(tester);
-    await tester.tap(find.byKey(const Key('fundadorCasilla')));
-    await tester.pump();
     await tester.tap(find.byKey(const Key('fundadorComprar')));
     await tester.pumpAndSettle();
 
@@ -203,7 +192,7 @@ void main() {
 
     expect(find.text(textoFundadorAgotado), findsOneWidget);
     expect(find.byKey(const Key('fundadorComprar')), findsNothing);
-    expect(find.byKey(const Key('fundadorCasilla')), findsNothing);
+    expect(find.byKey(const Key('fundadorGarantia')), findsNothing);
   });
 
   testWidgets('restaurar: pide las compras a Play y activa la que llega', (tester) async {
@@ -262,7 +251,7 @@ void main() {
 
     expect(find.text(textoFundadorSoloAndroid), findsOneWidget);
     expect(find.byKey(const Key('fundadorComprar')), findsNothing);
-    expect(find.byKey(const Key('fundadorCasilla')), findsNothing);
+    expect(find.byKey(const Key('fundadorGarantia')), findsNothing);
     expect(find.byKey(const Key('fundadorRestaurar')), findsNothing);
     expect(find.textContaining('Comprar por'), findsNothing);
   });
