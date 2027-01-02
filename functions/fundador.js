@@ -2,8 +2,9 @@
 //
 // «Fundador de Repara Hogar» (CEO, 2027-01-02; modelo de cobro decidido el
 // 2026-12-01): compra única de 19 € con Google Play Billing, solo en Hogar,
-// 20 plazas. Incluye para siempre: exportar el dossier PDF completo, más de
-// una vivienda e IA sin límite diario.
+// 20 plazas. Incluye, sin más pagos mientras exista Repara Hogar: exportar
+// el dossier PDF completo, más de una vivienda e IA sin el límite diario
+// (uso razonable, Términos §7).
 //
 // Aquí vive la lógica del servidor, con las dependencias inyectadas (db,
 // FieldValue, HttpsError y el cliente de Google Play) para poder probarla
@@ -22,6 +23,16 @@
 // 4. Solo DESPUÉS de tener la plaza se confirma la compra en Play
 //    (purchases.products.acknowledge). Si no quedan plazas NO se confirma:
 //    Google reembolsa solo las compras sin confirmar a los 3 días.
+//
+// Reembolsos (garantía de 14 días, CEO 2027-01-02; también reembolsos de
+// Google y contracargos): la marca se quita sola, sin callable de admin.
+// - Al verificar (comprar o «Restaurar compra»), si Google devuelve la
+//   compra cancelada o reembolsada (purchaseState 1) y ya estaba
+//   registrada, se revoca.
+// - Cada día, revisarReembolsosFundador lee la Voided Purchases API (una
+//   sola llamada para todas las compras anuladas de los últimos 29 días) y
+//   revoca las que estén en comprasFundador. Se cruza por el hash del token,
+//   así que seguimos sin guardar el token en claro.
 
 const crypto = require('crypto');
 
@@ -29,6 +40,8 @@ const PRODUCTO_FUNDADOR = 'fundador_hogar';
 const PAQUETE_HOGAR = 'com.riskrunner.repara.repara_hogar';
 const PLAZAS_POR_DEFECTO = 20;
 const SCOPE_ANDROIDPUBLISHER = 'https://www.googleapis.com/auth/androidpublisher';
+// La Voided Purchases API no admite un startTime de más de 30 días atrás.
+const VENTANA_ANULADAS_MS = 29 * 24 * 60 * 60 * 1000;
 
 function hashToken(purchaseToken) {
   return crypto.createHash('sha256').update(purchaseToken).digest('hex');
@@ -41,7 +54,8 @@ function esEmulador() {
 /**
  * Modo de pruebas: un token que empieza por «test-» se acepta sin llamar a
  * Google, SOLO en el emulador. En producción un token así se manda a Google
- * como cualquier otro (y Google lo rechaza).
+ * como cualquier otro (y Google lo rechaza). «test-refund-…» simula una
+ * compra reembolsada (purchaseState 1).
  */
 function esTokenDePrueba(purchaseToken) {
   return esEmulador() && purchaseToken.startsWith('test-');
@@ -89,14 +103,34 @@ const clientePlay = {
     });
     if (!res.ok) throw new Error(`purchases.products.acknowledge: HTTP ${res.status}`);
   },
+  // Compras de productos integrados anuladas (reembolso, contracargo o
+  // cancelación) desde startTimeMs: [{purchaseToken, orderId,
+  // voidedTimeMillis, voidedSource, voidedReason}]. Requiere el permiso «Ver
+  // información financiera» de la cuenta de servicio en Play Console.
+  async anuladas(startTimeMs) {
+    const anuladas = [];
+    let pagina = null;
+    do {
+      const url = 'https://androidpublisher.googleapis.com/androidpublisher/v3/applications/'
+          + `${PAQUETE_HOGAR}/purchases/voidedpurchases?type=0&maxResults=1000`
+          + `&startTime=${Math.floor(startTimeMs)}`
+          + (pagina ? `&token=${encodeURIComponent(pagina)}` : '');
+      const res = await fetch(url, { headers: { authorization: `Bearer ${await tokenDeAcceso()}` } });
+      if (!res.ok) throw new Error(`purchases.voidedpurchases.list: HTTP ${res.status}`);
+      const body = await res.json();
+      anuladas.push(...(body.voidedPurchases || []));
+      pagina = body.tokenPagination?.nextPageToken || null;
+    } while (pagina);
+    return anuladas;
+  },
 };
 
-// Compra simulada para los tokens «test-» del emulador: siempre comprada y
-// sin confirmar; confirmar no hace nada.
+// Compra simulada para los tokens «test-» del emulador: comprada y sin
+// confirmar («test-refund-…»: reembolsada); confirmar no hace nada.
 const clientePrueba = {
   async obtener(productId, purchaseToken) {
     return {
-      purchaseState: 0,
+      purchaseState: purchaseToken.startsWith('test-refund-') ? 1 : 0,
       acknowledgementState: 0,
       orderId: `TEST.${hashToken(purchaseToken).slice(0, 12)}`,
       purchaseType: 0,
@@ -140,11 +174,13 @@ async function verificarCompraFundador({ db, FieldValue, HttpsError, play = clie
   }
   if (!compra) throw new HttpsError('not-found', 'Google Play no reconoce esta compra.');
   if (compra.purchaseState === 2) return { estado: 'pendiente' };
+  const tokenHash = hashToken(purchaseToken);
   if (compra.purchaseState !== 0) {
+    // Reembolsada o cancelada: si ya la teníamos registrada, se revoca.
+    await revocarCompraFundador({ db, FieldValue }, tokenHash, { origen: 'verificacion' });
     throw new HttpsError('failed-precondition', 'Esta compra está cancelada o reembolsada.');
   }
 
-  const tokenHash = hashToken(purchaseToken);
   const compraRef = db.collection('comprasFundador').doc(tokenHash);
   const userRef = db.collection('users').doc(uid);
   const configRef = db.collection('config').doc('fundador');
@@ -162,6 +198,9 @@ async function verificarCompraFundador({ db, FieldValue, HttpsError, play = clie
     };
 
     if (compraSnap.exists) {
+      if (compraSnap.data().revocada) {
+        throw new HttpsError('failed-precondition', 'Esta compra está cancelada o reembolsada.');
+      }
       const duenoUid = compraSnap.data().uid;
       if (duenoUid && duenoUid !== uid) {
         throw new HttpsError('already-exists', 'Esta compra ya está asociada a otra cuenta de Repara.');
@@ -213,6 +252,60 @@ async function verificarCompraFundador({ db, FieldValue, HttpsError, play = clie
   return { estado: 'ok' };
 }
 
+// -----------------------------------------------------------------------------
+// Reembolsos
+// -----------------------------------------------------------------------------
+
+/**
+ * Revoca la compra comprasFundador/{tokenHash} si existe y no estaba ya
+ * revocada: la marca como revocada y quita users/{uid}.fundador si esa
+ * marca viene de esta compra. No libera la plaza (config/fundador.vendidas
+ * no cambia). Devuelve true si ha revocado algo ahora.
+ */
+async function revocarCompraFundador({ db, FieldValue }, tokenHash, detalle = {}) {
+  const compraRef = db.collection('comprasFundador').doc(tokenHash);
+  return db.runTransaction(async (tx) => {
+    const compraSnap = await tx.get(compraRef);
+    if (!compraSnap.exists || compraSnap.data().revocada) return false;
+    const uid = compraSnap.data().uid;
+    const userRef = uid ? db.collection('users').doc(uid) : null;
+    const userSnap = userRef ? await tx.get(userRef) : null;
+    tx.update(compraRef, {
+      revocada: true,
+      revocadaEn: FieldValue.serverTimestamp(),
+      revocacion: {
+        origen: detalle.origen || null,
+        voidedReason: detalle.voidedReason ?? null,
+        voidedSource: detalle.voidedSource ?? null,
+      },
+    });
+    if (userSnap?.exists && userSnap.data().fundador?.purchaseTokenHash === tokenHash) {
+      tx.update(userRef, { fundador: FieldValue.delete() });
+    }
+    return true;
+  });
+}
+
+/**
+ * Tarea diaria: pide a Google las compras anuladas de los últimos 29 días y
+ * revoca las que sean de Fundador. Idempotente (las ya revocadas no se
+ * tocan). Devuelve { anuladas, revocadas }.
+ */
+async function revisarReembolsosFundador({ db, FieldValue, play = clientePlay }, { ahoraMs = Date.now() } = {}) {
+  const anuladas = await play.anuladas(ahoraMs - VENTANA_ANULADAS_MS);
+  let revocadas = 0;
+  for (const a of anuladas) {
+    if (typeof a?.purchaseToken !== 'string' || !a.purchaseToken) continue;
+    const revocada = await revocarCompraFundador({ db, FieldValue }, hashToken(a.purchaseToken), {
+      origen: 'anuladas',
+      voidedReason: a.voidedReason,
+      voidedSource: a.voidedSource,
+    });
+    if (revocada) revocadas += 1;
+  }
+  return { anuladas: anuladas.length, revocadas };
+}
+
 /** true si users/{uid} tiene la marca de Fundador (la escribe solo el servidor). */
 async function esFundador(db, uid, tx) {
   const ref = db.collection('users').doc(uid);
@@ -227,4 +320,6 @@ module.exports = {
   hashToken,
   esFundador,
   verificarCompraFundador,
+  revocarCompraFundador,
+  revisarReembolsosFundador,
 };

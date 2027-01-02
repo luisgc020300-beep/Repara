@@ -333,6 +333,17 @@ exports.verificarCompraFundador = onCall({ region: REGION }, async (request) => 
   return fundador.verificarCompraFundador({ db, FieldValue, HttpsError }, request.auth.uid, request.data);
 });
 
+// Reembolsos (garantía de 14 días, reembolsos de Google y contracargos):
+// cada día se leen las compras anuladas en Google Play y se quita la marca
+// de Fundador a las que estén registradas. Una sola llamada a Google al día.
+exports.revisarReembolsosFundador = onSchedule(
+  { region: REGION, schedule: 'every day 05:30', timeZone: 'Europe/Madrid' },
+  async () => {
+    const { anuladas, revocadas } = await fundador.revisarReembolsosFundador({ db, FieldValue });
+    console.log(`revisarReembolsosFundador: ${anuladas} compras anuladas en Play, ${revocadas} revocadas`);
+  },
+);
+
 // =============================================================================
 // 2. UNIRSE A UNA CASA (para compartir el historial con otro residente)
 // =============================================================================

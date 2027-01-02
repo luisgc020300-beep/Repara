@@ -4,13 +4,18 @@
 // plazas, idempotencia por purchaseToken y los beneficios que se aplican en
 // el servidor (IA sin límite, más de una vivienda). Los tokens «test-» se
 // aceptan sin llamar a Google porque esto corre en el emulador
-// (FUNCTIONS_EMULATOR=true); en producción nunca.
+// (FUNCTIONS_EMULATOR=true); en producción nunca. «test-refund-…» simula
+// una compra reembolsada en Google Play (garantía de 14 días).
 //
 // Las reglas (el cliente no puede escribirse `fundador` ni el contador)
 // están en firestore-tests/rules.test.js, bloque «fundador».
 const { test, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
+const admin = require('firebase-admin');
 const { db, crearUsuario, llamar, idUnico, crearCasa } = require('./helpers');
+const { hashToken, revisarReembolsosFundador } = require('../functions/fundador');
+
+const { FieldValue } = admin.firestore;
 
 const PRODUCTO = 'fundador_hogar';
 const config = db.collection('config').doc('fundador');
@@ -195,4 +200,120 @@ test('borrar la cuenta libera la compra: otra cuenta la restaura sin gastar plaz
   assert.equal((await ok('verificarCompraFundador', nueva, { purchaseToken: token, productId: PRODUCTO })).estado, 'ok');
   assert.ok((await leerUsuario(nueva.uid)).fundador);
   assert.equal(await vendidas(), 1);
+});
+
+// -----------------------------------------------------------------------------
+// Reembolsos (garantía de 14 días, CEO 2027-01-02): la marca se quita sola.
+// -----------------------------------------------------------------------------
+
+// Una compra ya registrada, como si se hubiera verificado antes del
+// reembolso (un token «test-refund-» nunca pasa la verificación).
+async function sembrarFundador(uid, token) {
+  const hash = hashToken(token);
+  await db.collection('comprasFundador').doc(hash).set({
+    uid, productId: PRODUCTO, orderId: 'GPA.TEST-1', prueba: false, creadaEn: new Date(),
+  });
+  if (uid) {
+    await db.collection('users').doc(uid).set(
+      { fundador: { desde: new Date(), purchaseTokenHash: hash, orderId: 'GPA.TEST-1' } },
+      { merge: true },
+    );
+  }
+  return hash;
+}
+
+async function leerCompra(hash) {
+  return (await db.collection('comprasFundador').doc(hash).get()).data();
+}
+
+test('reembolso detectado al restaurar (test-refund-): quita la marca y revoca la compra', async () => {
+  const u = await crearUsuario();
+  const token = idUnico('test-refund');
+  const hash = await sembrarFundador(u.uid, token);
+  await ok('createCasa', u, { nombre: 'Mi piso' });
+
+  const r = await comprar(u, token);
+  assert.equal(r.error?.status, 'FAILED_PRECONDITION');
+  assert.equal((await leerUsuario(u.uid)).fundador, undefined);
+  const compra = await leerCompra(hash);
+  assert.equal(compra.revocada, true);
+  assert.ok(compra.revocadaEn);
+  assert.equal(compra.revocacion.origen, 'verificacion');
+  assert.equal(compra.uid, u.uid, 'el registro se conserva');
+  // Sin la marca, vuelven los límites de la cuenta gratuita.
+  const segunda = await llamar('createCasa', u.idToken, { nombre: 'Casa de la playa' });
+  assert.equal(segunda.error?.details?.motivo, 'fundador_requerido');
+});
+
+test('test-refund- sin compra registrada: se rechaza y no crea nada', async () => {
+  const u = await crearUsuario();
+  const token = idUnico('test-refund');
+  const r = await comprar(u, token);
+  assert.equal(r.error?.status, 'FAILED_PRECONDITION');
+  assert.equal((await leerUsuario(u.uid)).fundador, undefined);
+  assert.equal(await leerCompra(hashToken(token)), undefined);
+  assert.equal(await vendidas(), 0);
+});
+
+test('tarea diaria: revoca solo las compras anuladas en Play, sin liberar plaza, y es idempotente', async () => {
+  const reembolsado = await crearUsuario();
+  const sigue = await crearUsuario();
+  const tokenReembolsado = idUnico('test-tok');
+  const tokenSigue = idUnico('test-tok');
+  await ok('verificarCompraFundador', reembolsado, { purchaseToken: tokenReembolsado, productId: PRODUCTO });
+  await ok('verificarCompraFundador', sigue, { purchaseToken: tokenSigue, productId: PRODUCTO });
+  assert.equal(await vendidas(), 2);
+
+  const ahoraMs = Date.UTC(2027, 0, 20);
+  const pedidas = [];
+  const play = {
+    async anuladas(desdeMs) {
+      pedidas.push(desdeMs);
+      return [
+        { purchaseToken: tokenReembolsado, orderId: 'GPA.X', voidedReason: 1, voidedSource: 0 },
+        { purchaseToken: idUnico('de-otra-app'), orderId: 'GPA.Y' },
+        { orderId: 'sin-token' },
+      ];
+    },
+  };
+
+  const r1 = await revisarReembolsosFundador({ db, FieldValue, play }, { ahoraMs });
+  assert.deepEqual(r1, { anuladas: 3, revocadas: 1 });
+  assert.deepEqual(pedidas, [ahoraMs - 29 * 24 * 60 * 60 * 1000], 'ventana de 29 días');
+  assert.equal((await leerUsuario(reembolsado.uid)).fundador, undefined);
+  assert.ok((await leerUsuario(sigue.uid)).fundador, 'las demás compras no se tocan');
+  const compra = await leerCompra(hashToken(tokenReembolsado));
+  assert.equal(compra.revocada, true);
+  assert.deepEqual(compra.revocacion, { origen: 'anuladas', voidedReason: 1, voidedSource: 0 });
+  assert.equal(await vendidas(), 2, 'la plaza no se libera');
+
+  const r2 = await revisarReembolsosFundador({ db, FieldValue, play }, { ahoraMs });
+  assert.deepEqual(r2, { anuladas: 3, revocadas: 0 });
+
+  // Una compra revocada no se puede restaurar aunque Google la diera por buena.
+  const restaurar = await comprar(reembolsado, tokenReembolsado);
+  assert.equal(restaurar.error?.status, 'FAILED_PRECONDITION');
+  assert.equal((await leerUsuario(reembolsado.uid)).fundador, undefined);
+});
+
+test('tarea diaria: una compra de una cuenta borrada (uid null) solo se marca revocada', async () => {
+  const token = idUnico('test-tok');
+  const hash = await sembrarFundador(null, token);
+  const play = { anuladas: async () => [{ purchaseToken: token }] };
+  assert.deepEqual(await revisarReembolsosFundador({ db, FieldValue, play }), { anuladas: 1, revocadas: 1 });
+  const compra = await leerCompra(hash);
+  assert.equal(compra.revocada, true);
+  assert.equal(compra.uid, null);
+});
+
+test('la marca de otra compra no se quita al revocar una compra antigua de la misma cuenta', async () => {
+  const u = await crearUsuario();
+  const tokenAntiguo = idUnico('test-tok');
+  const hashAntiguo = await sembrarFundador(u.uid, tokenAntiguo);
+  // La marca actual viene de otra compra (p. ej. reasignada).
+  await db.collection('users').doc(u.uid).set({ fundador: { purchaseTokenHash: 'otro-hash' } }, { merge: true });
+  const play = { anuladas: async () => [{ purchaseToken: tokenAntiguo }] };
+  await revisarReembolsosFundador({ db, FieldValue, play });
+  assert.equal((await leerCompra(hashAntiguo)).revocada, true);
+  assert.equal((await leerUsuario(u.uid)).fundador.purchaseTokenHash, 'otro-hash');
 });
