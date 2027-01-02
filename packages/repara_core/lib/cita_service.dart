@@ -195,6 +195,119 @@ class CitaService {
     }
   }
 
+  // -------------------------------------------------------------------------
+  // Citas propias del propietario (CEO, 2027-01-02)
+  // -------------------------------------------------------------------------
+  //
+  // En un trabajo sin profesional de Repara, el propietario apunta él mismo
+  // la cita que le dieron por teléfono o WhatsApp. Viven en
+  // casas/{casaId}/citas (nunca en la agenda de un profesional): las leen y
+  // gestionan los miembros de la casa (firestore.rules) y el recordatorio
+  // lo manda enviarRecordatorios igual que el de las demás citas. Escritura
+  // directa: no mueven dinero ni cruzan a la cuenta de nadie.
+
+  static CollectionReference<Map<String, dynamic>> _colPropias(
+    String casaId,
+  ) => _db.collection('casas').doc(casaId).collection('citas');
+
+  /// Citas propias de un trabajo, por fecha.
+  static Stream<List<Cita>> streamCitasPropias({
+    required String casaId,
+    required String registroId,
+  }) {
+    return _colPropias(casaId)
+        .where('registroId', isEqualTo: registroId)
+        .snapshots()
+        .map(
+          (s) => s.docs.map(Cita.fromDoc).toList()
+            ..sort((a, b) => a.fecha.compareTo(b.fecha)),
+        )
+        .conRegistroDeErrores()
+        .compartido('citasPropias:$casaId:$registroId');
+  }
+
+  /// Todas las citas propias de la casa (Inicio, «Citas»).
+  static Future<List<Cita>> citasPropiasDeCasa(String casaId) async {
+    final snap = await _colPropias(casaId).get();
+    return snap.docs.map(Cita.fromDoc).toList()
+      ..sort((a, b) => a.fecha.compareTo(b.fecha));
+  }
+
+  /// Apunta una cita propia en un trabajo. [nota]: «El fontanero viene a
+  /// revisar» (opcional).
+  static Future<void> crearPropia({
+    required String casaId,
+    required String elementoId,
+    required String registroId,
+    required String registroTitulo,
+    required DateTime fecha,
+    bool todoElDia = false,
+    String? nota,
+  }) async {
+    final uid = _uid;
+    if (uid == null) return;
+    await _colPropias(casaId).add({
+      ...datosCitaPropia(
+        casaId: casaId,
+        elementoId: elementoId,
+        registroId: registroId,
+        registroTitulo: registroTitulo,
+        fecha: fecha,
+        todoElDia: todoElDia,
+        nota: nota,
+        creadaPor: uid,
+      ),
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  /// Datos de una cita propia nueva, como los admiten las reglas.
+  @visibleForTesting
+  static Map<String, dynamic> datosCitaPropia({
+    required String casaId,
+    required String elementoId,
+    required String registroId,
+    required String registroTitulo,
+    required DateTime fecha,
+    required bool todoElDia,
+    required String creadaPor,
+    String? nota,
+  }) => Cita(
+    id: '',
+    titulo: nota?.trim() ?? '',
+    fecha: todoElDia ? DateTime(fecha.year, fecha.month, fecha.day) : fecha,
+    todoElDia: todoElDia,
+    casaId: casaId,
+    elementoId: elementoId,
+    registroId: registroId,
+    registroTitulo: registroTitulo,
+    propia: true,
+    creadaPor: creadaPor,
+  ).toMapPropia();
+
+  /// Cambia la fecha, la hora o la nota de una cita propia. Nunca toca
+  /// quién la creó ni el trabajo al que pertenece.
+  static Future<void> actualizarPropia({
+    required String casaId,
+    required String citaId,
+    required DateTime fecha,
+    bool todoElDia = false,
+    String? nota,
+  }) async {
+    await _colPropias(casaId).doc(citaId).update({
+      'titulo': nota?.trim() ?? '',
+      'fecha': Timestamp.fromDate(
+        todoElDia ? DateTime(fecha.year, fecha.month, fecha.day) : fecha,
+      ),
+      'todoElDia': todoElDia,
+    });
+  }
+
+  static Future<void> eliminarPropia({
+    required String casaId,
+    required String citaId,
+  }) => _colPropias(casaId).doc(citaId).delete();
+
   /// Lado Hogar: confirmar o rechazar la fecha que el profesional ha
   /// propuesto. Cloud Function -- ver comentario de cabecera.
   static Future<void> responderComoPropietario({

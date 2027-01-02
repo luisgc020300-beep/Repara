@@ -53,6 +53,8 @@ class Cita {
     this.fechaPropuestaPropietario,
     this.horaFinPropuestaPropietario,
     this.createdAt,
+    this.propia = false,
+    this.creadaPor,
   });
 
   final String id;
@@ -104,6 +106,16 @@ class Cita {
 
   final DateTime? createdAt;
 
+  /// Cita propia del propietario (CEO, 2027-01-02): la apunta él mismo en
+  /// un trabajo sin profesional de Repara («El fontanero viene a
+  /// revisar»). Vive en casas/{casaId}/citas, nunca en la agenda de un
+  /// profesional, y la gestionan los miembros de la casa. Siempre enlaza
+  /// un trabajo y nunca se comparte ni espera respuesta de nadie.
+  final bool propia;
+
+  /// uid de quien apuntó la cita propia (null en las del profesional).
+  final String? creadaPor;
+
   bool get enlazaTrabajo =>
       registroId != null && elementoId != null && casaId != null;
 
@@ -127,8 +139,29 @@ class Cita {
       fechaPropuestaPropietario: (data['fechaPropuesta'] as Timestamp?)?.toDate(),
       horaFinPropuestaPropietario: (data['horaFinPropuesta'] as Timestamp?)?.toDate(),
       createdAt: (data['createdAt'] as Timestamp?)?.toDate(),
+      propia: data['propia'] as bool? ?? false,
+      creadaPor: data['creadaPor'] as String?,
     );
   }
+
+  /// Mapa de una cita propia: solo los campos que admiten las reglas
+  /// (firestore.rules, casas/{cid}/citas). Sin estado ni «compartida»:
+  /// nadie tiene que confirmarla.
+  Map<String, dynamic> toMapPropia() => {
+    'titulo': titulo,
+    if (descripcion != null && descripcion!.isNotEmpty)
+      'descripcion': descripcion,
+    'fecha': Timestamp.fromDate(fecha),
+    'todoElDia': todoElDia,
+    if (horaFin != null) 'horaFin': Timestamp.fromDate(horaFin!),
+    if (casaId != null) 'casaId': casaId,
+    if (elementoId != null) 'elementoId': elementoId,
+    if (registroId != null) 'registroId': registroId,
+    if (registroTitulo != null) 'registroTitulo': registroTitulo,
+    'completada': completada,
+    'propia': true,
+    if (creadaPor != null) 'creadaPor': creadaPor,
+  };
 
   Map<String, dynamic> toMap() => {
     'titulo': titulo,
