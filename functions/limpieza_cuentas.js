@@ -98,6 +98,15 @@ async function limpiarDatosDeCuenta({ db, bucket, FieldValue }, uid) {
   // Contadores técnicos de uso y seguridad.
   await borrarEnLotesPorQuery(db, db.collection('usoIA').where('uid', '==', uid));
   await borrarEnLotesPorQuery(db, db.collection('intentosCodigo').where('uid', '==', uid));
+
+  // Compra «Fundador» (2027-01-02): la confirmación de la compra se
+  // conserva por obligaciones fiscales (política de borrado de cuenta),
+  // pero se desvincula de la cuenta borrada. Si la misma persona vuelve con
+  // otra cuenta y restaura la compra, se le reasigna sin gastar otra plaza.
+  const compras = await db.collection('comprasFundador').where('uid', '==', uid).get();
+  for (const d of compras.docs) {
+    await d.ref.update({ uid: null, liberadaEn: FieldValue.serverTimestamp() });
+  }
 }
 
 // uids que aparecen en las colecciones de COLECCIONES_POR_UID, leyendo como

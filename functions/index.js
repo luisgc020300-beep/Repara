@@ -19,6 +19,7 @@ const origenDocumento = require('./origen_documento');
 const limpiezaCuentas = require('./limpieza_cuentas');
 const { parsearInstanteCita, formatearFechaCita } = require('./fechas_cita');
 const { calcularClaims } = require('./claims');
+const fundador = require('./fundador');
 
 // Guard idempotente (noviembre 2026): en producción nunca hay una app por
 // defecto ya creada, así que esto sigue llamando a initializeApp() exacto
@@ -101,11 +102,15 @@ async function verificarYRegistrarUsoIA(uid) {
   const ref = db.collection('usoIA').doc(`${uid}_${hoy}`);
   await db.runTransaction(async (tx) => {
     const snap = await tx.get(ref);
+    // Fundador (CEO, 2027-01-02): IA sin límite diario. Se sigue contando el
+    // uso (para vigilar el coste), pero nunca se corta.
+    const esFundador = await fundador.esFundador(db, uid, tx);
     const actual = snap.exists ? (snap.data().llamadas || 0) : 0;
-    if (actual >= LIMITE_IA_DIARIO) {
+    if (!esFundador && actual >= LIMITE_IA_DIARIO) {
       throw new HttpsError(
         'resource-exhausted',
-        'Has alcanzado el límite diario de análisis con IA. Inténtalo de nuevo mañana.'
+        'Has alcanzado el límite diario de análisis con IA. Inténtalo de nuevo mañana.',
+        { motivo: 'limite_ia' },
       );
     }
     tx.set(ref, { uid, fecha: hoy, llamadas: actual + 1, ultimaLlamada: FieldValue.serverTimestamp() }, { merge: true });
@@ -270,6 +275,21 @@ exports.createCasa = onCall({ region: REGION }, async (request) => {
   const userSnap = await db.collection('users').doc(uid).get();
   const displayName = userSnap.exists ? (userSnap.data().displayName || 'Propietario') : 'Propietario';
 
+  // Fundador (CEO, 2027-01-02): tener más de una vivienda propia es del
+  // Fundador. Cuentan solo las casas que creó esta cuenta (ownerUid), no
+  // aquellas a las que se unió con código. Las cuentas que ya tenían varias
+  // las conservan; solo no pueden crear más.
+  if (!(userSnap.exists && userSnap.data().fundador)) {
+    const casas = await db.collection('casas').where('members', 'array-contains', uid).get();
+    if (casas.docs.some((d) => d.data().ownerUid === uid)) {
+      throw new HttpsError(
+        'failed-precondition',
+        'Tener más de una vivienda es parte de Fundador de Repara Hogar.',
+        { motivo: 'fundador_requerido' },
+      );
+    }
+  }
+
   const joinCode = await generarCodigoUnico();
   const casaRef = db.collection('casas').doc();
 
@@ -291,6 +311,15 @@ exports.createCasa = onCall({ region: REGION }, async (request) => {
   await sincronizarClaimsUid(uid);
 
   return { ok: true, casaId: casaRef.id, joinCode };
+});
+
+// =============================================================================
+// 1b. FUNDADOR DE REPARA HOGAR (CEO, 2027-01-02) -- compra única en Google
+// Play. Toda la lógica y su explicación, en fundador.js.
+// =============================================================================
+exports.verificarCompraFundador = onCall({ region: REGION }, async (request) => {
+  if (!request.auth) throw new HttpsError('unauthenticated', 'Debes estar autenticado.');
+  return fundador.verificarCompraFundador({ db, FieldValue, HttpsError }, request.auth.uid, request.data);
 });
 
 // =============================================================================

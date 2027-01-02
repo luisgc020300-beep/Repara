@@ -616,6 +616,47 @@ describe('users -- cada usuario solo ve/edita su propio perfil', () => {
   });
 });
 
+// Fundador de Repara Hogar (2027-01-02): la marca users/{uid}.fundador, el
+// contador config/fundador y el registro comprasFundador solo los escribe
+// verificarCompraFundador (Admin SDK).
+describe('fundador -- solo lo escribe el servidor', () => {
+  const marca = { desde: new Date(), purchaseTokenHash: 'x', orderId: 'GPA.1' };
+
+  it('DENY: el dueño no puede marcarse Fundador en su perfil', async () => {
+    await assertFails(updateDoc(doc(as(OWNER_A), 'users', OWNER_A), { fundador: marca }));
+  });
+
+  it('DENY: no se puede crear el perfil propio ya como Fundador', async () => {
+    await assertFails(setDoc(doc(as(EXTRANO), 'users', EXTRANO), {
+      displayName: 'x', activeCasaId: null, casaIds: [], fundador: marca,
+    }));
+  });
+
+  it('DENY: un Fundador no puede quitarse ni cambiar la marca a mano', async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore(), 'users', OWNER_A), { fundador: marca });
+    });
+    await assertFails(updateDoc(doc(as(OWNER_A), 'users', OWNER_A), { fundador: { ...marca, orderId: 'otro' } }));
+    await assertSucceeds(updateDoc(doc(as(OWNER_A), 'users', OWNER_A), { displayName: 'Ana' }));
+  });
+
+  it('ALLOW: cualquier usuario con sesión lee las plazas; DENY sin sesión', async () => {
+    await assertSucceeds(getDoc(doc(as(EXTRANO), 'config', 'fundador')));
+    await assertFails(getDoc(doc(as(null), 'config', 'fundador')));
+  });
+
+  it('DENY: nadie escribe el contador de plazas ni lee otros config', async () => {
+    await assertFails(setDoc(doc(as(OWNER_A), 'config', 'fundador'), { plazasTotales: 20, vendidas: 0 }));
+    await assertFails(updateDoc(doc(as(OWNER_A), 'config', 'fundador'), { vendidas: 0 }));
+    await assertFails(getDoc(doc(as(OWNER_A), 'config', 'otro')));
+  });
+
+  it('DENY: nadie lee ni escribe comprasFundador', async () => {
+    await assertFails(getDoc(doc(as(OWNER_A), 'comprasFundador', 'abc')));
+    await assertFails(setDoc(doc(as(OWNER_A), 'comprasFundador', 'abc'), { uid: OWNER_A }));
+  });
+});
+
 // Aceptación de Términos/Privacidad (feat/legal-nativo, diciembre 2026):
 // el propio usuario la guarda en users/{uid} (merge), con la fecha del
 // servidor y los cuatro campos bien formados.

@@ -60,16 +60,21 @@ service cloud.firestore {
               && d.app in ['hogar', 'pro']);
     }
 
+    // Fundador (2027-01-02): users/{uid}.fundador lo escribe solo
+    // verificarCompraFundador (Admin SDK) tras verificar la compra con
+    // Google Play -- el propio usuario nunca puede ponérselo, ni al crear
+    // el perfil ni después.
     match /users/{uid} {
       allow read: if isAuth() && isOwner(uid);
 
       allow create: if isAuth() && isOwner(uid)
           && (!('casaIds' in request.resource.data) || request.resource.data.casaIds.size() == 0)
           && !('registrosProRefs' in request.resource.data)
+          && !('fundador' in request.resource.data)
           && aceptacionLegalValida(request.resource.data.keys());
 
       allow update: if isAuth() && isOwner(uid)
-          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['casaIds', 'registrosProRefs'])
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['casaIds', 'registrosProRefs', 'fundador'])
           && aceptacionLegalValida(request.resource.data.diff(resource.data).affectedKeys());
 
       allow delete: if isAuth() && isOwner(uid);
@@ -515,6 +520,21 @@ service cloud.firestore {
     // Solo lo leen/escriben las Cloud Functions con Admin SDK -- el cliente
     // nunca necesita ni debe tocar su propio contador.
     match /usoIA/{id} {
+      allow read, write: if false;
+    }
+
+    // ── Fundador (2027-01-02) ────────────────────────────────────────────────
+    // config/fundador {plazasTotales, vendidas}: cualquier usuario con sesión
+    // lo lee para ver «quedan N plazas»; solo lo escribe
+    // verificarCompraFundador (Admin SDK). El resto de config/ no se abre.
+    match /config/{docId} {
+      allow get: if isAuth() && docId == 'fundador';
+      allow list, write: if false;
+    }
+
+    // comprasFundador/{sha256(purchaseToken)}: registro de cada compra, solo
+    // para Cloud Functions.
+    match /comprasFundador/{id} {
       allow read, write: if false;
     }
 
