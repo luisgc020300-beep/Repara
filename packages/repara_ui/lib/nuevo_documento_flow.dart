@@ -1730,7 +1730,7 @@ class _RevisionDocumentoScreenState extends State<RevisionDocumentoScreen> {
             registroId!,
             Pago(
               id: '',
-              fecha: _fechaPagoFactura(_fecha),
+              fecha: fechaPagoFactura(_fecha),
               importe: _importe!,
               concepto: nombreTipoDocumento(_tipo),
               comprobante: urls.isEmpty ? null : urls.first,
@@ -2431,7 +2431,7 @@ Future<List<String>?> elegirYSubirArchivosAdjuntos(
 
 /// Fecha del pago de una factura ya pagada: la de la factura, pero nunca
 /// futura (el pago ya se hizo).
-DateTime _fechaPagoFactura(DateTime? fechaFactura) {
+DateTime fechaPagoFactura(DateTime? fechaFactura) {
   final ahora = DateTime.now();
   if (fechaFactura == null || fechaFactura.isAfter(ahora)) return ahora;
   return fechaFactura;
