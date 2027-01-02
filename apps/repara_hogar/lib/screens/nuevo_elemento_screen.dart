@@ -949,12 +949,12 @@ class _NuevoElementoScreenState extends State<NuevoElementoScreen> {
             if (_datosDocumento != null) ...[
               const SizedBox(height: ReparaSpace.s4),
               SeccionDatosDocumento(
-                datos: _datosDocumento!,
+                datos: _datosDocumento,
                 onChanged: () => setState(() {}),
                 mostrarDescripcion: true,
                 // En una garantía, «Válida hasta» es «Garantía hasta».
                 mostrarVencimiento:
-                    _datosDocumento!.tipo != TipoDocumento.garantia,
+                    _datosDocumento.tipo != TipoDocumento.garantia,
                 extra: [
                   const SizedBox(height: ReparaSpace.s3),
                   DropdownButtonFormField<TipoRegistro>(
