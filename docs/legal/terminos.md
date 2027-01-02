@@ -1,12 +1,14 @@
 # Términos de uso de Repara
 
-**Versión: 2026-12-10**
+**Versión: 2027-01-02**
+
+Versión pública: https://luisgc020300-beep.github.io/Repara/legal/terminos.html
 
 Estos términos regulan el uso de las apps **Repara Hogar** y **Repara Pro** (las «apps» o «Repara»). Valen para las dos. El apartado 9 añade reglas solo para profesionales.
 
 ## 1. Quién ofrece Repara
 
-**Luis Gómez Cortes**, desarrollador de Repara.
+**Luis Gómez Cortés**, desarrollador de Repara, persona física.
 
 - NIF: [PENDIENTE: NIF]
 - Domicilio: [PENDIENTE: domicilio postal completo], Granada (España)
@@ -54,17 +56,49 @@ No puedes usar Repara para:
 
 - La IA lee documentos y sugiere mantenimientos. Sus resultados son **orientativos** y **pueden tener errores**.
 - Nada se guarda sin que lo revises y lo confirmes. Comprueba siempre los datos importantes (importes, fechas, garantías).
-- Hay un límite diario de uso para evitar abusos.
+- Hay un límite diario de uso para evitar abusos. Con Fundador no tienes ese límite, con el uso razonable del apartado 7.4.
 
-## 7. Compras dentro de la app
+## 7. Compras dentro de la app: Fundador de Repara Hogar
 
-Algunas funciones de Repara Hogar pueden ser de pago. Si compras algo:
+Repara Hogar ofrece una compra opcional, **Fundador de Repara Hogar**. Todo lo demás de la app sigue siendo gratis. Quien te la vende es Luis Gómez Cortés (apartado 1). El cobro lo hace Google Play.
 
-- Verás **el precio final, con impuestos, antes de pagar**, y qué incluye.
-- El pago lo cobra y gestiona **Google Play** (o la tienda de tu móvil), con sus propias condiciones. Nosotros no vemos tu tarjeta.
-- Los **reembolsos** que dependen de la tienda se piden a la tienda, según sus normas.
-- **Derecho de desistimiento**: como consumidor, tienes los derechos que te da la ley española de consumidores (Real Decreto Legislativo 1/2007). En contenido digital que se te entrega al momento, puedes perder el plazo de 14 días para desistir si, antes de comprar, das tu consentimiento expreso para recibirlo ya y aceptas que lo pierdes. Si es así, te lo diremos claramente antes de pagar y te lo confirmaremos después.
-- Las condiciones concretas de cada compra (qué incluye y durante cuánto tiempo) son las que se muestran en la app al comprar.
+**7.1 Qué incluye**
+
+- Exportar el **dossier PDF completo** de tu vivienda. El resumen en pantalla y «Compartir resumen» siguen siendo gratis.
+- Crear **más de una vivienda** propia.
+- **IA sin el límite diario** de las cuentas gratuitas para escanear documentos y pedir sugerencias de mantenimiento, con el uso razonable del apartado 7.4.
+
+**7.2 Cómo se compra y dónde lo tienes**
+
+- Es un **pago único**. **No es una suscripción**: no se renueva ni se vuelve a cobrar.
+- Verás el precio final, con impuestos, en la app y en la pantalla de pago de Google Play antes de confirmar. El IVA lo cobra e ingresa Google.
+- Solo se puede comprar desde **Repara Hogar para Android**, con **Google Play**. Google Play gestiona el pago con sus propias condiciones. Nosotros no vemos tu tarjeta.
+- Fundador queda unido a **tu cuenta de Repara**. Lo tienes en cualquier móvil donde entres con esa cuenta, también en iPhone.
+- Hay un número limitado de plazas, que se muestra en la app. Si las plazas se agotan justo mientras pagas, o si tu cuenta ya era Fundador, la compra no se activa y **Google Play te devuelve el dinero automáticamente** en unos 3 días. La app te lo indicará.
+
+**7.3 Cuánto dura**
+
+- Fundador dura **mientras Repara Hogar siga disponible**, sin más pagos: no te cobraremos otra vez por estas funciones.
+- Si algún día cerramos Repara Hogar o retiramos alguna de estas funciones, te avisaremos con al menos **3 meses** de antelación y podrás descargar tus datos y tu dossier PDF antes.
+
+**7.4 Uso razonable de la IA**
+
+«Sin el límite diario» quiere decir que no tienes el tope diario de las cuentas gratuitas. Para proteger el servicio, podemos frenar temporalmente un uso anómalo: automatizado, masivo o ajeno a la gestión de tus viviendas. Un uso normal, aunque sea intenso, no se verá afectado. Si alguna vez lo aplicamos a tu cuenta, te lo explicaremos.
+
+**7.5 Garantía de 14 días**
+
+Tienes **14 días desde la compra** para pedirnos el **reembolso completo** escribiendo a **ayudaycontactorepara@gmail.com**, sin dar explicaciones. Te lo devolvemos por Google Play y Fundador se desactiva en tu cuenta. Esta garantía no reduce el derecho de desistimiento ni los demás derechos que te da la ley como consumidor (Real Decreto Legislativo 1/2007).
+
+**7.6 Si algo no funciona**
+
+Tienes la **garantía legal de conformidad** del contenido digital (arts. 114 y siguientes del Real Decreto Legislativo 1/2007): si Fundador no funciona como se describe aquí, escríbenos a ayudaycontactorepara@gmail.com y lo arreglaremos. Si no podemos, te devolveremos el dinero. Además puedes pedir reembolsos a Google Play según sus normas.
+
+**7.7 Reembolsos, restaurar la compra y borrar la cuenta**
+
+- Si se te devuelve el dinero (por la garantía de 14 días, por Google Play o por un contracargo), Fundador se desactiva en tu cuenta.
+- **Restaurar compra**: si cambias de móvil o reinstalas la app, pulsa «Restaurar compra» en la pantalla de Fundador con la misma cuenta de Google Play.
+- **Si borras tu cuenta de Repara**, conservamos el registro de la compra, sin tu nombre ni tu email (ver Política de privacidad). Si más adelante creas otra cuenta y pulsas «Restaurar compra» con la misma cuenta de Google Play, Fundador pasa a la cuenta nueva **sin volver a pagar**. Una compra vale para una sola cuenta de Repara a la vez.
+- Fundador es personal: no se puede ceder ni revender.
 
 ## 8. Valoraciones
 
@@ -87,7 +121,7 @@ Algunas funciones de Repara Hogar pueden ser de pago. Si compras algo:
 
 - Repara está en desarrollo activo. Intentamos que funcione siempre, pero puede haber cortes, errores o cambios en las funciones.
 - **Haz tus propias copias** de los documentos importantes (por ejemplo, con la exportación a PDF).
-- Si vamos a retirar una función de pago que ya has comprado o a cerrar el servicio, te avisaremos con antelación razonable y te diremos cómo descargar tus datos.
+- Si vamos a retirar una función de pago que ya has comprado o a cerrar el servicio, te avisaremos con al menos 3 meses de antelación (ver 7.3) y te diremos cómo descargar tus datos.
 
 ## 11. Responsabilidad
 

@@ -79,7 +79,7 @@ void main() {
 
     test('la privacidad no tiene pendientes y enlaza a las URLs públicas', () {
       expect(textoPrivacidadMd, isNot(contains('PENDIENTE')));
-      expect(textoPrivacidadMd, contains('Luis Gómez Cortes'));
+      expect(textoPrivacidadMd, contains('Luis Gómez Cortés'));
       expect(textoPrivacidadMd, contains('ayudaycontactorepara@gmail.com'));
       expect(
         textoPrivacidadMd,

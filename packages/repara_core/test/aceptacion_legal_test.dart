@@ -121,11 +121,18 @@ void main() {
     });
   });
 
-  test('la privacidad de 2026-12-25 no obliga a aceptar de nuevo', () {
+  test('los textos de 2027-01-02 (compra Fundador) piden aceptar de nuevo', () {
     expect(
       necesitaAceptarLegal({
         'terminosVersion': '2026-12-10',
-        'privacidadVersion': '2026-12-10',
+        'privacidadVersion': '2026-12-25',
+      }),
+      isTrue,
+    );
+    expect(
+      necesitaAceptarLegal({
+        'terminosVersion': '2027-01-02',
+        'privacidadVersion': '2027-01-02',
       }),
       isFalse,
     );

@@ -17,15 +17,17 @@ import 'package:flutter/foundation.dart';
 
 /// Versión mínima que hay que tener aceptada (la de docs/legal/terminos.md):
 /// quien tenga una anterior ve la pantalla de aceptación al abrir la app.
-/// Súbela solo cuando un cambio obligue a aceptar de nuevo.
-const String kVersionLegalVigente = '2026-12-10';
+/// Súbela solo cuando un cambio obligue a aceptar de nuevo. La de
+/// 2027-01-02 añade la compra Fundador con su garantía de 14 días (§7).
+const String kVersionLegalVigente = '2027-01-02';
 
 /// Versión de la política de privacidad que se muestra en la app (la línea
 /// «Versión:» de docs/legal/privacidad.md) y que se guarda al aceptar.
 /// La de 2026-12-25 (responsable, plazos de borrado y textos públicos para
-/// Google Play) no obliga a aceptar de nuevo: necesitaAceptarLegal sigue
-/// comparando con [kVersionLegalVigente].
-const String kVersionPrivacidadVigente = '2026-12-25';
+/// Google Play) no obligaba a aceptar de nuevo: necesitaAceptarLegal
+/// compara con [kVersionLegalVigente]. La de 2027-01-02 añade los datos de
+/// la compra Fundador y sale a la vez que los términos.
+const String kVersionPrivacidadVigente = '2027-01-02';
 
 /// App desde la que se aceptan los textos (campo `app` de users/{uid}).
 enum AppRepara { hogar, pro }

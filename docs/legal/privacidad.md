@@ -1,6 +1,6 @@
 # Política de privacidad de Repara
 
-**Versión: 2026-12-25**
+**Versión: 2027-01-02**
 
 Versión pública: https://luisgc020300-beep.github.io/Repara/legal/privacidad.html
 
@@ -11,13 +11,14 @@ Esta política explica qué datos personales tratamos en las apps **Repara Hogar
 - Usamos tus datos para que las apps funcionen: tu cuenta, tus viviendas, tus trabajos, presupuestos, pagos anotados, documentos y avisos.
 - **No vendemos tus datos**, no hay publicidad y **no recogemos estadísticas de uso**.
 - La IA solo te **propone** datos. Nada se guarda sin que lo confirmes.
+- Si compras Fundador, el pago lo gestiona Google Play: nosotros no vemos tu tarjeta.
 - Un profesional solo ve **el trabajo concreto** al que le has invitado. Nunca ve el resto de tu vivienda.
 - Nuestros proveedores son Google (Firebase) y Anthropic (IA). Parte de los datos se guarda o se procesa en EE. UU., con garantías legales.
 - Puedes borrar tu cuenta desde la app o pidiéndolo por email (cómo borrar tu cuenta: https://luisgc020300-beep.github.io/Repara/legal/borrado-cuenta.html), y puedes reclamar ante la Agencia Española de Protección de Datos (AEPD).
 
 ## 2. Quién es el responsable
 
-**Luis Gómez Cortes**, desarrollador de Repara, persona física con domicilio en Granada (España).
+**Luis Gómez Cortés**, desarrollador de Repara, persona física con domicilio en Granada (España).
 
 - Email de contacto y privacidad: ayudaycontactorepara@gmail.com
 
@@ -138,9 +139,12 @@ Para cada uso te decimos qué datos, para qué y con qué base legal del Reglame
 - **No recogemos estadísticas de uso**: la recogida de Firebase Analytics está desactivada en las apps.
 - Si algún día quisiéramos activarla, antes actualizaríamos esta política y te pediríamos permiso en la app; solo se recogería si aceptas.
 
-**Compras**
+**Compra «Fundador de Repara Hogar» (Hogar, opcional)**
 
-- Hoy Repara **no tiene compras dentro de la app**. Si en el futuro las hubiera, actualizaremos esta política antes de ofrecerlas y te explicaremos qué datos se tratan.
+- Datos: cuando compras, Google Play nos envía la confirmación de la compra: **número de pedido, identificador del producto, fecha, un código de compra (purchase token)** que guardamos solo en forma cifrada irreversible (hash), si es una compra de prueba y si la compra sigue vigente o se ha reembolsado. La asociamos a tu identificador de usuario.
+- **No recibimos los datos de tu tarjeta** ni tu medio de pago: los gestiona Google Play, que trata tus datos de pago como responsable propio según su política de privacidad.
+- Para qué: comprobar con Google que la compra es real, activar Fundador, permitirte **restaurarla**, evitar que una misma compra se use en varias cuentas, tramitar la garantía de 14 días y desactivar Fundador si la compra se reembolsa, mandarte el email de confirmación de la compra y cumplir nuestras obligaciones fiscales y de consumo.
+- Base legal: **contrato** (art. 6.1.b RGPD) para activar, restaurar, confirmar y reembolsar la compra; **obligación legal** (art. 6.1.c) para conservar los justificantes fiscales; **interés legítimo** (art. 6.1.f) para evitar el fraude y poder atender reclamaciones.
 
 **Bloqueo con huella o cara**
 
@@ -168,6 +172,8 @@ Son «encargados del tratamiento»: solo pueden usar tus datos para darnos el se
 
 Para descargar las apps usas Google Play, que trata tus datos como responsable propio según su propia política de privacidad.
 
+Si compras Fundador, el pago lo procesa Google Play (Google Ireland Ltd. y sus filiales) como responsable propio. Google nos facilita los datos del pedido indicados en el apartado 3.
+
 No cedemos datos a nadie más, salvo obligación legal (por ejemplo, un requerimiento judicial).
 
 ## 6. Transferencias fuera de la UE
@@ -192,6 +198,7 @@ La regla general: **mientras tengas la cuenta**. Al borrarla, se aplica lo expli
 - **Contadores de seguridad y uso**: el tiempo necesario para aplicar los límites diarios y, como tarde, hasta que borras tu cuenta.
 - **Informes de errores**: el plazo que aplica Firebase Crashlytics, de unos 90 días.
 - **Emails de soporte y solicitudes de derechos**: hasta 3 años, para poder demostrar que atendimos tu solicitud.
+- **Compra Fundador**: mientras tengas la cuenta. Si la borras, conservamos el registro de la compra **sin vincularlo a tu cuenta** (número de pedido, producto, fecha y código cifrado) durante **6 años**, por obligaciones fiscales y mercantiles y para poder restaurarte la compra si vuelves. Pasado ese plazo, se borra.
 
 ## 8. Tus derechos
 
@@ -221,4 +228,4 @@ Si cambiamos algo importante, te avisaremos en la app antes de que se aplique. L
 
 Cómo borrar tu cuenta y tus datos: https://luisgc020300-beep.github.io/Repara/legal/borrado-cuenta.html
 
-Repara Hogar y Repara Pro · Luis Gómez Cortes · Granada (España) · ayudaycontactorepara@gmail.com
+Repara Hogar y Repara Pro · Luis Gómez Cortés · Granada (España) · ayudaycontactorepara@gmail.com
