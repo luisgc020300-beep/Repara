@@ -3278,6 +3278,16 @@ async function borrarDocumentosDe(casaId, campo, valor) {
   }
 }
 
+// Citas propias del propietario (casas/{cid}/citas) de un registro o de un
+// elemento que se borra: sin esto seguirían saliendo en Inicio y mandando
+// recordatorios de un trabajo que ya no existe.
+async function borrarCitasPropiasDe(casaId, campo, valor) {
+  const snap = await db.collection('casas').doc(casaId).collection('citas').where(campo, '==', valor).get();
+  for (const doc of snap.docs) {
+    await doc.ref.delete();
+  }
+}
+
 function tieneRegistroConProfesional(registrosSnap) {
   return registrosSnap.docs.some((d) => d.data().esConProfesional === true);
 }
@@ -3299,6 +3309,7 @@ exports.eliminarRegistro = onCall({ region: REGION }, async (request) => {
   // M3: marca para que los triggers de sus pagos no recreen historial.
   await regRef.update({ eliminandoDesde: FieldValue.serverTimestamp() });
   await borrarDocumentosDe(casaId, 'registroId', registroId);
+  await borrarCitasPropiasDe(casaId, 'registroId', registroId);
   await getStorage().bucket().deleteFiles({ prefix: `casas/${casaId}/elementos/${elementoId}/registros/${registroId}/` });
   await getStorage().bucket().deleteFiles({ prefix: `casas/${casaId}/documentos/porRegistro/${elementoId}/${registroId}/` });
   await db.recursiveDelete(regRef);
@@ -3333,6 +3344,7 @@ exports.eliminarElemento = onCall({ region: REGION }, async (request) => {
     await marca.commit();
   }
   await borrarDocumentosDe(casaId, 'elementoId', elementoId);
+  await borrarCitasPropiasDe(casaId, 'elementoId', elementoId);
   await getStorage().bucket().deleteFiles({ prefix: `casas/${casaId}/elementos/${elementoId}/` });
   // Se borra el elemento ENTERO, no un registro concreto -- a diferencia de
   // eliminarRegistro (arriba), aquí no hay un registroId sobre el que
@@ -4490,6 +4502,42 @@ async function recordarCitasProximas(ahoraMs) {
   }
 }
 
+// Citas propias del propietario (CEO, 2027-01-02): las que apunta él mismo
+// en un trabajo sin profesional de Repara (casas/{cid}/citas, propia ==
+// true). Mismo aviso, misma ventana y misma deduplicación que las citas del
+// profesional; solo avisa a los miembros de la casa. La casa sale de la
+// RUTA (nunca del campo casaId) y el trabajo tiene que seguir existiendo.
+async function recordarCitasPropias(ahoraMs) {
+  const limite = Timestamp.fromMillis(ahoraMs + VENTANA_RECORDATORIO_CITA_MIN * 60 * 1000);
+  const snap = await db.collectionGroup('citas')
+    .where('propia', '==', true)
+    .where('fecha', '>=', Timestamp.fromMillis(ahoraMs))
+    .where('fecha', '<=', limite)
+    .get();
+  for (const d of snap.docs) {
+    const cita = d.data();
+    const casaRef = d.ref.parent.parent;
+    if (!casaRef || casaRef.parent.id !== 'casas') continue;
+    if (cita.completada === true) continue;
+    if (!cita.elementoId || !cita.registroId) continue;
+    const marcaFecha = cita.fecha.toMillis();
+    if (cita.recordatorioEnviadoPara === marcaFecha) continue;
+    const casaId = casaRef.id;
+    const regSnap = await registroRef(casaId, cita.elementoId, cita.registroId).get();
+    if (!regSnap.exists) continue;
+    await d.ref.update({ recordatorioEnviadoPara: marcaFecha });
+
+    const trabajo = cita.registroTitulo || regSnap.data().titulo || 'tu vivienda';
+    const nota = typeof cita.titulo === 'string' ? cita.titulo.trim() : '';
+    const cuerpo = `Tienes una cita para "${trabajo}" en breve.${nota ? ` ${nota}` : ''}`;
+    const casaSnap = await casaRef.get();
+    for (const memberUid of casaSnap.data()?.members || []) {
+      await crearNotificacion(memberUid, 'recordatorio_cita_cliente', 'Cita próxima', cuerpo,
+        { casaId, elementoId: cita.elementoId, registroId: cita.registroId });
+    }
+  }
+}
+
 async function recordarPresupuestosSinRespuesta(ahoraMs) {
   const limite = Timestamp.fromMillis(ahoraMs - DIAS_PRESUPUESTO_SIN_RESPUESTA * 24 * 60 * 60 * 1000);
   const snap = await db.collectionGroup('presupuestos')
@@ -4622,6 +4670,7 @@ exports.enviarRecordatorios = onSchedule({ region: REGION, schedule: 'every 30 m
   const ahoraMs = Date.now();
   await Promise.all([
     recordarCitasProximas(ahoraMs),
+    recordarCitasPropias(ahoraMs),
     recordarPresupuestosSinRespuesta(ahoraMs),
     recordarGarantiasProximas(ahoraMs),
     recordarMantenimientoPendiente(ahoraMs),
@@ -4635,6 +4684,7 @@ exports.enviarRecordatorios = onSchedule({ region: REGION, schedule: 'every 30 m
 exports._enviarRecordatoriosParaTests = async (ahoraMs) => {
   await Promise.all([
     recordarCitasProximas(ahoraMs),
+    recordarCitasPropias(ahoraMs),
     recordarPresupuestosSinRespuesta(ahoraMs),
     recordarGarantiasProximas(ahoraMs),
     recordarMantenimientoPendiente(ahoraMs),
