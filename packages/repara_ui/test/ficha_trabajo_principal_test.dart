@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:repara_core/cambio_alcance.dart';
 import 'package:repara_core/cita.dart';
 import 'package:repara_core/design_tokens.dart';
+import 'package:repara_core/documento.dart';
 import 'package:repara_core/presupuesto.dart';
 import 'package:repara_core/registro.dart';
 import 'package:repara_ui/ficha_trabajo/ficha_trabajo_widgets.dart';
@@ -622,10 +623,11 @@ void main() {
         insignia: 'Pagado',
       ),
       SeccionFichaTrabajo.citas: const ResumenCaja('Sin citas pendientes'),
+      SeccionFichaTrabajo.facturas: const ResumenCaja('1 factura · 242,00 €'),
       SeccionFichaTrabajo.documentos: const ResumenCaja('2 documentos'),
     };
 
-    testWidgets('las cinco, en orden, con resumen e insignia', (tester) async {
+    testWidgets('las seis, en orden, con resumen e insignia', (tester) async {
       SeccionFichaTrabajo? abierta;
       await _montar(
         tester,
@@ -636,6 +638,7 @@ void main() {
         'Presupuestos',
         'Pagos',
         'Citas',
+        'Facturas',
         'Documentos',
       ];
       double? yAnterior;
@@ -648,7 +651,8 @@ void main() {
       expect(find.text('1 pendiente'), findsOneWidget);
       expect(find.text('Pagado'), findsOneWidget);
       expect(find.text('Aceptado: 320,00 € · 1 cambio pendiente'), findsOneWidget);
-      expect(find.byIcon(Icons.chevron_right), findsNWidgets(5));
+      expect(find.text('1 factura · 242,00 €'), findsOneWidget);
+      expect(find.byIcon(Icons.chevron_right), findsNWidgets(6));
 
       await tester.tap(find.text('Pagos'));
       expect(abierta, SeccionFichaTrabajo.pagos);
@@ -744,6 +748,9 @@ void main() {
               insignia: 'Por confirmar',
               aviso: true,
             ),
+            SeccionFichaTrabajo.facturas: const ResumenCaja(
+              '12 facturas · 12.480,50 €',
+            ),
             SeccionFichaTrabajo.documentos: const ResumenCaja('12 documentos'),
           },
           onAbrir: (_) {},
@@ -793,5 +800,208 @@ void main() {
       );
       expect(conCambio.accion, isNot(AccionQueToca.revisarPresupuesto));
     }
+  });
+
+  // Facturas y documentos (CEO, 2027-01-02): cada documento en una sola
+  // caja; los justificantes de pago siguen en Pagos.
+  group('facturas, presupuestos en documento y el resto', () {
+    Documento doc(
+      String id,
+      TipoDocumento tipo, {
+      double? importe,
+      OrigenDocumento origen = OrigenDocumento.manual,
+    }) => Documento(
+      id: id,
+      url: 'https://x/$id',
+      nombreArchivo: '$id.pdf',
+      tipo: tipo,
+      importe: importe,
+      origen: origen,
+    );
+
+    final docs = [
+      doc('factura', TipoDocumento.factura, importe: 200),
+      doc('factura2', TipoDocumento.factura, importe: 42),
+      doc('recibo', TipoDocumento.factura, origen: OrigenDocumento.pago),
+      doc('justificante', TipoDocumento.justificante, origen: OrigenDocumento.pago),
+      doc('presupuesto', TipoDocumento.presupuesto, importe: 300),
+      doc('adjunto', TipoDocumento.presupuesto, origen: OrigenDocumento.presupuesto),
+      doc('garantia', TipoDocumento.garantia),
+      doc('otro', TipoDocumento.otro),
+    ];
+
+    test('ningún documento en dos cajas', () {
+      final facturas = facturasFicha(docs).map((d) => d.id).toList();
+      final presupuestos = presupuestosDocumentoFicha(
+        docs,
+      ).map((d) => d.id).toList();
+      final resto = documentosRestoFicha(docs).map((d) => d.id).toList();
+      expect(facturas, ['factura', 'factura2']);
+      // El adjunto de un presupuesto formal ya sale en su tarjeta.
+      expect(presupuestos, ['presupuesto']);
+      expect(resto, ['recibo', 'justificante', 'garantia', 'otro']);
+      expect(facturas.toSet().intersection(resto.toSet()), isEmpty);
+      expect(presupuestos.toSet().intersection(resto.toSet()), isEmpty);
+    });
+
+    test('resumen de Facturas: cuántas y cuánto', () {
+      expect(resumenFacturas(const []).texto, 'Sin facturas todavía');
+      expect(resumenFacturas(facturasFicha(docs)).texto, '2 facturas · 242,00 €');
+      expect(
+        resumenFacturas([doc('f', TipoDocumento.factura)]).texto,
+        '1 factura',
+      );
+    });
+
+    test('resumen de Presupuestos en documento', () {
+      expect(
+        resumenPresupuestosDocumento(const []).texto,
+        'Sin presupuestos todavía',
+      );
+      expect(
+        resumenPresupuestosDocumento(presupuestosDocumentoFicha(docs)).texto,
+        '1 presupuesto · 300,00 €',
+      );
+    });
+
+    test('ningún texto dice que Repara emite facturas ni habla de Verifactu', () {
+      final textos = [
+        tituloSeccionFicha(SeccionFichaTrabajo.facturas),
+        resumenFacturas(facturasFicha(docs)).texto,
+        textoAnadirFacturaQueToca,
+        etiquetaAccionQueToca(AccionQueToca.anadirFactura),
+      ].join(' ').toLowerCase();
+      expect(textos, isNot(contains('verifactu')));
+      expect(textos, isNot(contains('emit')));
+      expect(textos, isNot(contains('factura electrónica')));
+    });
+  });
+
+  // Evento sin profesional de Repara (CEO, 2027-01-02): el propietario lo
+  // apunta todo él.
+  group('Qué toca ahora · sin profesional', () {
+    Registro simple({
+      EstadoRegistro estado = EstadoRegistro.enCurso,
+      double? coste,
+    }) => Registro(
+      id: 'reg-s',
+      elementoNombre: 'Caldera',
+      tipo: TipoRegistro.reparacion,
+      esConProfesional: false,
+      titulo: 'Fuga en la caldera',
+      estado: estado,
+      fecha: DateTime(2026, 12, 20),
+      coste: coste,
+    );
+
+    Cita propia(DateTime fecha) => Cita(
+      id: 'p-${fecha.toIso8601String()}',
+      titulo: 'El fontanero viene a revisar',
+      fecha: fecha,
+      propia: true,
+    );
+
+    QueTocaAhora calcular(
+      Registro r, {
+      List<Cita> citas = const [],
+      double pagado = 0,
+      List<Documento> facturas = const [],
+    }) => calcularQueTocaAhoraSinProfesional(
+      registro: r,
+      citas: citas,
+      pagado: pagado,
+      facturas: facturas,
+      ahora: _ahora,
+    );
+
+    test('pago pendiente: «Quedan X € por pagar» con «Apuntar pago»', () {
+      final q = calcular(
+        simple(estado: EstadoRegistro.pendientePago, coste: 180),
+        pagado: 60,
+        citas: [propia(DateTime(2026, 12, 31, 10))],
+      );
+      expect(q.texto, 'Quedan 120,00 € por pagar');
+      expect(q.accion, AccionQueToca.apuntarPago);
+    });
+
+    test('su cita de los próximos días: «Tienes una cita el …» con «Ver cita»', () {
+      final q = calcular(
+        simple(),
+        citas: [propia(DateTime(2027, 1, 5, 10))],
+      );
+      expect(q.texto, 'Tienes una cita el martes 5 de enero a las 10:00');
+      expect(q.accion, AccionQueToca.verCita);
+    });
+
+    test('una cita lejana o pasada no sale', () {
+      expect(
+        calcular(simple(), citas: [propia(DateTime(2027, 2, 20, 10))]).esAlDia,
+        isTrue,
+      );
+      expect(
+        calcular(simple(), citas: [propia(DateTime(2026, 12, 1, 10))]).esAlDia,
+        isTrue,
+      );
+    });
+
+    test('terminado con coste y sin factura: «Añadir factura»', () {
+      final q = calcular(
+        simple(estado: EstadoRegistro.terminado, coste: 90),
+        pagado: 90,
+      );
+      expect(q.texto, textoAnadirFacturaQueToca);
+      expect(q.accion, AccionQueToca.anadirFactura);
+      expect(etiquetaAccionQueToca(q.accion!), 'Añadir factura');
+    });
+
+    test('terminado con factura, o sin coste: «Todo al día»', () {
+      final factura = Documento(
+        id: 'f',
+        url: 'https://x/f',
+        nombreArchivo: 'f.pdf',
+        tipo: TipoDocumento.factura,
+      );
+      expect(
+        calcular(
+          simple(estado: EstadoRegistro.terminado, coste: 90),
+          pagado: 90,
+          facturas: [factura],
+        ).esAlDia,
+        isTrue,
+      );
+      expect(
+        calcular(simple(estado: EstadoRegistro.terminado)).esAlDia,
+        isTrue,
+      );
+    });
+
+    test('nunca sugiere valorar', () {
+      for (final estado in EstadoRegistro.values) {
+        final q = calcular(simple(estado: estado, coste: 50), pagado: 50);
+        expect(q.texto.toLowerCase(), isNot(contains('valor')));
+      }
+    });
+  });
+
+  testWidgets('cifras de un evento sin profesional: «Coste / Pagado / Pendiente»', (
+    tester,
+  ) async {
+    await _montar(
+      tester,
+      const CifrasFichaTrabajo(
+        rol: RolEnTrabajo.propietario,
+        presupuesto: 180,
+        pagado: 60,
+        etiquetaTotal: 'Coste',
+      ),
+      escala: 1.3,
+      ancho: 320,
+    );
+    expect(find.text('Coste'), findsOneWidget);
+    expect(find.text('Presupuesto'), findsNothing);
+    expect(find.text('Pagado'), findsOneWidget);
+    expect(find.text('Pendiente'), findsOneWidget);
+    expect(find.text('120,00 €'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

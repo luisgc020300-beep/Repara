@@ -938,11 +938,22 @@ class _CuerpoConProfesionalState extends State<_CuerpoConProfesional> {
           casaId: casa.id,
           registro: registro,
         );
-      case SeccionFichaTrabajo.documentos:
+      case SeccionFichaTrabajo.facturas:
         return _DocumentosTab(
+          key: const ValueKey('hogar-facturas'),
           casa: casa,
           elementoId: elementoId,
           registro: registro,
+          seccion: SeccionFichaTrabajo.facturas,
+          onAnadir: () => _anadir(DestinoAnadir.factura, const []),
+        );
+      case SeccionFichaTrabajo.documentos:
+        return _DocumentosTab(
+          key: const ValueKey('hogar-documentos'),
+          casa: casa,
+          elementoId: elementoId,
+          registro: registro,
+          seccion: SeccionFichaTrabajo.documentos,
           onAnadir: () => _anadir(DestinoAnadir.documento, const []),
         );
     }
@@ -1015,6 +1026,8 @@ class _CuerpoConProfesionalState extends State<_CuerpoConProfesional> {
       case AccionQueToca.crearPresupuesto:
         // Solo Pro emite presupuestos; en Hogar nunca se calcula.
         _abrirSeccion(SeccionFichaTrabajo.presupuestos);
+      case AccionQueToca.anadirFactura:
+        _anadir(DestinoAnadir.factura, pagos);
     }
   }
 
@@ -1098,6 +1111,28 @@ class _CuerpoConProfesionalState extends State<_CuerpoConProfesional> {
             ),
           );
         }
+      case DestinoAnadir.factura:
+        // «Facturas» (CEO, 2027-01-02): el mismo flujo que el documento,
+        // con el tipo ya puesto en Factura.
+        if (registro.profesionalUid != null) {
+          unawaited(
+            _otroDocumentoMio(
+              context,
+              registro,
+              tipoInicial: TipoDocumento.factura,
+            ),
+          );
+        } else {
+          unawaited(
+            documentoEnTrabajoHogar(
+              context,
+              casaId: casa.id,
+              elementoId: elementoId,
+              registro: registro,
+              tipoInicial: TipoDocumento.factura,
+            ),
+          );
+        }
       case DestinoAnadir.presupuesto:
       case DestinoAnadir.cita:
         // Solo Pro: en Hogar no hay botón que lleve aquí.
@@ -1105,13 +1140,17 @@ class _CuerpoConProfesionalState extends State<_CuerpoConProfesional> {
     }
   }
 
-  Future<void> _otroDocumentoMio(BuildContext context, Registro registro) =>
-      iniciarOtroDocumentoMio(
-        context,
-        casaId: widget.casa.id,
-        elementoId: widget.elementoId,
-        registro: registro,
-      );
+  Future<void> _otroDocumentoMio(
+    BuildContext context,
+    Registro registro, {
+    TipoDocumento? tipoInicial,
+  }) => iniciarOtroDocumentoMio(
+    context,
+    casaId: widget.casa.id,
+    elementoId: widget.elementoId,
+    registro: registro,
+    tipoInicial: tipoInicial,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -1281,8 +1320,11 @@ class _CuerpoConProfesionalState extends State<_CuerpoConProfesional> {
                           pagado: totalPagado,
                         ),
                         SeccionFichaTrabajo.citas: resumenCitas(citas),
+                        SeccionFichaTrabajo.facturas: resumenFacturas(
+                          facturasFicha(documentos),
+                        ),
                         SeccionFichaTrabajo.documentos: resumenDocumentos(
-                          documentos.length,
+                          documentosRestoFicha(documentos).length,
                         ),
                       },
                       onAbrir: _abrirSeccion,
@@ -2174,31 +2216,37 @@ class _SeccionHistorial extends StatelessWidget {
   }
 }
 
+/// Pantalla Documentos o Facturas (CEO, 2027-01-02) de un trabajo: título
+/// con su resumen, «+ Añadir …» (la misma acción que el botón fijo) y la
+/// lista. Facturas: las de [esFacturaFicha]; Documentos: el resto, sin
+/// facturas ni presupuestos (ya tienen su caja).
 class _DocumentosTab extends StatelessWidget {
   const _DocumentosTab({
     required this.casa,
     required this.elementoId,
     required this.registro,
+    required this.seccion,
     required this.onAnadir,
+    super.key,
   });
 
   final Casa casa;
   final String elementoId;
   final Registro registro;
+  final SeccionFichaTrabajo seccion;
 
-  /// La misma acción que el documento del botón fijo (_anadir).
+  /// La misma acción que el botón fijo (_anadir).
   final VoidCallback onAnadir;
+
+  bool get _facturas => seccion == SeccionFichaTrabajo.facturas;
 
   @override
   Widget build(BuildContext context) {
-    // Pantalla Documentos (parte B, CEO 2026-12-30): «Documentos (N)» y
-    // «+ Añadir documento». Con el profesional conectado abre lo mismo que
-    // «Otro documento mío» de la hoja de añadir (diseño 2026-12-22); sin
-    // él, escanear como siempre.
     final anadir = BotonAnadirSeccion(
       texto: textoAnadirSeccion(
-        SeccionFichaTrabajo.documentos,
+        seccion,
         RolEnTrabajo.propietario,
+        sinProfesional: registro.profesionalUid == null,
       )!,
       onPressed: onAnadir,
     );
@@ -2208,66 +2256,95 @@ class _DocumentosTab extends StatelessWidget {
         registroId: registro.id,
       ),
       builder: (context, snapshot) {
-        final documentos = snapshot.data ?? const <Documento>[];
+        final todos = snapshot.data ?? const <Documento>[];
+        final documentos = _facturas
+            ? facturasFicha(todos)
+            : documentosRestoFicha(todos);
+        final total = documentos.fold<double>(
+          0,
+          (a, d) => a + (d.importe ?? 0),
+        );
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             CabeceraSeccionFicha(
-              titulo: 'Documentos',
-              resumen: documentos.isEmpty ? null : '${documentos.length}',
+              titulo: tituloSeccionFicha(seccion),
+              resumen: _facturas
+                  ? (total > 0 ? '${total.euros} €' : null)
+                  : (documentos.isEmpty ? null : '${documentos.length}'),
               acciones: [anadir],
             ),
-            Builder(
-          builder: (context) {
-            if (documentos.isEmpty) {
-              return const EmptyHint(
-                message: 'Sin documentos todavía.',
-                icon: Icons.description_outlined,
-              );
-            }
-            final miUid = DocumentoService.uidActual;
-            return IosSection(
-              rows: documentos
-                  .map(
-                    (d) => IosRow(
-                      key: ValueKey('hogar-documento-${d.id}'),
-                      icon: Icons.insert_drive_file_outlined,
-                      iconColor: context.colors.brand,
-                      // Siempre dice qué es («Factura · 23 dic»,
-                      // «Justificante de pago · 3.000,00 €»…; CEO,
-                      // 2026-12-31). Debajo, proveedor si aporta y autoría
-                      // (diseño 2026-12-22), y el aviso suave si una
-                      // factura supera el presupuesto.
-                      title: tituloDocumentoFicha(d),
-                      subtitle: subtituloDocumentoTrabajoHogar(
-                        d,
-                        miUid: miUid,
-                        profesionalUid: registro.profesionalUid,
-                        presupuesto: registro.presupuesto,
-                      ),
-                      trailing: d.importe != null
-                          ? Text(
-                              '${d.importe!.euros} €',
-                              style: ReparaText.amount(context),
-                            )
-                          : null,
-                      // Abre la ficha con todas sus páginas (CEO,
-                      // 2026-12-10), así que lleva chevron.
-                      onTap: () => mostrarAccionesDocumento(
-                        context,
-                        casaId: casa.id,
-                        documento: d,
-                        profesionalUid: registro.profesionalUid,
-                      ),
-                    ),
-                  )
-                  .toList(),
-            );
-          },
-        ),
+            if (documentos.isEmpty)
+              EmptyHint(
+                message: _facturas
+                    ? 'Sin facturas todavía.'
+                    : 'Sin documentos todavía.',
+                icon: _facturas
+                    ? Icons.receipt_long_outlined
+                    : Icons.description_outlined,
+              )
+            else
+              ListaDocumentosTrabajoHogar(
+                casaId: casa.id,
+                registro: registro,
+                documentos: documentos,
+              ),
           ],
         );
       },
+    );
+  }
+}
+
+/// Filas de documentos de un trabajo en Hogar. Siempre dicen qué son
+/// («Factura · 23 dic», «Justificante de pago · 3.000,00 €»…; CEO,
+/// 2026-12-31); debajo, proveedor si aporta y autoría (diseño 2026-12-22),
+/// y el aviso suave si una factura supera el presupuesto. Cada una abre la
+/// ficha con todas sus páginas (CEO, 2026-12-10).
+class ListaDocumentosTrabajoHogar extends StatelessWidget {
+  const ListaDocumentosTrabajoHogar({
+    required this.casaId,
+    required this.registro,
+    required this.documentos,
+    super.key,
+  });
+
+  final String casaId;
+  final Registro registro;
+  final List<Documento> documentos;
+
+  @override
+  Widget build(BuildContext context) {
+    final miUid = DocumentoService.uidActual;
+    return IosSection(
+      rows: documentos
+          .map(
+            (d) => IosRow(
+              key: ValueKey('hogar-documento-${d.id}'),
+              icon: Icons.insert_drive_file_outlined,
+              iconColor: context.colors.brand,
+              title: tituloDocumentoFicha(d),
+              subtitle: subtituloDocumentoTrabajoHogar(
+                d,
+                miUid: miUid,
+                profesionalUid: registro.profesionalUid,
+                presupuesto: registro.presupuesto,
+              ),
+              trailing: d.importe != null
+                  ? Text(
+                      '${d.importe!.euros} €',
+                      style: ReparaText.amount(context),
+                    )
+                  : null,
+              onTap: () => mostrarAccionesDocumento(
+                context,
+                casaId: casaId,
+                documento: d,
+                profesionalUid: registro.profesionalUid,
+              ),
+            ),
+          )
+          .toList(),
     );
   }
 }
@@ -3346,12 +3423,14 @@ Future<void> iniciarOtroDocumentoMio(
   required String casaId,
   required String elementoId,
   required Registro registro,
+  TipoDocumento? tipoInicial,
 }) => documentoEnTrabajoHogar(
   context,
   casaId: casaId,
   elementoId: elementoId,
   registro: registro,
   tiposPermitidos: tiposDocumentoPropietarioConProfesional,
+  tipoInicial: tipoInicial,
 );
 
 /// Subir un documento a un trabajo desde Hogar. Si es una garantía con
@@ -3363,6 +3442,7 @@ Future<void> documentoEnTrabajoHogar(
   required String elementoId,
   required Registro registro,
   List<TipoDocumento>? tiposPermitidos,
+  TipoDocumento? tipoInicial,
 }) async {
   final guardado = await iniciarNuevoDocumento(
     context,
@@ -3370,6 +3450,7 @@ Future<void> documentoEnTrabajoHogar(
     elementoId: elementoId,
     registroId: registro.id,
     tiposPermitidos: tiposPermitidos,
+    tipoInicial: tipoInicial,
     importeDeReferencia: registro.presupuesto,
     cargarElementosDisponibles: _cargarElementosDisponibles,
     cargarProveedoresSugeridos: _cargarProveedoresSugeridos,

@@ -17,6 +17,7 @@ import 'package:flutter/material.dart';
 import 'package:repara_core/cambio_alcance.dart';
 import 'package:repara_core/cita.dart';
 import 'package:repara_core/design_tokens.dart';
+import 'package:repara_core/documento.dart';
 import 'package:repara_core/presupuesto.dart';
 import 'package:repara_core/registro.dart';
 
@@ -27,14 +28,24 @@ import '../referencia_trabajo.dart';
 // Secciones (cajas)
 // ---------------------------------------------------------------------------
 
-/// Cajas de la pantalla principal, en su orden.
-enum SeccionFichaTrabajo { informacion, presupuestos, pagos, citas, documentos }
+/// Cajas de la pantalla principal, en su orden. «Facturas» (CEO,
+/// 2027-01-02) entre Citas y Documentos: las facturas del trabajo que se
+/// suben como documento. Repara no emite facturas: solo las guarda.
+enum SeccionFichaTrabajo {
+  informacion,
+  presupuestos,
+  pagos,
+  citas,
+  facturas,
+  documentos,
+}
 
 String tituloSeccionFicha(SeccionFichaTrabajo s) => switch (s) {
   SeccionFichaTrabajo.informacion => 'Información general',
   SeccionFichaTrabajo.presupuestos => 'Presupuestos',
   SeccionFichaTrabajo.pagos => 'Pagos',
   SeccionFichaTrabajo.citas => 'Citas',
+  SeccionFichaTrabajo.facturas => 'Facturas',
   SeccionFichaTrabajo.documentos => 'Documentos',
 };
 
@@ -43,6 +54,7 @@ IconData iconoSeccionFicha(SeccionFichaTrabajo s) => switch (s) {
   SeccionFichaTrabajo.presupuestos => Icons.request_quote_outlined,
   SeccionFichaTrabajo.pagos => Icons.payments_outlined,
   SeccionFichaTrabajo.citas => Icons.calendar_today_outlined,
+  SeccionFichaTrabajo.facturas => Icons.receipt_long_outlined,
   SeccionFichaTrabajo.documentos => Icons.description_outlined,
 };
 
@@ -187,13 +199,21 @@ double _quedaPorPagar(double? presupuesto, double pagado) {
 /// - [verCita]: Hogar, la pantalla Citas.
 /// - [apuntarPago]: Hogar, el flujo de añadir pago de siempre.
 /// - [crearPresupuesto]: Pro, el editor de presupuesto.
-enum AccionQueToca { revisarPresupuesto, verCita, apuntarPago, crearPresupuesto }
+/// - [anadirFactura]: Hogar sin profesional, subir la factura.
+enum AccionQueToca {
+  revisarPresupuesto,
+  verCita,
+  apuntarPago,
+  crearPresupuesto,
+  anadirFactura,
+}
 
 String etiquetaAccionQueToca(AccionQueToca a) => switch (a) {
   AccionQueToca.revisarPresupuesto => 'Revisar',
   AccionQueToca.verCita => 'Ver cita',
   AccionQueToca.apuntarPago => 'Apuntar pago',
   AccionQueToca.crearPresupuesto => 'Crear presupuesto',
+  AccionQueToca.anadirFactura => 'Añadir factura',
 };
 
 const textoTodoAlDia = 'Todo al día';
@@ -288,6 +308,114 @@ QueTocaAhora calcularQueTocaAhora({
   }
   if (queda > 0) return QueTocaAhora('Cobro pendiente de ${queda.euros} €');
   return QueTocaAhora.alDia;
+}
+
+/// Días por delante en los que una cita propia sale en «Qué toca ahora».
+const diasCitaProximaQueToca = 7;
+
+const textoAnadirFacturaQueToca =
+    'Añade la factura para tener la garantía a mano';
+
+/// Lo que toca ahora en un trabajo SIN profesional de Repara (evento simple
+/// o profesional que no usa la app; CEO, 2027-01-02). El propietario lo
+/// apunta todo él. Prioridad: pago pendiente > su próxima cita en los
+/// próximos días > terminado con coste y sin factura. Nunca sugiere valorar.
+/// [citas]: sus citas propias. [facturas]: documentos de la caja Facturas.
+QueTocaAhora calcularQueTocaAhoraSinProfesional({
+  required Registro registro,
+  required List<Cita> citas,
+  required double pagado,
+  required List<Documento> facturas,
+  DateTime? ahora,
+}) {
+  final momento = ahora ?? DateTime.now();
+  final referencia = montoDebidoRegistro(registro);
+  final queda = _quedaPorPagar(referencia, pagado);
+  if (queda > 0) {
+    return QueTocaAhora(
+      'Quedan ${queda.euros} € por pagar',
+      accion: AccionQueToca.apuntarPago,
+    );
+  }
+  final limite = _inicioDelDia(
+    momento,
+  ).add(const Duration(days: diasCitaProximaQueToca + 1));
+  final proxima = _primero(
+    citasPendientes(citas, momento),
+    (c) => c.fecha.isBefore(limite),
+  );
+  if (proxima != null) {
+    return QueTocaAhora(
+      'Tienes una cita ${fechaCitaLarga(proxima)}',
+      accion: AccionQueToca.verCita,
+    );
+  }
+  final terminado =
+      registro.estado == EstadoRegistro.terminado ||
+      registro.estado == EstadoRegistro.archivado;
+  if (terminado && (referencia ?? 0) > 0 && facturas.isEmpty) {
+    return const QueTocaAhora(
+      textoAnadirFacturaQueToca,
+      accion: AccionQueToca.anadirFactura,
+    );
+  }
+  return QueTocaAhora.alDia;
+}
+
+// ---------------------------------------------------------------------------
+// Documentos: Facturas, Presupuestos y el resto
+// ---------------------------------------------------------------------------
+
+/// Va a la caja Facturas: documento de tipo factura que no es el
+/// justificante de un pago (esos siguen en Pagos).
+bool esFacturaFicha(Documento d) =>
+    d.tipo == TipoDocumento.factura && d.origen != OrigenDocumento.pago;
+
+/// Es un presupuesto en documento (subido a mano o el adjunto de un
+/// presupuesto formal): va con los presupuestos, no en Documentos.
+bool esPresupuestoDocumentoFicha(Documento d) =>
+    d.tipo == TipoDocumento.presupuesto ||
+    d.origen == OrigenDocumento.presupuesto;
+
+/// Presupuestos en documento que se listan en la caja Presupuestos: los
+/// adjuntos de un presupuesto formal ya se ven dentro de su tarjeta.
+List<Documento> presupuestosDocumentoFicha(List<Documento> documentos) =>
+    documentos
+        .where(
+          (d) =>
+              esPresupuestoDocumentoFicha(d) &&
+              d.origen != OrigenDocumento.presupuesto,
+        )
+        .toList();
+
+List<Documento> facturasFicha(List<Documento> documentos) =>
+    documentos.where(esFacturaFicha).toList();
+
+/// Lo que queda para la caja Documentos: sin facturas ni presupuestos, que
+/// ya tienen su caja (nunca el mismo documento en dos sitios).
+List<Documento> documentosRestoFicha(List<Documento> documentos) => documentos
+    .where((d) => !esFacturaFicha(d) && !esPresupuestoDocumentoFicha(d))
+    .toList();
+
+double _sumaImportes(List<Documento> documentos) =>
+    documentos.fold<double>(0, (a, d) => a + (d.importe ?? 0));
+
+/// «2 facturas · 540,00 €» (sin importe si ninguna lo tiene) o «Sin
+/// facturas todavía».
+ResumenCaja resumenFacturas(List<Documento> facturas) {
+  if (facturas.isEmpty) return const ResumenCaja('Sin facturas todavía');
+  final cuantas = _plural(facturas.length, 'factura', 'facturas');
+  final total = _sumaImportes(facturas);
+  return ResumenCaja(total > 0 ? '$cuantas · ${total.euros} €' : cuantas);
+}
+
+/// Caja Presupuestos sin profesional: los que el propietario subió en
+/// documento. «1 presupuesto · 320,00 €» o «Sin presupuestos todavía».
+ResumenCaja resumenPresupuestosDocumento(List<Documento> presupuestos) {
+  if (presupuestos.isEmpty) return const ResumenCaja('Sin presupuestos todavía');
+  final cuantos = _plural(presupuestos.length, 'presupuesto', 'presupuestos');
+  final total = _sumaImportes(presupuestos);
+  return ResumenCaja(total > 0 ? '$cuantos · ${total.euros} €' : cuantos);
 }
 
 // ---------------------------------------------------------------------------
@@ -514,10 +642,15 @@ class CifrasFichaTrabajo extends StatelessWidget {
     required this.presupuesto,
     required this.pagado,
     this.presupuestoPorAceptar,
+    this.etiquetaTotal = 'Presupuesto',
     super.key,
   });
 
   final RolEnTrabajo rol;
+
+  /// «Presupuesto» con profesional; «Coste» en un evento sin él (el coste
+  /// que apuntó el propietario).
+  final String etiquetaTotal;
 
   /// Presupuesto aceptado (registro.presupuesto); null si aún no hay.
   final double? presupuesto;
@@ -530,7 +663,11 @@ class CifrasFichaTrabajo extends StatelessWidget {
   Widget build(BuildContext context) {
     final total = presupuesto;
     if (total != null) {
-      return ResumenEconomicoPro(presupuesto: total, pagado: pagado);
+      return ResumenEconomicoPro(
+        presupuesto: total,
+        pagado: pagado,
+        etiquetaTotal: etiquetaTotal,
+      );
     }
     return Container(
       key: const ValueKey('ficha-cifras-linea'),
@@ -562,11 +699,15 @@ class ResumenEconomicoPro extends StatelessWidget {
   const ResumenEconomicoPro({
     required this.presupuesto,
     required this.pagado,
+    this.etiquetaTotal = 'Presupuesto',
     super.key,
   });
 
   final double presupuesto;
   final double pagado;
+
+  /// «Presupuesto» o «Coste» (evento sin profesional).
+  final String etiquetaTotal;
 
   @override
   Widget build(BuildContext context) {
@@ -631,7 +772,7 @@ class ResumenEconomicoPro extends StatelessWidget {
               columna(
                 icono: Icons.receipt_long_outlined,
                 colorIcono: context.colors.brand,
-                etiqueta: 'Presupuesto',
+                etiqueta: etiquetaTotal,
                 valor: ReparaText.amountFit(
                   '${presupuesto.euros} €',
                   style: importe(),
@@ -919,7 +1060,7 @@ class _InsigniaCaja extends StatelessWidget {
   }
 }
 
-/// Las cinco cajas apiladas, en el orden de [SeccionFichaTrabajo].
+/// Las seis cajas apiladas, en el orden de [SeccionFichaTrabajo].
 class CajasFichaTrabajo extends StatelessWidget {
   const CajasFichaTrabajo({
     required this.resumenes,

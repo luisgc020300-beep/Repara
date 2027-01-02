@@ -369,10 +369,23 @@ void main() {
           DestinoAnadir.foto,
         });
         for (final s in SeccionFichaTrabajo.values) {
-          final destino = destinoAnadirSeccion(s, RolEnTrabajo.propietario);
-          if (destino != null) expect(hoja, contains(destino), reason: s.name);
+          final destino = destinoAnadirSeccion(
+            s,
+            RolEnTrabajo.propietario,
+            sinProfesional: !conectado,
+          );
+          if (destino == null) continue;
+          // La factura, la cita y el presupuesto se añaden desde su caja
+          // (el botón fijo es «pago, documento o foto»; la factura y el
+          // presupuesto son documentos con el tipo ya puesto).
+          if (destino == DestinoAnadir.factura ||
+              destino == DestinoAnadir.cita ||
+              destino == DestinoAnadir.presupuesto) {
+            continue;
+          }
+          expect(hoja, contains(destino), reason: s.name);
         }
-        // Hogar nunca sube presupuestos ni citas desde la ficha.
+        // El botón fijo nunca lleva presupuestos ni citas.
         expect(hoja, isNot(contains(DestinoAnadir.presupuesto)));
         expect(hoja, isNot(contains(DestinoAnadir.cita)));
       });

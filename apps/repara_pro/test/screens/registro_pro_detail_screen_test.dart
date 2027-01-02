@@ -215,7 +215,7 @@ void main() {
       // pagos) y nunca «valorar».
       expect(find.text('Cobro pendiente de 500,00 €'), findsOneWidget);
       expect(find.byKey(const ValueKey('ficha-que-toca-accion')), findsNothing);
-      // Sin pestañas: cinco cajas con su resumen.
+      // Sin pestañas: seis cajas con su resumen.
       expect(find.byKey(const ValueKey('segmento-documentos')), findsNothing);
       expect(
         find.text('Cobrado 0,00 € · Pendiente 500,00 €'),
@@ -364,6 +364,11 @@ void main() {
     expect(find.text('Nueva cita'), findsOneWidget);
     await volver();
 
+    await abrirCaja('facturas');
+    expect(find.text('Añadir factura'), findsOneWidget);
+    expect(find.text('Sin facturas todavía.'), findsOneWidget);
+    await volver();
+
     await abrirCaja('documentos');
     expect(find.text('Añadir documento'), findsOneWidget);
     await volver();
@@ -397,10 +402,12 @@ void main() {
       await col.doc('doc-cliente').set({
         'url': 'https://firebasestorage.googleapis.com/v0/b/x/o/casas%2Fcasa-1%2Fdocumentos%2FporRegistro%2Felem-1%2Freg-1%2F1_presupuesto.pdf?alt=media',
         'nombreArchivo': 'presupuesto.pdf',
-        'tipo': 'presupuesto',
+        // Garantía y no presupuesto: los presupuestos en documento van a
+        // la caja Presupuestos, no a Documentos (CEO, 2027-01-02).
+        'tipo': 'garantia',
         'proveedor': 'Fontanería Paco',
         'importe': 320.5,
-        'descripcionTrabajo': 'Presupuesto: Cambio de grifo',
+        'descripcionTrabajo': 'Garantía del grifo',
         'archivosAdicionales': <String>[],
         'elementoId': _elementoId,
         'registroId': _registroId,
@@ -469,7 +476,7 @@ void main() {
       expect(
         find.descendant(
           of: filaCliente,
-          matching: find.text('Presupuesto · 3 dic'),
+          matching: find.text('Garantía · 3 dic'),
         ),
         findsOneWidget,
       );
@@ -529,6 +536,69 @@ void main() {
       expect(find.text('Fin de trabajo'), findsOneWidget);
       expect(find.text('Foto 1 de 2'), findsOneWidget);
       expect(find.text('Foto 2 de 2'), findsOneWidget);
+    });
+
+    // CEO, 2027-01-02: facturas en su caja, presupuestos en documento en
+    // Presupuestos y ninguno repetido en Documentos.
+    testWidgets('facturas y presupuestos en documento, cada uno en su caja', (
+      tester,
+    ) async {
+      final db = await _sembrar();
+      await sembrarDocumentos(db);
+      final col = db.collection('casas').doc(_casaId).collection('documentos');
+      Map<String, dynamic> doc(String tipo, double importe) => {
+        'url': 'https://firebasestorage.googleapis.com/v0/b/x/o/casas%2Fcasa-1%2Fdocumentos%2FporRegistro%2Felem-1%2Freg-1%2F9_$tipo.pdf?alt=media',
+        'nombreArchivo': '$tipo.pdf',
+        'tipo': tipo,
+        'importe': importe,
+        'archivosAdicionales': <String>[],
+        'elementoId': _elementoId,
+        'registroId': _registroId,
+        'estadoIA': 'confirmado',
+        'creadoPorIA': false,
+        'createdBy': 'pro-1',
+        'fecha': Timestamp.fromDate(DateTime(2026, 12, 12)),
+        'createdAt': Timestamp.fromDate(DateTime(2026, 12, 12)),
+      };
+      await col.doc('doc-factura').set(doc('factura', 242));
+      await col.doc('doc-presupuesto').set(doc('presupuesto', 300));
+      _conectarServicios(db);
+      DocumentoService.debugUidOverride = 'pro-1';
+      tester.view.physicalSize = const Size(800, 3200);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildReparaLightTheme(),
+          home: const RegistroProDetailScreen(
+            casaId: _casaId,
+            elementoId: _elementoId,
+            registroId: _registroId,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('1 factura · 242,00 €'), findsOneWidget);
+      expect(find.text('2 documentos'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('ficha-caja-facturas')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('pro-documento-doc-factura')), findsOneWidget);
+      expect(find.byKey(const ValueKey('pro-documento-doc-cliente')), findsNothing);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('ficha-caja-documentos')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('pro-documento-doc-factura')), findsNothing);
+      expect(find.byKey(const ValueKey('pro-documento-doc-presupuesto')), findsNothing);
+      expect(find.byKey(const ValueKey('pro-documento-doc-cliente')), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('ficha-caja-presupuestos')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('pro-documento-doc-presupuesto')), findsOneWidget);
     });
 
     // CEO, 2026-12-11: título legible y el dinero del pago en la ficha.

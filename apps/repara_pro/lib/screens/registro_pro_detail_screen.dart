@@ -634,6 +634,9 @@ class _FichaProState extends State<_FichaPro> {
       case AccionQueToca.apuntarPago:
         // Pro no apunta pagos (una sola puerta a cobros, 2026-12-22).
         _abrirSeccion(SeccionFichaTrabajo.pagos);
+      case AccionQueToca.anadirFactura:
+        // Solo se calcula en Hogar sin profesional; por si acaso, la caja.
+        _abrirSeccion(SeccionFichaTrabajo.facturas);
     }
   }
 
@@ -700,6 +703,8 @@ class _FichaProState extends State<_FichaPro> {
         );
       case SeccionFichaTrabajo.citas:
         return _citas(registro);
+      case SeccionFichaTrabajo.facturas:
+        return _facturas(context);
       case SeccionFichaTrabajo.documentos:
         return _documentos(context);
     }
@@ -818,8 +823,11 @@ class _FichaProState extends State<_FichaPro> {
                             pagado: pagado,
                           ),
                           SeccionFichaTrabajo.citas: resumenCitas(citas),
+                          SeccionFichaTrabajo.facturas: resumenFacturas(
+                            facturasFicha(documentos),
+                          ),
                           SeccionFichaTrabajo.documentos: resumenDocumentos(
-                            documentos.length,
+                            documentosRestoFicha(documentos).length,
                           ),
                         },
                         onAbrir: _abrirSeccion,
@@ -987,6 +995,19 @@ class _FichaProState extends State<_FichaPro> {
       elementoId: elementoId,
       registro: registro,
       verificarAcceso: verificarAccesoDocumento,
+      // Presupuestos subidos como documento y no enviados como formales:
+      // aquí y no en Documentos (CEO, 2027-01-02).
+      debajo: StreamBuilder<List<Documento>>(
+        stream: _streamDocumentosTrabajo(),
+        builder: (context, snap) {
+          final docs = presupuestosDocumentoFicha(snap.data ?? const []);
+          if (docs.isEmpty) return const SizedBox.shrink();
+          return Padding(
+            padding: const EdgeInsets.only(top: ReparaSpace.s3),
+            child: _listaDocumentos(context, docs),
+          );
+        },
+      ),
       acciones: [
         if (!_cerradoDe(registro))
           StreamBuilder<List<Presupuesto>>(
@@ -1093,21 +1114,70 @@ class _FichaProState extends State<_FichaPro> {
     }
   }
 
+  /// Documentos del trabajo (elementoId + registroId: las reglas solo
+  /// dejan al profesional listarlos si la consulta fija los dos). Pedido en
+  /// cada pantalla para escucharlo de nuevo en cada visita (el servicio lo
+  /// comparte).
+  Stream<List<Documento>> _streamDocumentosTrabajo() =>
+      DocumentoService.streamDocumentos(
+        casaId,
+        elementoId: elementoId,
+        registroId: registroId,
+      );
+
+  /// Pantalla «Facturas» (CEO, 2027-01-02): las facturas del trabajo que
+  /// se suben como documento, con «+ Añadir factura». Los justificantes de
+  /// pago siguen en Pagos.
+  Widget _facturas(BuildContext context) {
+    return StreamBuilder<List<Documento>>(
+      key: const ValueKey('pro-facturas'),
+      stream: _streamDocumentosTrabajo(),
+      builder: (context, snap) {
+        final facturas = facturasFicha(snap.data ?? const []);
+        final total = facturas.fold<double>(0, (a, d) => a + (d.importe ?? 0));
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            CabeceraSeccionFicha(
+              titulo: 'Facturas',
+              resumen: total > 0 ? '${total.euros} €' : null,
+              acciones: [
+                BotonAnadirSeccion(
+                  texto: textoAnadirSeccion(
+                    SeccionFichaTrabajo.facturas,
+                    RolEnTrabajo.profesional,
+                  )!,
+                  onPressed: () =>
+                      _anadirDocumento(tipo: TipoDocumento.factura),
+                ),
+              ],
+            ),
+            if (facturas.isEmpty)
+              const EmptyHint(
+                message: 'Sin facturas todavía.',
+                icon: Icons.receipt_long_outlined,
+              )
+            else
+              _listaDocumentos(context, facturas),
+          ],
+        );
+      },
+    );
+  }
+
   Widget _documentos(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        StreamBuilder<List<Documento>>(
-          stream: DocumentoService.streamDocumentos(
-            casaId,
-            elementoId: elementoId,
-            registroId: registroId,
-          ),
-          builder: (context, snap) {
-            final n = snap.data?.length ?? 0;
-            return CabeceraSeccionFicha(
+    return StreamBuilder<List<Documento>>(
+      key: const ValueKey('pro-documentos'),
+      stream: _streamDocumentosTrabajo(),
+      builder: (context, snapshot) {
+        // Sin facturas ni presupuestos: ya tienen su caja.
+        final documentos = documentosRestoFicha(snapshot.data ?? const []);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            CabeceraSeccionFicha(
               titulo: 'Documentos',
-              resumen: n == 0 ? null : '$n',
+              resumen: documentos.isEmpty ? null : '${documentos.length}',
               acciones: [
                 BotonAnadirSeccion(
                   texto: textoAnadirSeccion(
@@ -1117,92 +1187,81 @@ class _FichaProState extends State<_FichaPro> {
                   onPressed: _anadirDocumento,
                 ),
               ],
-            );
-          },
-        ),
-        StreamBuilder<List<Documento>>(
-          key: const ValueKey('pro-documentos'),
-          // Misma consulta que el contador de la caja (el servicio la
-          // comparte); pedida aquí para escucharla de nuevo en cada visita.
-          stream: DocumentoService.streamDocumentos(
-            casaId,
-            elementoId: elementoId,
-            registroId: registroId,
-          ),
-          builder: (context, snapshot) {
-            final documentos = snapshot.data ?? [];
-            if (documentos.isEmpty) {
-              return const EmptyHint(
+            ),
+            if (documentos.isEmpty)
+              const EmptyHint(
                 message: 'Sin documentos todavía.',
                 icon: Icons.description_outlined,
-              );
-            }
-            // Cada fila abre la ficha del documento, solo lectura
-            // (CEO, 2026-12-10: «una lista en la que no puedes
-            // entrar»). Pro no edita documentos; solo borra los suyos.
-            final miUid = DocumentoService.uidActual;
-            return IosSection(
-              rows: documentos.map((d) {
-                // Registro compartido (CEO, diciembre 2026):
-                // distinguir lo que sube el cliente de lo tuyo.
-                final subidoPor = textoSubidoPor(d, miUid: miUid);
-                // Siempre dice qué es («Factura · 23 dic»,
-                // «Justificante de pago · 400,00 €»…; CEO, 2026-12-31);
-                // debajo, proveedor si aporta y quién lo subió.
-                final titulo = tituloDocumentoFicha(d);
-                final subtitulo =
-                    subtituloDocumentoFicha(d, autor: subidoPor) ?? '';
-                return IosRow(
-                  key: ValueKey('pro-documento-${d.id}'),
-                  icon: Icons.insert_drive_file_outlined,
-                  iconColor: context.colors.brand,
-                  title: titulo,
-                  subtitle: subtitulo.isEmpty ? null : subtitulo,
-                  trailing: d.importe != null
-                      ? Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              '${d.importe!.euros} €',
-                              style: ReparaText.amount(context),
-                            ),
-                            Icon(
-                              Icons.chevron_right,
-                              color: context.colors.inkMuted,
-                              size: 20,
-                            ),
-                          ],
-                        )
-                      : null,
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => DocumentoFichaScreen(
-                        documento: d,
-                        casaId: casaId,
-                        subidoPor: subidoPor,
-                        verificarAcceso: verificarAccesoDocumento,
-                        // Solo lo que subió él (documento equivocado,
-                        // CEO 2027-01-01); nunca lo del propietario.
-                        acciones: documentoSubidoPorMi(d, miUid)
-                            ? [
-                                AccionDocumento(
-                                  icono: Icons.delete_outline,
-                                  titulo: 'Eliminar',
-                                  destructiva: true,
-                                  alPulsar: () =>
-                                      _eliminarDocumento(context, d),
-                                ),
-                              ]
-                            : const [],
-                      ),
+              )
+            else
+              _listaDocumentos(context, documentos),
+          ],
+        );
+      },
+    );
+  }
+
+  /// Filas de documentos: cada una abre la ficha del documento, solo
+  /// lectura (CEO, 2026-12-10: «una lista en la que no puedes entrar»).
+  /// Pro no edita documentos; solo borra los suyos.
+  Widget _listaDocumentos(BuildContext context, List<Documento> documentos) {
+    final miUid = DocumentoService.uidActual;
+    return IosSection(
+      rows: documentos.map((d) {
+        // Registro compartido (CEO, diciembre 2026): distinguir lo que sube
+        // el cliente de lo tuyo.
+        final subidoPor = textoSubidoPor(d, miUid: miUid);
+        // Siempre dice qué es («Factura · 23 dic», «Justificante de pago ·
+        // 400,00 €»…; CEO, 2026-12-31); debajo, proveedor si aporta y quién
+        // lo subió.
+        final titulo = tituloDocumentoFicha(d);
+        final subtitulo = subtituloDocumentoFicha(d, autor: subidoPor) ?? '';
+        return IosRow(
+          key: ValueKey('pro-documento-${d.id}'),
+          icon: Icons.insert_drive_file_outlined,
+          iconColor: context.colors.brand,
+          title: titulo,
+          subtitle: subtitulo.isEmpty ? null : subtitulo,
+          trailing: d.importe != null
+              ? Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '${d.importe!.euros} €',
+                      style: ReparaText.amount(context),
                     ),
-                  ),
-                );
-              }).toList(),
-            );
-          },
-        ),
-      ],
+                    Icon(
+                      Icons.chevron_right,
+                      color: context.colors.inkMuted,
+                      size: 20,
+                    ),
+                  ],
+                )
+              : null,
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => DocumentoFichaScreen(
+                documento: d,
+                casaId: casaId,
+                subidoPor: subidoPor,
+                verificarAcceso: verificarAccesoDocumento,
+                // Solo lo que subió él (documento equivocado, CEO
+                // 2027-01-01); nunca lo del propietario.
+                acciones: documentoSubidoPorMi(d, miUid)
+                    ? [
+                        AccionDocumento(
+                          icono: Icons.delete_outline,
+                          titulo: 'Eliminar',
+                          destructiva: true,
+                          alPulsar: () => _eliminarDocumento(context, d),
+                        ),
+                      ]
+                    : const [],
+              ),
+            ),
+          ),
+        );
+      }).toList(),
     );
   }
 }

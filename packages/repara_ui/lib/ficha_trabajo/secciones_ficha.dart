@@ -27,33 +27,53 @@ import 'ficha_trabajo_principal.dart';
 // ---------------------------------------------------------------------------
 
 /// Texto del botón de añadir de cada caja, o null si ese papel no añade
-/// nada ahí. Hogar: pagos y documentos (presupuestos y citas solo los
-/// revisa). Pro: presupuestos, citas y documentos (los pagos solo los ve).
-String? textoAnadirSeccion(SeccionFichaTrabajo s, RolEnTrabajo rol) {
+/// nada ahí. Con profesional de Repara: Hogar añade pagos, facturas y
+/// documentos (presupuestos y citas solo los revisa); Pro, presupuestos,
+/// citas, facturas y documentos (los pagos solo los ve). Sin profesional
+/// ([sinProfesional], solo Hogar; CEO 2027-01-02) el propietario lo apunta
+/// todo él: el presupuesto que le mandaron, pagos, sus citas, facturas y
+/// documentos.
+String? textoAnadirSeccion(
+  SeccionFichaTrabajo s,
+  RolEnTrabajo rol, {
+  bool sinProfesional = false,
+}) {
   final hogar = rol == RolEnTrabajo.propietario;
+  final todo = hogar && sinProfesional;
   return switch (s) {
     SeccionFichaTrabajo.informacion => null,
-    SeccionFichaTrabajo.presupuestos => hogar ? null : 'Nuevo presupuesto',
+    SeccionFichaTrabajo.presupuestos =>
+      todo ? 'Añadir presupuesto' : (hogar ? null : 'Nuevo presupuesto'),
     SeccionFichaTrabajo.pagos => hogar ? 'Añadir pago' : null,
-    SeccionFichaTrabajo.citas => hogar ? null : 'Nueva cita',
+    SeccionFichaTrabajo.citas =>
+      todo ? 'Añadir cita' : (hogar ? null : 'Nueva cita'),
+    SeccionFichaTrabajo.facturas => 'Añadir factura',
     SeccionFichaTrabajo.documentos => 'Añadir documento',
   };
 }
 
 /// Qué abre un botón de añadir. El botón fijo de abajo y el botón de cada
 /// caja lanzan el mismo destino con la misma función (CEO, 2026-12-31: una
-/// sola manera de añadir cada cosa).
-enum DestinoAnadir { pago, documento, foto, presupuesto, cita }
+/// sola manera de añadir cada cosa). [factura] es un documento con el tipo
+/// ya puesto en Factura.
+enum DestinoAnadir { pago, documento, foto, presupuesto, cita, factura }
 
 /// Destino del botón de añadir de cada caja ([textoAnadirSeccion]); en
 /// «Información general» es el de Fotos.
-DestinoAnadir? destinoAnadirSeccion(SeccionFichaTrabajo s, RolEnTrabajo rol) {
+DestinoAnadir? destinoAnadirSeccion(
+  SeccionFichaTrabajo s,
+  RolEnTrabajo rol, {
+  bool sinProfesional = false,
+}) {
   final hogar = rol == RolEnTrabajo.propietario;
+  final todo = hogar && sinProfesional;
   return switch (s) {
     SeccionFichaTrabajo.informacion => DestinoAnadir.foto,
-    SeccionFichaTrabajo.presupuestos => hogar ? null : DestinoAnadir.presupuesto,
+    SeccionFichaTrabajo.presupuestos =>
+      (todo || !hogar) ? DestinoAnadir.presupuesto : null,
     SeccionFichaTrabajo.pagos => hogar ? DestinoAnadir.pago : null,
-    SeccionFichaTrabajo.citas => hogar ? null : DestinoAnadir.cita,
+    SeccionFichaTrabajo.citas => (todo || !hogar) ? DestinoAnadir.cita : null,
+    SeccionFichaTrabajo.facturas => DestinoAnadir.factura,
     SeccionFichaTrabajo.documentos => DestinoAnadir.documento,
   };
 }
@@ -205,6 +225,7 @@ class ListaPresupuestosFicha extends StatelessWidget {
     required this.elementos,
     required this.rol,
     required this.onTap,
+    this.textoVacio = 'Sin presupuestos todavía.',
     super.key,
   });
 
@@ -212,13 +233,16 @@ class ListaPresupuestosFicha extends StatelessWidget {
   final RolEnTrabajo rol;
   final ValueChanged<ElementoPresupuestos> onTap;
 
+  /// Lo que se dice sin ninguno; null: nada (sin profesional, la lista de
+  /// presupuestos en documento ya lo dice).
+  final String? textoVacio;
+
   @override
   Widget build(BuildContext context) {
     if (elementos.isEmpty) {
-      return Text(
-        'Sin presupuestos todavía.',
-        style: Theme.of(context).textTheme.bodySmall,
-      );
+      final vacio = textoVacio;
+      if (vacio == null) return const SizedBox.shrink();
+      return Text(vacio, style: Theme.of(context).textTheme.bodySmall);
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -384,7 +408,9 @@ class ListaCitasFicha extends StatelessWidget {
     super.key,
   });
 
-  /// Ya ordenadas ([ordenarCitasFicha]).
+  /// Ya ordenadas ([ordenarCitasFicha]). Las propias del propietario
+  /// ([Cita.propia]) van sin etiqueta de estado: nadie tiene que
+  /// confirmarlas.
   final List<Cita> citas;
 
   /// Quién mira, para el texto del estado (null: propietario).
@@ -408,12 +434,14 @@ class ListaCitasFicha extends StatelessWidget {
             key: ValueKey('fila-cita-${c.id}'),
             icono: Icons.event_outlined,
             titulo: fechaCitaCorta(c),
-            subtitulo: c.titulo,
-            trailing: EtiquetaEstadoCita(
-              estado: c.estado,
-              compacta: true,
-              rol: rol,
-            ),
+            subtitulo: c.titulo.trim().isEmpty ? null : c.titulo,
+            trailing: c.propia
+                ? null
+                : EtiquetaEstadoCita(
+                    estado: c.estado,
+                    compacta: true,
+                    rol: rol,
+                  ),
             resaltada:
                 !c.completada && c.estado == EstadoCita.pendienteConfirmacion,
             onTap: esTocable(c) ? () => onTap(c) : null,

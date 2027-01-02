@@ -10,6 +10,7 @@ import 'package:repara_core/design_tokens.dart';
 import 'package:repara_core/documento.dart';
 import 'package:repara_core/presupuesto.dart';
 import 'package:repara_core/registro.dart';
+import 'package:repara_ui/cita_section.dart' show EtiquetaEstadoCita;
 import 'package:repara_ui/ficha_trabajo/ficha_trabajo_widgets.dart';
 
 Registro _registro({
@@ -804,6 +805,77 @@ void main() {
         ),
       );
       expect(find.byIcon(Icons.chevron_right), findsOneWidget);
+    });
+  });
+
+  // Sin profesional de Repara (CEO, 2027-01-02): el propietario añade en
+  // todas las cajas; con profesional, Facturas también para los dos.
+  group('añadir sin profesional', () {
+    test('el propietario lo apunta todo', () {
+      const hogar = RolEnTrabajo.propietario;
+      String? texto(SeccionFichaTrabajo s) =>
+          textoAnadirSeccion(s, hogar, sinProfesional: true);
+      DestinoAnadir? destino(SeccionFichaTrabajo s) =>
+          destinoAnadirSeccion(s, hogar, sinProfesional: true);
+      expect(texto(SeccionFichaTrabajo.presupuestos), 'Añadir presupuesto');
+      expect(texto(SeccionFichaTrabajo.pagos), 'Añadir pago');
+      expect(texto(SeccionFichaTrabajo.citas), 'Añadir cita');
+      expect(texto(SeccionFichaTrabajo.facturas), 'Añadir factura');
+      expect(texto(SeccionFichaTrabajo.documentos), 'Añadir documento');
+      expect(destino(SeccionFichaTrabajo.presupuestos), DestinoAnadir.presupuesto);
+      expect(destino(SeccionFichaTrabajo.citas), DestinoAnadir.cita);
+      expect(destino(SeccionFichaTrabajo.facturas), DestinoAnadir.factura);
+      for (final s in SeccionFichaTrabajo.values) {
+        if (s == SeccionFichaTrabajo.informacion) continue;
+        expect(texto(s), isNotNull, reason: s.name);
+        expect(destino(s), isNotNull, reason: s.name);
+      }
+    });
+
+    test('con profesional de Repara el propietario no añade citas ni presupuestos', () {
+      const hogar = RolEnTrabajo.propietario;
+      expect(textoAnadirSeccion(SeccionFichaTrabajo.citas, hogar), isNull);
+      expect(textoAnadirSeccion(SeccionFichaTrabajo.presupuestos, hogar), isNull);
+      expect(textoAnadirSeccion(SeccionFichaTrabajo.facturas, hogar), 'Añadir factura');
+      expect(
+        textoAnadirSeccion(SeccionFichaTrabajo.facturas, RolEnTrabajo.profesional),
+        'Añadir factura',
+      );
+      // Pro nunca entra en el modo sin profesional.
+      expect(
+        textoAnadirSeccion(
+          SeccionFichaTrabajo.pagos,
+          RolEnTrabajo.profesional,
+          sinProfesional: true,
+        ),
+        isNull,
+      );
+    });
+
+    testWidgets('una cita propia va sin etiqueta de estado ni resaltado', (
+      tester,
+    ) async {
+      await _montar(
+        tester,
+        ListaCitasFicha(
+          esTocable: (_) => true,
+          citas: [
+            Cita(
+              id: 'propia',
+              titulo: 'El fontanero viene a revisar',
+              fecha: DateTime(2027, 1, 7, 10),
+              propia: true,
+            ),
+            Cita(id: 'sin-nota', titulo: '', fecha: DateTime(2027, 1, 8, 9), propia: true),
+          ],
+          onTap: (_) {},
+        ),
+      );
+      expect(find.text('El fontanero viene a revisar'), findsOneWidget);
+      expect(find.text('CONFIRMADA'), findsNothing);
+      expect(find.byType(EtiquetaEstadoCita), findsNothing);
+      expect(find.text('Jue 7 ene · 10:00'), findsOneWidget);
+      expect(find.text('Vie 8 ene · 09:00'), findsOneWidget);
     });
   });
 }

@@ -64,6 +64,8 @@ class SeccionPresupuestosFicha extends StatelessWidget {
     this.acciones = const [],
     this.casaNombre,
     this.verificarAcceso,
+    this.debajo,
+    this.textoVacio = 'Sin presupuestos todavía.',
     super.key,
   });
 
@@ -72,8 +74,15 @@ class SeccionPresupuestosFicha extends StatelessWidget {
   final String elementoId;
   final Registro registro;
 
-  /// Botones de añadir (solo Pro).
+  /// Botones de añadir (Pro; Hogar sin profesional: «+ Añadir
+  /// presupuesto»).
   final List<Widget> acciones;
+
+  /// Bajo la lista: los presupuestos en documento que pinta cada app.
+  final Widget? debajo;
+
+  /// Sin presupuestos formales; null: no se dice nada ([debajo] ya lo dice).
+  final String? textoVacio;
   final String? casaNombre;
   final VerificarAccesoDocumento? verificarAcceso;
 
@@ -189,7 +198,9 @@ class SeccionPresupuestosFicha extends StatelessWidget {
                     elementos: elementos,
                     rol: rol,
                     onTap: (e) => _abrir(context, e),
+                    textoVacio: textoVacio,
                   ),
+                  ?debajo,
                 ],
               );
             },
