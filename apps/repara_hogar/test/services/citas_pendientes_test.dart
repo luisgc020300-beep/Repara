@@ -7,6 +7,7 @@ import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:repara_core/cita_service.dart';
 import 'package:repara_core/registro_service.dart';
+import 'package:repara_core/stream_sharing.dart';
 import 'package:repara_hogar/services/elemento_service.dart';
 
 void main() {
@@ -14,6 +15,7 @@ void main() {
     ElementoService.debugFirestoreOverride = null;
     RegistroService.debugFirestoreOverride = null;
     CitaService.debugFirestoreOverride = null;
+    debugLimpiarCacheDeStreamsCompartidos();
   });
 
   test('solo las compartidas, no completadas ni rechazadas y de hoy en adelante', () async {
@@ -59,5 +61,47 @@ void main() {
     expect(r.map((x) => x.cita.id), ['hoy-temprano', 'proxima', 'lejana']);
     expect(r.first.registroTitulo, 'Cambio de válvula');
     expect(r.first.elemento.nombre, 'Caldera');
+  });
+
+  // CEO, 2027-01-02: también las citas que apunta el propietario en un
+  // trabajo sin profesional de Repara (casas/{casaId}/citas).
+  test('incluye las citas propias de trabajos que existen, sin profesional', () async {
+    final db = FakeFirebaseFirestore();
+    final ahora = DateTime(2026, 12, 16, 9);
+    final elemento = db.collection('casas').doc('c2').collection('elementos').doc('e1');
+    await elemento.set({'nombre': 'Caldera', 'createdAt': Timestamp.fromDate(ahora)});
+    await elemento.collection('registros').doc('r1').set({
+      'elementoNombre': 'Caldera',
+      'tipo': 'reparacion',
+      'esConProfesional': false,
+      'titulo': 'Fuga',
+      'estado': 'enCurso',
+      'fecha': Timestamp.fromDate(ahora),
+    });
+    final propias = db.collection('casas').doc('c2').collection('citas');
+    Map<String, dynamic> cita(DateTime fecha, {String registroId = 'r1', bool completada = false}) => {
+      'titulo': 'Viene el fontanero',
+      'fecha': Timestamp.fromDate(fecha),
+      'casaId': 'c2',
+      'elementoId': 'e1',
+      'registroId': registroId,
+      'completada': completada,
+      'propia': true,
+      'creadaPor': 'u1',
+    };
+    await propias.doc('propia').set(cita(DateTime(2026, 12, 18, 10)));
+    await propias.doc('hecha').set(cita(DateTime(2026, 12, 19, 10), completada: true));
+    await propias.doc('pasada').set(cita(DateTime(2026, 12, 1, 10)));
+    await propias.doc('huerfana').set(cita(DateTime(2026, 12, 20, 10), registroId: 'borrado'));
+
+    ElementoService.debugFirestoreOverride = db;
+    RegistroService.debugFirestoreOverride = db;
+    CitaService.debugFirestoreOverride = db;
+
+    final r = await ElementoService.citasPendientes('c2', ahora: ahora);
+    expect(r.map((x) => x.cita.id), ['propia']);
+    expect(r.single.profesionalUid, isNull);
+    expect(r.single.cita.propia, isTrue);
+    expect(r.single.registroTitulo, 'Fuga');
   });
 }

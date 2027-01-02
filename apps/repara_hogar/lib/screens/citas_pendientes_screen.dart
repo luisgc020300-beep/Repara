@@ -7,6 +7,8 @@
 // tarjeta (CitaCard) que la pestaña Cita del trabajo -- confirmar,
 // rechazar o proponer otra fecha directamente desde aquí, sin entrar al
 // trabajo (CEO, 2026-12-17). Un enlace aparte lleva al trabajo entero.
+// Las citas propias del propietario (CEO, 2027-01-02) salen en la misma
+// lista, con su propia tarjeta: tocarla la cambia o la borra.
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:repara_core/cita.dart';
@@ -17,13 +19,15 @@ import 'package:repara_ui/cita_section.dart';
 import '../models/casa.dart';
 import '../models/elemento.dart';
 import '../services/elemento_service.dart';
+import 'cita_propia_sheet.dart';
 import 'registro_detail_screen.dart';
 
+/// [profesionalUid] null: cita propia del propietario.
 typedef CitaPendienteHogar = ({
   Elemento elemento,
   String registroId,
   String registroTitulo,
-  String profesionalUid,
+  String? profesionalUid,
   Cita cita,
 });
 
@@ -99,7 +103,7 @@ class _CitasPendientesScreenState extends State<CitasPendientesScreen> {
                     ),
                     const SizedBox(height: 16),
                     Text(
-                      'No tienes ninguna cita pendiente con un profesional.',
+                      'No tienes ninguna cita pendiente.',
                       textAlign: TextAlign.center,
                       style: TextStyle(color: context.colors.inkMuted),
                     ),
@@ -158,18 +162,81 @@ class _CitasPendientesScreenState extends State<CitasPendientesScreen> {
                               ),
                             ),
                           ),
-                          CitaCard(
-                            profesionalUid: item.profesionalUid,
-                            cita: item.cita,
-                            rol: RolEnTrabajo.propietario,
-                            onRespondido: _recargar,
-                          ),
+                          if (item.profesionalUid == null)
+                            TarjetaCitaPropia(
+                              cita: item.cita,
+                              onTap: () async {
+                                await mostrarCitaPropiaSheet(
+                                  context,
+                                  casaId: casa.id,
+                                  elementoId: item.elemento.id,
+                                  registroId: item.registroId,
+                                  registroTitulo: item.registroTitulo,
+                                  cita: item.cita,
+                                );
+                                await _recargar();
+                              },
+                            )
+                          else
+                            CitaCard(
+                              profesionalUid: item.profesionalUid!,
+                              cita: item.cita,
+                              rol: RolEnTrabajo.propietario,
+                              onRespondido: _recargar,
+                            ),
                         ],
                       ),
                     ),
                   )
                   .toList(),
             ),
+    );
+  }
+}
+
+/// Tarjeta de una cita propia en «Citas pendientes»: cuándo, la nota y
+/// «Apuntada por ti». Tocarla abre la hoja para cambiarla o borrarla.
+class TarjetaCitaPropia extends StatelessWidget {
+  const TarjetaCitaPropia({required this.cita, required this.onTap, super.key});
+
+  final Cita cita;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final nota = cita.titulo.trim();
+    return Material(
+      key: ValueKey('cita-propia-${cita.id}'),
+      color: context.colors.surface,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(ReparaRadius.md),
+        side: BorderSide(color: context.colors.border),
+      ),
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(ReparaSpace.s4),
+          child: Row(
+            children: [
+              Icon(Icons.event_outlined, color: context.colors.brand),
+              const SizedBox(width: ReparaSpace.s3),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(textoFechaCita(cita), style: textTheme.titleMedium),
+                    if (nota.isNotEmpty) Text(nota, style: textTheme.bodyLarge),
+                    Text('Apuntada por ti', style: textTheme.bodySmall),
+                  ],
+                ),
+              ),
+              Icon(Icons.chevron_right, color: context.colors.inkMuted),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

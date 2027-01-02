@@ -396,14 +396,19 @@ class ElementoService {
   /// de la más próxima a la más lejana. Si la agenda de un trabajo no se
   /// puede leer (acceso revocado, red...), se salta ese trabajo: nunca
   /// tumba el resto de Inicio.
+  ///
+  /// También las citas propias del propietario (CEO, 2027-01-02:
+  /// casas/{casaId}/citas, las que apunta él en un trabajo sin profesional
+  /// de Repara), con profesionalUid null, siempre que su trabajo siga
+  /// existiendo.
   static Future<
-    List<({Elemento elemento, String registroId, String registroTitulo, String profesionalUid, Cita cita})>
+    List<({Elemento elemento, String registroId, String registroTitulo, String? profesionalUid, Cita cita})>
   >
   citasPendientes(String casaId, {DateTime? ahora}) async {
     final hoy = ahora ?? DateTime.now();
     final inicioHoy = DateTime(hoy.year, hoy.month, hoy.day);
     final resultado =
-        <({Elemento elemento, String registroId, String registroTitulo, String profesionalUid, Cita cita})>[];
+        <({Elemento elemento, String registroId, String registroTitulo, String? profesionalUid, Cita cita})>[];
     final elementos = await streamElementos(casaId).first;
 
     // Los registros de cada elemento se piden todos a la vez (antes se
@@ -453,6 +458,31 @@ class ElementoService {
         }());
       }
     }
+    // Citas propias: una sola consulta para toda la casa.
+    tareas.add(() async {
+      final List<Cita> propias;
+      try {
+        propias = await CitaService.citasPropiasDeCasa(casaId);
+      } catch (_) {
+        return;
+      }
+      for (final c in propias) {
+        if (c.completada || c.fecha.isBefore(inicioHoy)) continue;
+        for (var i = 0; i < elementos.length; i++) {
+          if (elementos[i].id != c.elementoId) continue;
+          for (final r in registrosPorElemento[i]) {
+            if (r.id != c.registroId) continue;
+            resultado.add((
+              elemento: elementos[i],
+              registroId: r.id,
+              registroTitulo: r.titulo,
+              profesionalUid: null,
+              cita: c,
+            ));
+          }
+        }
+      }
+    }());
     await Future.wait(tareas);
 
     resultado.sort((a, b) => a.cita.fecha.compareTo(b.cita.fecha));
