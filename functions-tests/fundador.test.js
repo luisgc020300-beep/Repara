@@ -226,7 +226,8 @@ async function leerCompra(hash) {
   return (await db.collection('comprasFundador').doc(hash).get()).data();
 }
 
-test('reembolso detectado al restaurar (test-refund-): quita la marca y revoca la compra', async () => {
+test('reembolso detectado al restaurar (test-refund-): quita la marca, revoca la compra y libera la plaza', async () => {
+  await config.set({ plazasTotales: 20, vendidas: 5 });
   const u = await crearUsuario();
   const token = idUnico('test-refund');
   const hash = await sembrarFundador(u.uid, token);
@@ -240,6 +241,11 @@ test('reembolso detectado al restaurar (test-refund-): quita la marca y revoca l
   assert.ok(compra.revocadaEn);
   assert.equal(compra.revocacion.origen, 'verificacion');
   assert.equal(compra.uid, u.uid, 'el registro se conserva');
+  assert.equal(compra.plazaLiberada, true);
+  assert.equal(await vendidas(), 4, 'se libera la plaza');
+  // Otra vez: no vuelve a bajar.
+  assert.equal((await comprar(u, token)).error?.status, 'FAILED_PRECONDITION');
+  assert.equal(await vendidas(), 4);
   // Sin la marca, vuelven los límites de la cuenta gratuita.
   const segunda = await llamar('createCasa', u.idToken, { nombre: 'Casa de la playa' });
   assert.equal(segunda.error?.details?.motivo, 'fundador_requerido');
@@ -255,7 +261,7 @@ test('test-refund- sin compra registrada: se rechaza y no crea nada', async () =
   assert.equal(await vendidas(), 0);
 });
 
-test('tarea diaria: revoca solo las compras anuladas en Play, sin liberar plaza, y es idempotente', async () => {
+test('tarea diaria: revoca solo las compras anuladas en Play, libera su plaza una vez y es idempotente', async () => {
   const reembolsado = await crearUsuario();
   const sigue = await crearUsuario();
   const tokenReembolsado = idUnico('test-tok');
@@ -285,10 +291,13 @@ test('tarea diaria: revoca solo las compras anuladas en Play, sin liberar plaza,
   const compra = await leerCompra(hashToken(tokenReembolsado));
   assert.equal(compra.revocada, true);
   assert.deepEqual(compra.revocacion, { origen: 'anuladas', voidedReason: 1, voidedSource: 0 });
-  assert.equal(await vendidas(), 2, 'la plaza no se libera');
+  assert.equal(compra.gastaPlaza, true, 'en el emulador todas gastan plaza');
+  assert.equal(compra.plazaLiberada, true);
+  assert.equal(await vendidas(), 1, 'se libera la plaza');
 
   const r2 = await revisarReembolsosFundador({ db, FieldValue, play }, { ahoraMs });
   assert.deepEqual(r2, { anuladas: 3, revocadas: 0 });
+  assert.equal(await vendidas(), 1, 'la segunda pasada no la vuelve a liberar');
 
   // Una compra revocada no se puede restaurar aunque Google la diera por buena.
   const restaurar = await comprar(reembolsado, tokenReembolsado);
@@ -316,4 +325,40 @@ test('la marca de otra compra no se quita al revocar una compra antigua de la mi
   await revisarReembolsosFundador({ db, FieldValue, play });
   assert.equal((await leerCompra(hashAntiguo)).revocada, true);
   assert.equal((await leerUsuario(u.uid)).fundador.purchaseTokenHash, 'otro-hash');
+});
+
+test('con las 20 vendidas, un reembolso deja comprar a otra persona', async () => {
+  await config.set({ plazasTotales: 20, vendidas: 20 });
+  const reembolsado = await crearUsuario();
+  const tokenReembolso = idUnico('test-refund');
+  await sembrarFundador(reembolsado.uid, tokenReembolso);
+  const otro = await crearUsuario();
+  const tokenOtro = idUnico('test-tok');
+  assert.equal((await ok('verificarCompraFundador', otro, { purchaseToken: tokenOtro, productId: PRODUCTO })).estado, 'agotado');
+
+  assert.equal((await comprar(reembolsado, tokenReembolso)).error?.status, 'FAILED_PRECONDITION');
+  assert.equal(await vendidas(), 19);
+
+  assert.equal((await ok('verificarCompraFundador', otro, { purchaseToken: tokenOtro, productId: PRODUCTO })).estado, 'ok');
+  assert.ok((await leerUsuario(otro.uid)).fundador);
+  assert.equal(await vendidas(), 20);
+});
+
+test('una compra revocada que no gastó plaza no baja el contador', async () => {
+  await config.set({ plazasTotales: 20, vendidas: 3 });
+  const u = await crearUsuario();
+  const token = idUnico('test-tok');
+  const hash = await sembrarFundador(u.uid, token);
+  await db.collection('comprasFundador').doc(hash).update({ gastaPlaza: false, prueba: true });
+  await revisarReembolsosFundador({ db, FieldValue, play: { anuladas: async () => [{ purchaseToken: token }] } });
+  assert.equal((await leerCompra(hash)).revocada, true);
+  assert.equal(await vendidas(), 3);
+});
+
+test('liberar la plaza nunca deja el contador por debajo de 0', async () => {
+  await config.set({ plazasTotales: 20, vendidas: 0 });
+  const token = idUnico('test-tok');
+  await sembrarFundador(null, token);
+  await revisarReembolsosFundador({ db, FieldValue, play: { anuladas: async () => [{ purchaseToken: token }] } });
+  assert.equal(await vendidas(), 0);
 });

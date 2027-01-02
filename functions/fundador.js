@@ -231,6 +231,7 @@ async function verificarCompraFundador({ db, FieldValue, HttpsError, play = clie
       productId,
       orderId: compra.orderId || null,
       prueba: compra.purchaseType === 0,
+      gastaPlaza,
       creadaEn: FieldValue.serverTimestamp(),
     });
     tx.set(userRef, marcaFundador, { merge: true });
@@ -258,19 +259,33 @@ async function verificarCompraFundador({ db, FieldValue, HttpsError, play = clie
 
 /**
  * Revoca la compra comprasFundador/{tokenHash} si existe y no estaba ya
- * revocada: la marca como revocada y quita users/{uid}.fundador si esa
- * marca viene de esta compra. No libera la plaza (config/fundador.vendidas
- * no cambia). Devuelve true si ha revocado algo ahora.
+ * revocada: la marca como revocada, quita users/{uid}.fundador si esa
+ * marca viene de esta compra y libera su plaza (CEO, 2027-01-02):
+ * config/fundador.vendidas baja 1, nunca de 0, y solo una vez por compra
+ * (plazaLiberada). Las compras que no gastaron plaza no la liberan.
+ * Devuelve true si ha revocado algo ahora.
  */
 async function revocarCompraFundador({ db, FieldValue }, tokenHash, detalle = {}) {
   const compraRef = db.collection('comprasFundador').doc(tokenHash);
   return db.runTransaction(async (tx) => {
     const compraSnap = await tx.get(compraRef);
     if (!compraSnap.exists || compraSnap.data().revocada) return false;
-    const uid = compraSnap.data().uid;
+    const datos = compraSnap.data();
+    const uid = datos.uid;
     const userRef = uid ? db.collection('users').doc(uid) : null;
     const userSnap = userRef ? await tx.get(userRef) : null;
+    // Compras anteriores a gastaPlaza: gastaron plaza salvo las de prueba.
+    const gastoPlaza = typeof datos.gastaPlaza === 'boolean' ? datos.gastaPlaza : !datos.prueba;
+    const liberar = gastoPlaza && !datos.plazaLiberada;
+    const configRef = db.collection('config').doc('fundador');
+    const configSnap = liberar ? await tx.get(configRef) : null;
+    if (liberar) {
+      const vendidas = configSnap.exists && Number.isInteger(configSnap.data().vendidas)
+        ? configSnap.data().vendidas : 0;
+      tx.set(configRef, { vendidas: Math.max(0, vendidas - 1) }, { merge: true });
+    }
     tx.update(compraRef, {
+      ...(liberar ? { plazaLiberada: true } : {}),
       revocada: true,
       revocadaEn: FieldValue.serverTimestamp(),
       revocacion: {

@@ -29,8 +29,9 @@ Datos:
 - `users/{uid}.fundador` = `{desde, purchaseTokenHash, orderId}`. Solo lo
   escribe el servidor.
 - `comprasFundador/{sha256(purchaseToken)}` = `{uid, productId, orderId,
-  prueba, creadaEn}` y, si se reembolsa, `{revocada: true, revocadaEn,
-  revocacion: {origen, voidedReason, voidedSource}}`. El token nunca se
+  prueba, gastaPlaza, creadaEn}` y, si se reembolsa, `{revocada: true,
+  revocadaEn, revocacion: {origen, voidedReason, voidedSource},
+  plazaLiberada}`. El token nunca se
   guarda en claro. Un token vale para una sola cuenta. Al borrar la
   cuenta se conserva (obligación fiscal) con `uid: null`; si la persona
   vuelve con otra cuenta y pulsa «Restaurar compra», se le reasigna sin
@@ -81,8 +82,10 @@ siguientes a la compra, sin pedir explicaciones.
 
 Notas:
 
-- La plaza **no se libera** al reembolsar (`config/fundador.vendidas` no
-  baja). Si quieres volver a ofrecerla, sube `plazasTotales` en la consola.
+- Al revocar, la plaza **se libera** (CEO, 2027-01-02): `config/fundador.vendidas`
+  baja 1, una sola vez por compra (`plazaLiberada`) y nunca por debajo de 0.
+  Las compras de prueba que no gastaron plaza (`gastaPlaza: false`) no la
+  liberan.
 - La tarea usa la **Voided Purchases API**, que necesita el permiso «Ver
   información financiera» de la cuenta de servicio (paso 3 de abajo).
 - Lo mismo vale para reembolsos que haga Google por su cuenta y para
