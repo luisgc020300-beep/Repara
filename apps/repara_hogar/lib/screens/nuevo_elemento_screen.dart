@@ -9,12 +9,24 @@
 // de verdad ocurren, desde "+ Añadir evento" en la propia ficha del
 // elemento, ver nuevo_registro_sheet.dart, que ya cubre tanto el caso
 // simple como el de profesional).
+//
+// Un solo formulario para crear a mano, editar y crear escaneando (CEO,
+// 2027-01-02): al escanear una factura, ticket o garantía, se abre ESTE
+// formulario relleno con lo que propone la IA y con el documento adjunto
+// arriba (ver documento_adjunto.dart en repara_ui). Al guardar se crea el
+// elemento, su evento de compra y el documento, en el mismo orden y con los
+// mismos servicios que antes usaba la revisión del documento.
 import 'dart:async';
 
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:repara_core/analytics_service.dart';
+import 'package:repara_core/documento.dart';
+import 'package:repara_core/documento_service.dart';
 import 'package:repara_core/importe_entrada.dart';
+import 'package:repara_core/registro.dart';
+import 'package:repara_core/registro_service.dart';
 
 import '../models/casa.dart';
 import '../models/contacto.dart';
@@ -27,18 +39,26 @@ import 'package:repara_core/design_tokens.dart';
 import 'package:repara_core/sugerencias_recientes.dart';
 import 'package:repara_ui/app_error.dart';
 import 'package:repara_ui/autocompletado_texto.dart';
+import 'package:repara_ui/aviso_en_linea.dart';
 import 'package:repara_ui/confirmar_salida_formulario.dart';
+import 'package:repara_ui/documento_adjunto.dart';
 import 'package:repara_ui/importe_se_guardara.dart';
 import 'package:repara_ui/nueva_habitacion_dialog.dart';
+import 'package:repara_ui/nuevo_documento_flow.dart';
 import 'package:repara_ui/seccion_formulario.dart';
+import 'nuevo_registro_screen.dart';
 
 class NuevoElementoScreen extends StatefulWidget {
   const NuevoElementoScreen({
     required this.casa,
     this.habitacionIdInicial,
     this.existente,
+    this.documento,
     super.key,
-  });
+  }) : assert(
+         existente == null || documento == null,
+         'Un documento escaneado solo acompaña a un elemento nuevo',
+       );
 
   final Casa casa;
 
@@ -52,34 +72,85 @@ class NuevoElementoScreen extends StatefulWidget {
   /// (eso se edita desde el propio registro).
   final Elemento? existente;
 
+  /// Documento escaneado: el formulario llega relleno con lo que propone la
+  /// IA y, al guardar, también se guardan el documento y su evento.
+  final DocumentoAdjunto? documento;
+
   @override
   State<NuevoElementoScreen> createState() => _NuevoElementoScreenState();
 }
 
 class _NuevoElementoScreenState extends State<NuevoElementoScreen> {
+  late final DocumentoAdjunto? _documento = widget.documento;
+  late final SugerenciaIA? _sugerencia = _documento?.sugerencia;
   late final _nombreCtrl = TextEditingController(
-    text: widget.existente?.nombre ?? '',
+    text: widget.existente?.nombre ?? _documento?.nombreElementoSugerido ?? '',
   );
   late final _marcaCtrl = TextEditingController(
-    text: widget.existente?.marca ?? '',
+    text: widget.existente?.marca ?? _sugerencia?.elementoNuevo?.marca ?? '',
   );
   late final _modeloCtrl = TextEditingController(
-    text: widget.existente?.modelo ?? '',
+    text: widget.existente?.modelo ?? _sugerencia?.elementoNuevo?.modelo ?? '',
   );
   late final _costeCtrl = TextEditingController(
-    text: widget.existente?.coste == null
-        ? ''
-        : importeParaEditar(widget.existente!.coste!),
+    text: widget.existente?.coste != null
+        ? importeParaEditar(widget.existente!.coste!)
+        : _sugerencia?.importe != null
+        ? importeParaEditar(_sugerencia!.importe!)
+        : '',
   );
   late final _profesionalCtrl = TextEditingController(
-    text: widget.existente?.profesionalNombre ?? '',
+    text: widget.existente?.profesionalNombre ?? _documento?.emisor ?? '',
   );
   final _profesionalFocusNode = FocusNode();
   late final _intervaloCtrl = TextEditingController(
-    text: widget.existente?.intervaloMantenimientoMeses?.toString() ?? '',
+    text:
+        (widget.existente?.intervaloMantenimientoMeses ??
+                _sugerencia?.revisionMeses)
+            ?.toString() ??
+        '',
   );
-  late DateTime? _fechaInstalacion = widget.existente?.fechaInstalacion;
-  late DateTime? _garantiaHasta = widget.existente?.garantiaHasta;
+  late DateTime? _fechaInstalacion =
+      widget.existente?.fechaInstalacion ?? _sugerencia?.fecha;
+  late DateTime? _garantiaHasta =
+      widget.existente?.garantiaHasta ?? _documento?.garantiaHastaDeducida;
+
+  // «Revísalo» (CEO, 2027-01-02): campos que ha rellenado la IA y el usuario
+  // aún no ha tocado.
+  late final Set<String> _revisar = {
+    if (_documento?.revisar ?? false) ...[
+      if (_nombreCtrl.text.isNotEmpty) 'nombre',
+      if (_marcaCtrl.text.isNotEmpty) 'marca',
+      if (_modeloCtrl.text.isNotEmpty) 'modelo',
+      if (_costeCtrl.text.isNotEmpty) 'coste',
+      if (_profesionalCtrl.text.isNotEmpty) 'profesional',
+      if (_intervaloCtrl.text.isNotEmpty) 'intervalo',
+      if (_fechaInstalacion != null) 'fechaInstalacion',
+      if (_garantiaHasta != null) 'garantiaHasta',
+    ],
+  };
+
+  void _revisado(String campo) {
+    if (_revisar.contains(campo)) setState(() => _revisar.remove(campo));
+  }
+
+  // «Datos del documento» y el evento de compra que nace con el elemento.
+  late final DatosDocumentoForm? _datosDocumento = widget.documento == null
+      ? null
+      : DatosDocumentoForm(widget.documento!);
+  // Compra: el elemento nace comprado (antes, en la revisión del documento,
+  // Reparación para una factura y Nota para lo demás).
+  TipoRegistro _tipoEvento = TipoRegistro.compra;
+  // «¿Ya está pagada?» (QA 2027-01-01, B-04): sí por defecto.
+  bool _yaPagada = true;
+  // Lo ya creado en un intento que falló después: el reintento no lo
+  // duplica (QA 2027-01-01, J-05).
+  String? _elementoCreadoId;
+  String? _registroCreadoId;
+  List<String>? _urlsSubidas;
+
+  bool get _preguntarSiPagada =>
+      _datosDocumento?.preguntarSiPagada(importeDe(_costeCtrl.text)) ?? false;
   late String? _habitacionId =
       widget.existente?.habitacionId ?? widget.habitacionIdInicial;
   // «+ Nueva habitación» sin salir de la pantalla (CEO, 2026-12-30): la
@@ -173,6 +244,16 @@ class _NuevoElementoScreenState extends State<NuevoElementoScreen> {
     _elementosSub = ElementoService.streamElementos(widget.casa.id).listen((e) {
       if (mounted) setState(() => _elementos = e);
     });
+    // Tocar un campo marcado con «Revísalo» quita la insignia.
+    _marcaFocusNode.addListener(() {
+      if (_marcaFocusNode.hasFocus) _revisado('marca');
+    });
+    _modeloFocusNode.addListener(() {
+      if (_modeloFocusNode.hasFocus) _revisado('modelo');
+    });
+    _profesionalFocusNode.addListener(() {
+      if (_profesionalFocusNode.hasFocus) _revisado('profesional');
+    });
   }
 
   @override
@@ -186,6 +267,7 @@ class _NuevoElementoScreenState extends State<NuevoElementoScreen> {
     _profesionalCtrl.dispose();
     _profesionalFocusNode.dispose();
     _intervaloCtrl.dispose();
+    _datosDocumento?.dispose();
     _contactosSub?.cancel();
     _elementosSub?.cancel();
     super.dispose();
@@ -214,9 +296,10 @@ class _NuevoElementoScreenState extends State<NuevoElementoScreen> {
               'La IA no sugiere una revisión periódica para esto.',
         );
       } else {
-        setState(
-          () => _intervaloCtrl.text = sugerencia.intervaloMeses.toString(),
-        );
+        setState(() {
+          _intervaloCtrl.text = sugerencia.intervaloMeses.toString();
+          _revisar.remove('intervalo');
+        });
         AppError.showSuccess(
           context,
           sugerencia.motivo ??
@@ -254,7 +337,16 @@ class _NuevoElementoScreenState extends State<NuevoElementoScreen> {
       setState(() => _errorCoste = errorCoste);
       return;
     }
+    final datos = _datosDocumento;
+    if (datos != null && !datos.validarImportes()) {
+      setState(() {});
+      return;
+    }
     final intervaloMeses = int.tryParse(_intervaloCtrl.text.trim());
+    if (datos != null) {
+      await _guardarConDocumento(datos, nombre, intervaloMeses);
+      return;
+    }
     setState(() => _guardando = true);
     try {
       final coste = importeDe(_costeCtrl.text);
@@ -336,6 +428,151 @@ class _NuevoElementoScreenState extends State<NuevoElementoScreen> {
     }
   }
 
+  String? _texto(TextEditingController c) =>
+      c.text.trim().isEmpty ? null : c.text.trim();
+
+  /// Crear el elemento con su documento escaneado: el elemento, el evento de
+  /// compra, el documento enlazado al evento y, si la factura ya está
+  /// pagada, su pago -- mismo orden y servicios que la revisión del
+  /// documento (nuevo_documento_flow.dart).
+  Future<void> _guardarConDocumento(
+    DatosDocumentoForm datos,
+    String nombre,
+    int? intervaloMeses,
+  ) async {
+    final documento = _documento!;
+    final coste = importeDe(_costeCtrl.text);
+    final profesional = _texto(_profesionalCtrl);
+    // Avisos suaves (diseño 2026-12-22, sección 2.8): nunca bloquean.
+    final fecha = _fechaInstalacion;
+    if (fechaDocumentoFutura(fecha)) {
+      final seguir = await avisoFechaFutura(context, fecha!);
+      if (!seguir || !mounted) return;
+    }
+    setState(() => _guardando = true);
+    try {
+      if (_elementoCreadoId == null) {
+        final seguir = await confirmarSiDocumentoDuplicado(
+          context,
+          casaId: widget.casa.id,
+          proveedor: profesional,
+          importe: coste,
+          fecha: fecha,
+        );
+        if (!seguir || !mounted) return;
+      }
+      var elementoId = _elementoCreadoId;
+      if (elementoId == null) {
+        final base = fecha ?? DateTime.now();
+        elementoId = await ElementoService.crear(
+          widget.casa.id,
+          Elemento(
+            id: '',
+            nombre: nombre,
+            habitacionId: _habitacionId,
+            marca: _texto(_marcaCtrl),
+            modelo: _texto(_modeloCtrl),
+            fechaInstalacion: fecha,
+            coste: coste,
+            profesionalNombre: profesional,
+            garantiaHasta: _garantiaHasta,
+            intervaloMantenimientoMeses: intervaloMeses,
+            proximoMantenimiento: intervaloMeses == null
+                ? null
+                : DateTime(base.year, base.month + intervaloMeses, base.day),
+          ),
+        );
+        _elementoCreadoId = elementoId;
+        unawaited(AnalyticsService.firstElementCreated());
+      }
+      final urls = _urlsSubidas ??= await subirPaginasDocumento(
+        widget.casa.id,
+        documento.paginas,
+        elementoId: elementoId,
+      );
+      var registroId = _registroCreadoId;
+      if (registroId == null) {
+        registroId = await RegistroService.crear(
+          widget.casa.id,
+          elementoId,
+          Registro(
+            id: '',
+            elementoNombre: nombre,
+            tipo: _tipoEvento,
+            esConProfesional: false,
+            titulo: tituloEventoDeDocumento(datos.tipo, datos.numero),
+            estado: estadoInicialRegistroSimple(coste),
+            fecha: fecha ?? DateTime.now(),
+            descripcion: datos.descripcion,
+            garantiaHasta: _garantiaHasta,
+            coste: coste,
+            profesionalNombre: profesional,
+          ),
+          createdBy: FirebaseAuth.instance.currentUser?.uid ?? '',
+        );
+        _registroCreadoId = registroId;
+      }
+      final guardado = await archivarDocumentoAdjunto(
+        casaId: widget.casa.id,
+        elementoId: elementoId,
+        registroId: registroId,
+        documento: datos.construir(
+          urls: urls,
+          paginas: documento.paginas,
+          fecha: fecha,
+          proveedor: profesional,
+          importe: coste,
+          descripcion: datos.descripcion,
+          elementoId: elementoId,
+          registroId: registroId,
+          habitacionId: _habitacionId,
+          creadoPorIA: documento.creadoPorIA,
+          // En una garantía, «Válida hasta» es la garantía del elemento.
+          fechaVencimientoForzada: datos.tipo == TipoDocumento.garantia
+              ? _garantiaHasta
+              : null,
+        ),
+        registrarPago: _preguntarSiPagada && _yaPagada,
+      );
+      _guardadoConExito = true;
+      if (!mounted) return;
+      AppError.showSuccess(
+        context,
+        mensajeDocumentoArchivado(pagoFallido: guardado.pagoFallido),
+      );
+      Navigator.pop(context);
+    } catch (e, st) {
+      if (mounted) {
+        AppError.show(
+          context,
+          'No se pudo guardar el elemento.',
+          error: e,
+          stackTrace: st,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _guardando = false);
+    }
+  }
+
+  /// La IA reconoce en el documento un elemento que ya está en la casa:
+  /// se sigue como evento de ese elemento, con el mismo documento.
+  void _anadirComoEvento(ElementoResumen elemento) {
+    _guardadoConExito = true;
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+        builder: (_) => NuevoRegistroScreen(
+          casa: widget.casa,
+          casaId: widget.casa.id,
+          elementoId: elemento.id,
+          elementoNombre: elemento.nombre,
+          documento: widget.documento,
+        ),
+      ),
+    );
+  }
+
   Future<void> _elegirFecha({required bool esGarantia}) async {
     final elegida = await showDatePicker(
       context: context,
@@ -347,8 +584,10 @@ class _NuevoElementoScreenState extends State<NuevoElementoScreen> {
     setState(() {
       if (esGarantia) {
         _garantiaHasta = elegida;
+        _revisar.remove('garantiaHasta');
       } else {
         _fechaInstalacion = elegida;
+        _revisar.remove('fechaInstalacion');
       }
     });
   }
@@ -359,7 +598,8 @@ class _NuevoElementoScreenState extends State<NuevoElementoScreen> {
   bool _hayCambiosSinGuardar() =>
       !_guardadoConExito &&
       widget.existente == null &&
-      (_nombreCtrl.text.trim().isNotEmpty ||
+      (widget.documento != null ||
+          _nombreCtrl.text.trim().isNotEmpty ||
           _marcaCtrl.text.trim().isNotEmpty ||
           _modeloCtrl.text.trim().isNotEmpty ||
           _costeCtrl.text.trim().isNotEmpty ||
@@ -369,9 +609,52 @@ class _NuevoElementoScreenState extends State<NuevoElementoScreen> {
           _garantiaHasta != null ||
           _habitacionId != widget.habitacionIdInicial);
 
+  /// Documento adjunto arriba y, si la IA reconoce un elemento de la casa
+  /// o no encuentra ninguno, el aviso correspondiente.
+  List<Widget> _cabeceraDocumento(DocumentoAdjunto documento) {
+    final existente = documento.elementoExistenteSugerido;
+    return [
+      CabeceraDocumentoAdjunto(documento: documento),
+      if (existente != null) ...[
+        const SizedBox(height: ReparaSpace.s3),
+        Container(
+          key: const ValueKey('elemento-ya-existe'),
+          padding: const EdgeInsets.all(ReparaSpace.s3),
+          decoration: BoxDecoration(
+            color: context.colors.brandTint,
+            borderRadius: BorderRadius.circular(ReparaRadius.md),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Ya tienes «${existente.nombre}» en tu casa. Si el documento '
+                'es suyo, guárdalo como un evento de ese elemento.',
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  onPressed: () => _anadirComoEvento(existente),
+                  child: Text('Añadir a ${existente.nombre}'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ] else if (documento.sugerencia != null &&
+          documento.nombreElementoSugerido == null) ...[
+        const SizedBox(height: ReparaSpace.s3),
+        const AvisoEnLinea(mensaje: textoSinAparatoEnDocumento, esError: false),
+      ],
+      const SizedBox(height: ReparaSpace.s4),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final editando = widget.existente != null;
+    final documento = widget.documento;
     return ConfirmarSalidaFormulario(
       hayCambiosSinGuardar: _hayCambiosSinGuardar,
       child: Scaffold(
@@ -381,18 +664,23 @@ class _NuevoElementoScreenState extends State<NuevoElementoScreen> {
         body: ListView(
           padding: const EdgeInsets.all(ReparaSpace.s4),
           children: [
+            if (documento != null) ..._cabeceraDocumento(documento),
             SeccionFormulario(
               titulo: 'Datos básicos',
               children: [
                 TextField(
+                  key: const ValueKey('elemento-nombre'),
                   controller: _nombreCtrl,
                   decoration: InputDecoration(
                     labelText: 'Nombre (p.ej. Aire acondicionado)',
                     errorText: _mostrarErrorNombre
                         ? 'Escribe un nombre para el elemento.'
                         : null,
+                    suffixIcon: sufijoRevisalo(_revisar.contains('nombre')),
                   ),
+                  onTap: () => _revisado('nombre'),
                   onChanged: (_) {
+                    _revisado('nombre');
                     if (_mostrarErrorNombre) {
                       setState(() => _mostrarErrorNombre = false);
                     }
@@ -462,6 +750,7 @@ class _NuevoElementoScreenState extends State<NuevoElementoScreen> {
                         focusNode: _marcaFocusNode,
                         labelText: 'Marca',
                         sugerencias: _marcasSugeridas,
+                        suffixIcon: sufijoRevisalo(_revisar.contains('marca')),
                       ),
                     ),
                     const SizedBox(width: ReparaSpace.s3),
@@ -471,6 +760,9 @@ class _NuevoElementoScreenState extends State<NuevoElementoScreen> {
                         focusNode: _modeloFocusNode,
                         labelText: 'Modelo',
                         sugerencias: _modelosSugeridas,
+                        suffixIcon: sufijoRevisalo(
+                          _revisar.contains('modelo'),
+                        ),
                       ),
                     ),
                   ],
@@ -488,15 +780,19 @@ class _NuevoElementoScreenState extends State<NuevoElementoScreen> {
                                 const TextInputType.numberWithOptions(
                                   decimal: true,
                                 ),
+                            onTap: () => _revisado('coste'),
                             onChanged: (_) {
-                              if (_errorCoste != null) {
-                                setState(() => _errorCoste = null);
-                              }
+                              _revisado('coste');
+                              // Para mostrar u ocultar «¿Ya está pagada?».
+                              setState(() => _errorCoste = null);
                             },
                             decoration: InputDecoration(
                               labelText: 'Coste (€)',
                               errorText: _errorCoste,
                               errorMaxLines: 3,
+                              suffixIcon: sufijoRevisalo(
+                                _revisar.contains('coste'),
+                              ),
                             ),
                           ),
                           ImporteSeGuardara(controller: _costeCtrl),
@@ -528,8 +824,11 @@ class _NuevoElementoScreenState extends State<NuevoElementoScreen> {
                             ) => TextField(
                               controller: controller,
                               focusNode: focusNode,
-                              decoration: const InputDecoration(
+                              decoration: InputDecoration(
                                 labelText: 'Profesional (opcional)',
+                                suffixIcon: sufijoRevisalo(
+                                  _revisar.contains('profesional'),
+                                ),
                               ),
                             ),
                         optionsViewBuilder: (context, onSelected, options) =>
@@ -566,15 +865,29 @@ class _NuevoElementoScreenState extends State<NuevoElementoScreen> {
                     ),
                   ],
                 ),
+                if (_preguntarSiPagada)
+                  SwitchListTile(
+                    key: const ValueKey('elemento-ya-pagada'),
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('¿Ya está pagada?'),
+                    subtitle: Text(
+                      _yaPagada
+                          ? 'Se apuntará el pago y no quedará nada pendiente.'
+                          : 'Quedará pendiente de pago.',
+                    ),
+                    value: _yaPagada,
+                    onChanged: (v) => setState(() => _yaPagada = v),
+                  ),
               ],
             ),
             const SizedBox(height: ReparaSpace.s4),
             SeccionFormulario(
               titulo: 'Fechas',
               children: [
-                SizedBox(
-                  width: double.infinity,
+                ConRevisalo(
+                  mostrar: _revisar.contains('fechaInstalacion'),
                   child: OutlinedButton.icon(
+                    key: const ValueKey('elemento-fecha-instalacion'),
                     onPressed: () => _elegirFecha(esGarantia: false),
                     icon: const Icon(Icons.calendar_today_outlined, size: 18),
                     label: Text(
@@ -585,9 +898,10 @@ class _NuevoElementoScreenState extends State<NuevoElementoScreen> {
                   ),
                 ),
                 const SizedBox(height: ReparaSpace.s2),
-                SizedBox(
-                  width: double.infinity,
+                ConRevisalo(
+                  mostrar: _revisar.contains('garantiaHasta'),
                   child: OutlinedButton.icon(
+                    key: const ValueKey('elemento-garantia-hasta'),
                     onPressed: () => _elegirFecha(esGarantia: true),
                     icon: const Icon(Icons.shield_outlined, size: 18),
                     label: Text(
@@ -608,8 +922,11 @@ class _NuevoElementoScreenState extends State<NuevoElementoScreen> {
                 TextField(
                   controller: _intervaloCtrl,
                   keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(
+                  onTap: () => _revisado('intervalo'),
+                  onChanged: (_) => _revisado('intervalo'),
+                  decoration: InputDecoration(
                     labelText: 'Revisar cada cuántos meses',
+                    suffixIcon: sufijoRevisalo(_revisar.contains('intervalo')),
                   ),
                 ),
                 const SizedBox(height: ReparaSpace.s2),
@@ -629,6 +946,37 @@ class _NuevoElementoScreenState extends State<NuevoElementoScreen> {
                 ),
               ],
             ),
+            if (_datosDocumento != null) ...[
+              const SizedBox(height: ReparaSpace.s4),
+              SeccionDatosDocumento(
+                datos: _datosDocumento!,
+                onChanged: () => setState(() {}),
+                mostrarDescripcion: true,
+                // En una garantía, «Válida hasta» es «Garantía hasta».
+                mostrarVencimiento:
+                    _datosDocumento!.tipo != TipoDocumento.garantia,
+                extra: [
+                  const SizedBox(height: ReparaSpace.s3),
+                  DropdownButtonFormField<TipoRegistro>(
+                    key: const ValueKey('elemento-tipo-evento'),
+                    initialValue: _tipoEvento,
+                    decoration: const InputDecoration(
+                      labelText: 'Aparecerá en el historial del elemento como',
+                    ),
+                    items: TipoRegistro.values
+                        .map(
+                          (t) => DropdownMenuItem(
+                            value: t,
+                            child: Text(nombreTipoRegistro(t)),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (v) =>
+                        setState(() => _tipoEvento = v ?? _tipoEvento),
+                  ),
+                ],
+              ),
+            ],
             const SizedBox(height: ReparaSpace.s6),
             SizedBox(
               width: double.infinity,
