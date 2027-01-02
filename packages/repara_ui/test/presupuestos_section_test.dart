@@ -88,6 +88,84 @@ void main() {
     expect(find.textContaining('nov'), findsOneWidget);
   });
 
+  Widget tarjeta(Presupuesto p, RolEnTrabajo rol, {bool cerrado = false}) =>
+      MaterialApp(
+        theme: buildReparaLightTheme(),
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: PresupuestoCard(
+              casaId: 'c1',
+              elementoId: 'e1',
+              registroId: 'r1',
+              presupuesto: p,
+              rol: rol,
+              registroCerrado: cerrado,
+            ),
+          ),
+        ),
+      );
+
+  const enviado = Presupuesto(
+    id: 'p1',
+    numero: 1,
+    version: 1,
+    estado: EstadoPresupuesto.enviado,
+    lineas: [],
+    subtotal: 100,
+    iva: 21,
+    total: 121,
+  );
+
+  testWidgets('MB-06: aceptar o rechazar un presupuesto pide confirmación', (
+    tester,
+  ) async {
+    DocumentoService.debugFirestoreOverride = FakeFirebaseFirestore();
+    await tester.pumpWidget(tarjeta(enviado, RolEnTrabajo.propietario));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Aceptar'));
+    await tester.pumpAndSettle();
+    expect(find.text('¿Aceptar el presupuesto de 121,00 €?'), findsOneWidget);
+    await tester.tap(find.text('Volver'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Rechazar'));
+    await tester.pumpAndSettle();
+    expect(find.text('¿Rechazar el presupuesto de 121,00 €?'), findsOneWidget);
+  });
+
+  testWidgets('B-02: con el trabajo cerrado no se ofrece responder', (
+    tester,
+  ) async {
+    DocumentoService.debugFirestoreOverride = FakeFirebaseFirestore();
+    await tester.pumpWidget(
+      tarjeta(enviado, RolEnTrabajo.propietario, cerrado: true),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Aceptar'), findsNothing);
+    expect(find.text('Rechazar'), findsNothing);
+  });
+
+  testWidgets('D-04: un borrador de Pro se puede corregir', (tester) async {
+    DocumentoService.debugFirestoreOverride = FakeFirebaseFirestore();
+    const borrador = Presupuesto(
+      id: 'p1',
+      numero: 1,
+      version: 1,
+      estado: EstadoPresupuesto.borrador,
+      lineas: [],
+      subtotal: 100,
+      iva: 21,
+      total: 121,
+    );
+    await tester.pumpWidget(tarjeta(borrador, RolEnTrabajo.profesional));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('presupuesto-corregir-borrador')),
+      findsOneWidget,
+    );
+  });
+
   testWidgets(
     'el editor ofrece los conceptos frecuentes guardados y los inserta al tocarlos',
     (tester) async {
@@ -141,6 +219,12 @@ void main() {
       expect(parsearPrecioLinea('1.234,50'), 1234.5);
     });
 
+    // BUG CONOCIDO (informe QA 2027-01-01, B-03): hoy devuelve 1.2.
+    test('punto como separador de miles sin decimales: 1.200 son 1200', () {
+      expect(parsearPrecioLinea('1.200'), 1200);
+      expect(parsearPrecioLinea('12.500 €'), 12500);
+    });
+
     test('vacío, texto o negativo no valen (ya no se guardan como 0 €)', () {
       expect(parsearPrecioLinea(''), isNull);
       expect(parsearPrecioLinea('   '), isNull);
@@ -150,6 +234,51 @@ void main() {
 
     test('un 0 escrito a propósito sí vale', () {
       expect(parsearPrecioLinea('0'), 0);
+    });
+  });
+
+  group('erroresLineaPresupuesto (B-03: nada se sustituye en silencio)', () {
+    test('una línea bien escrita no da errores', () {
+      final e = erroresLineaPresupuesto(
+        cantidad: '1.000',
+        precio: '1.200,50',
+        iva: '10 %',
+      );
+      expect(e.cantidad, isNull);
+      expect(e.precio, isNull);
+      expect(e.iva, isNull);
+    });
+
+    test('cantidad vacía, «dos» o 0 dan error (antes se guardaba 1)', () {
+      for (final c in ['', 'dos', '0']) {
+        expect(
+          erroresLineaPresupuesto(cantidad: c, precio: '10', iva: '21').cantidad,
+          isNotNull,
+          reason: '«$c»',
+        );
+      }
+    });
+
+    test('IVA que no se entiende da error (antes «10%» pasaba a 21)', () {
+      expect(
+        erroresLineaPresupuesto(cantidad: '1', precio: '10', iva: 'diez').iva,
+        isNotNull,
+      );
+      expect(
+        erroresLineaPresupuesto(cantidad: '1', precio: '10', iva: '10%').iva,
+        isNull,
+      );
+    });
+
+    test('precio vacío o ilegible da error', () {
+      expect(
+        erroresLineaPresupuesto(cantidad: '1', precio: '', iva: '21').precio,
+        'Pon un precio',
+      );
+      expect(
+        erroresLineaPresupuesto(cantidad: '1', precio: '1.20.0', iva: '21').precio,
+        isNotNull,
+      );
     });
   });
 

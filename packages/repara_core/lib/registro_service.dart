@@ -267,6 +267,24 @@ class RegistroService {
     });
   }
 
+  /// Un miembro quita al profesional del trabajo (CEO, 2027-01-01): solo
+  /// si aún no ha enviado ningún presupuesto. El servidor lo comprueba y,
+  /// si no se puede, responde `failed-precondition` con el motivo.
+  static Future<void> quitarProfesional(
+    String casaId,
+    String elementoId,
+    String registroId,
+  ) async {
+    final callable = FirebaseFunctions.instanceFor(
+      region: _region,
+    ).httpsCallable('quitarProfesionalTrabajo');
+    await callable.call<Map<String, dynamic>>({
+      'casaId': casaId,
+      'elementoId': elementoId,
+      'registroId': registroId,
+    });
+  }
+
   /// El propietario cierra el registro directamente, o confirma que el
   /// profesional de verdad ha terminado (modelo de dos pasos).
   static Future<void> finalizar(

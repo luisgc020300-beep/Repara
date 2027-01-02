@@ -51,6 +51,7 @@ import 'package:repara_core/design_tokens.dart';
 import 'package:repara_ui/app_dialog.dart';
 import 'package:repara_ui/ficha_trabajo/acciones_ficha_trabajo.dart';
 import 'package:repara_ui/app_error.dart';
+import 'package:repara_ui/aviso_pendientes_al_terminar.dart';
 import '../widgets/documento_abrir.dart';
 import '../widgets/garantia_documento.dart';
 import 'package:repara_ui/estado_registro_chip.dart';
@@ -75,6 +76,35 @@ import 'registro_simple/registro_simple_progreso.dart';
 
 String _formatoImporte(double v) => v.euros;
 
+/// «Quitar profesional» (CEO, 2027-01-01) solo mientras el profesional no
+/// ha enviado ningún presupuesto (enviado, aceptado o rechazado) y el
+/// trabajo sigue abierto. El servidor (quitarProfesionalTrabajo) lo vuelve
+/// a comprobar.
+bool puedeQuitarProfesional(Registro registro, List<Presupuesto> presupuestos) {
+  if (registro.profesionalUid == null) return false;
+  if (!admiteCambiosDeDinero(registro.estado)) return false;
+  if (registro.presupuesto != null) return false;
+  return !presupuestos.any(
+    (p) =>
+        p.estado == EstadoPresupuesto.enviado ||
+        p.estado == EstadoPresupuesto.aceptado ||
+        p.estado == EstadoPresupuesto.rechazado,
+  );
+}
+
+const textoQuitarProfesional = 'Quitar profesional';
+
+/// «Invitación enviada a x@y.com»; sin correo (por teléfono o desde
+/// Cercanos) salía «Invitación enviada a » en blanco (QA 2027-01-01, MB-08).
+String textoInvitacionEnviada(String? destinatario) {
+  final d = destinatario?.trim() ?? '';
+  return d.isEmpty ? 'Invitación enviada' : 'Invitación enviada a $d';
+}
+
+/// Pregunta de «Quitar profesional».
+String preguntaQuitarProfesional(String nombre) =>
+    '¿Quitar a $nombre de este trabajo? Dejará de verlo.';
+
 /// "Repetir mantenimiento" (CEO, noviembre 2026) solo tiene sentido para
 /// mantenimientos/revisiones periódicas -- una avería, compra, instalación,
 /// reforma, sustitución, reparación puntual o nota libre no es algo que
@@ -97,6 +127,18 @@ class RegistroDetailScreen extends StatelessWidget {
   final String registroId;
 
   Future<void> _finalizar(BuildContext context, Registro registro) async {
+    // Presupuesto o cambio del profesional sin responder: después ya no se
+    // podrá (QA 2027-01-01, B-02).
+    if (registro.profesionalUid != null) {
+      final seguir = await confirmarTerminarConPendientes(
+        context,
+        casaId: casa.id,
+        elementoId: elementoId,
+        registroId: registro.id,
+        rol: RolEnTrabajo.propietario,
+      );
+      if (!seguir || !context.mounted) return;
+    }
     final confirmar = await AppDialog.confirm(
       context,
       title: 'Finalizar ${palabraEvento(registro)}',
@@ -121,13 +163,25 @@ class RegistroDetailScreen extends StatelessWidget {
     // cerrar un registro si el cobro llega más tarde (transferencia,
     // financiación...), pero sí se avisa para no perderlo de vista.
     var pagadoDelTodo = false;
+    // Con deuda, el trabajo queda «pendiente de pago», no archivado (QA
+    // 2027-01-01, M-07): el mensaje final lo dice.
+    var quedaPendienteDePago = false;
+    final debido = montoDebidoRegistro(registro);
+    if (debido != null && debido > 0) {
+      final pagado = await PagoService.totalPagado(
+        casa.id,
+        elementoId,
+        registro.id,
+      );
+      quedaPendienteDePago = !estaPagadoDelTodo(pagado, debido);
+    }
     if (registro.presupuesto != null) {
       final pagado = await PagoService.totalPagado(
         casa.id,
         elementoId,
         registro.id,
       );
-      pagadoDelTodo = pagado >= registro.presupuesto!;
+      pagadoDelTodo = estaPagadoDelTodo(pagado, registro.presupuesto!);
       if (!pagadoDelTodo && context.mounted) {
         final seguir = await AppDialog.confirm(
           context,
@@ -151,7 +205,9 @@ class RegistroDetailScreen extends StatelessWidget {
       if (context.mounted) {
         AppError.showSuccess(
           context,
-          '${palabraEvento(registro, mayuscula: true)} archivado en el historial.',
+          quedaPendienteDePago
+              ? 'Confirmado. Queda pendiente de pago.'
+              : '${palabraEvento(registro, mayuscula: true)} archivado en el historial.',
         );
       }
 
@@ -1415,12 +1471,15 @@ class _InformacionGeneralState extends State<_InformacionGeneral> {
             ),
             const SizedBox(height: 12),
           ],
-          _SeccionInvitarProfesional(
-            key: const ValueKey('resumen-invitar-profesional'),
-            casa: casa,
-            elementoId: elementoId,
-            registro: registro,
-          ),
+          // Con el trabajo pendiente de pago, terminado o archivado el
+          // profesional ya no podría aceptar (QA 2027-01-01, MB-13).
+          if (admiteCambiosDeDinero(registro.estado))
+            _SeccionInvitarProfesional(
+              key: const ValueKey('resumen-invitar-profesional'),
+              casa: casa,
+              elementoId: elementoId,
+              registro: registro,
+            ),
         ],
         // (2) El trabajo.
         const TituloBloqueFicha('El trabajo'),
@@ -1591,6 +1650,57 @@ class _BloqueProfesionalHogarState extends State<_BloqueProfesionalHogar> {
       ContactoService.streamContactos(widget.casa.id);
   late final Stream<MiValoracion?> _valoracionStream =
       PerfilProfesionalService.streamMiValoracion(widget.registro.id);
+  late final Stream<List<Presupuesto>> _presupuestosStream =
+      PresupuestoService.streamPresupuestos(
+        widget.casa.id,
+        widget.elementoId,
+        widget.registro.id,
+      );
+  bool _quitando = false;
+
+  Future<void> _quitarProfesional(String nombre) async {
+    final confirmado = await AppDialog.confirm(
+      context,
+      title: preguntaQuitarProfesional(nombre),
+      cancelLabel: 'Volver',
+      confirmLabel: 'Sí, quitar',
+      destructive: true,
+    );
+    if (!confirmado || !mounted) return;
+    setState(() => _quitando = true);
+    try {
+      await RegistroService.quitarProfesional(
+        widget.casa.id,
+        widget.elementoId,
+        widget.registro.id,
+      );
+      if (mounted) {
+        AppError.showSuccess(context, '$nombre ya no está en este trabajo.');
+      }
+    } on FirebaseFunctionsException catch (e, st) {
+      // failed-precondition trae el motivo («ya ha enviado un
+      // presupuesto», trabajo terminado...).
+      if (mounted) {
+        AppError.show(
+          context,
+          e.message ?? 'No se pudo quitar al profesional.',
+          error: e,
+          stackTrace: st,
+        );
+      }
+    } catch (e, st) {
+      if (mounted) {
+        AppError.show(
+          context,
+          'No se pudo quitar al profesional.',
+          error: e,
+          stackTrace: st,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _quitando = false);
+    }
+  }
 
   void _abrirValorar(String nombre) {
     final registro = widget.registro;
@@ -1694,6 +1804,29 @@ class _BloqueProfesionalHogarState extends State<_BloqueProfesionalHogar> {
               );
             },
           ),
+        // Profesional equivocado (CEO, 2027-01-01; MB-09): solo mientras no
+        // ha enviado ningún presupuesto.
+        StreamBuilder<List<Presupuesto>>(
+          stream: _presupuestosStream,
+          builder: (context, snap) {
+            if (!snap.hasData ||
+                !puedeQuitarProfesional(registro, snap.data!)) {
+              return const SizedBox.shrink();
+            }
+            return Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: TextButton.icon(
+                key: const ValueKey('info-quitar-profesional'),
+                onPressed: _quitando ? null : () => _quitarProfesional(nombre),
+                style: TextButton.styleFrom(
+                  foregroundColor: context.colors.errorText,
+                ),
+                icon: const Icon(Icons.person_remove_outlined, size: 18),
+                label: const Text(textoQuitarProfesional),
+              ),
+            );
+          },
+        ),
       ],
     );
   }
@@ -2893,7 +3026,7 @@ class _SeccionInvitarProfesionalState
               IosRow(
                 icon: Icons.hourglass_top_outlined,
                 iconColor: context.colors.warning,
-                title: 'Invitación enviada a ${invitacion.profesionalEmail}',
+                title: textoInvitacionEnviada(invitacion.profesionalEmail),
                 subtitle: 'Esperando respuesta',
                 showChevron: false,
                 trailing: _cancelando

@@ -380,11 +380,15 @@ class ListaCitasFicha extends StatelessWidget {
     required this.citas,
     required this.onTap,
     required this.esTocable,
+    this.rol,
     super.key,
   });
 
   /// Ya ordenadas ([ordenarCitasFicha]).
   final List<Cita> citas;
+
+  /// Quién mira, para el texto del estado (null: propietario).
+  final RolEnTrabajo? rol;
   final ValueChanged<Cita> onTap;
   final bool Function(Cita) esTocable;
 
@@ -405,7 +409,11 @@ class ListaCitasFicha extends StatelessWidget {
             icono: Icons.event_outlined,
             titulo: fechaCitaCorta(c),
             subtitulo: c.titulo,
-            trailing: EtiquetaEstadoCita(estado: c.estado, compacta: true),
+            trailing: EtiquetaEstadoCita(
+              estado: c.estado,
+              compacta: true,
+              rol: rol,
+            ),
             resaltada:
                 !c.completada && c.estado == EstadoCita.pendienteConfirmacion,
             onTap: esTocable(c) ? () => onTap(c) : null,

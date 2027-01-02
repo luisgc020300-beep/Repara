@@ -26,6 +26,7 @@ import 'package:repara_core/cita.dart';
 import 'package:repara_core/cita_service.dart';
 import 'package:repara_core/profesional.dart';
 import 'package:repara_core/profesional_service.dart';
+import 'package:repara_core/registro.dart' show RolEnTrabajo;
 import 'package:repara_core/registro_service.dart';
 
 import 'package:repara_core/design_tokens.dart';
@@ -961,7 +962,11 @@ class _TarjetaCita extends StatelessWidget {
                     // (CEO, 2026-12-16): verlo aquí sin entrar en el trabajo.
                     if (cita.compartida && cita.enlazaTrabajo) ...[
                       const SizedBox(height: 4),
-                      EtiquetaEstadoCita(estado: cita.estado, compacta: true),
+                      EtiquetaEstadoCita(
+                        estado: cita.estado,
+                        compacta: true,
+                        rol: RolEnTrabajo.profesional,
+                      ),
                     ],
                   ],
                 ),
@@ -1041,7 +1046,10 @@ class _EditorCitaSheetState extends State<_EditorCitaSheet> {
     _horaFin = cita?.horaFin != null
         ? TimeOfDay.fromDateTime(cita!.horaFin!)
         : null;
-    _compartida = cita?.compartida ?? false;
+    // Una cita NUEVA de un trabajo nace compartida con el cliente (QA
+    // 2027-01-01, B-01): el botón dice «Tu cliente puede confirmarla» y,
+    // privada, ni Hogar ni la ficha del trabajo la mostraban.
+    _compartida = cita?.compartida ?? (widget.trabajoInicial != null);
     if (cita?.enlazaTrabajo == true) {
       _trabajoVinculado = RegistroProRef(
         casaId: cita!.casaId!,
@@ -1149,7 +1157,14 @@ class _EditorCitaSheetState extends State<_EditorCitaSheet> {
               ),
       ),
     );
-    if (elegido != null) setState(() => _trabajoVinculado = elegido);
+    if (elegido != null) {
+      setState(() {
+        // Al enlazar un trabajo en una cita nueva, compartida por defecto
+        // (B-01); en una edición se respeta lo que ya tenía.
+        if (!_esEdicion && _trabajoVinculado == null) _compartida = true;
+        _trabajoVinculado = elegido;
+      });
+    }
   }
 
   Future<void> _guardar() async {
@@ -1185,6 +1200,17 @@ class _EditorCitaSheetState extends State<_EditorCitaSheet> {
     // vínculo, se desactiva sola en vez de dejar un permiso de lectura
     // "huérfano" que apuntaría a nada.
     final compartidaFinal = vinculo != null && _compartida;
+    // Cambiar solo el título o la descripción no devuelve una cita ya
+    // confirmada a «por confirmar» (QA 2027-01-01, J-02): solo si cambia
+    // cuándo es, con qué trabajo o si se comparte.
+    final anterior = widget.cita;
+    final mismoMomento =
+        anterior != null &&
+        anterior.compartida == compartidaFinal &&
+        anterior.fecha == fechaCompleta &&
+        anterior.horaFin == horaFinCompleta &&
+        anterior.todoElDia == _todoElDia &&
+        anterior.registroId == vinculo?.registroId;
     final cita = Cita(
       id: widget.cita?.id ?? '',
       titulo: titulo,
@@ -1206,9 +1232,17 @@ class _EditorCitaSheetState extends State<_EditorCitaSheet> {
       // proponga otra fecha -- tanto al crearla como en cualquier edición
       // posterior (el propietario vuelve a tener que responder a la fecha
       // nueva, no se da por aceptada en silencio).
-      estado: compartidaFinal
-          ? EstadoCita.pendienteConfirmacion
-          : EstadoCita.confirmada,
+      estado: !compartidaFinal
+          ? EstadoCita.confirmada
+          : (mismoMomento
+                ? (widget.cita?.estado ?? EstadoCita.pendienteConfirmacion)
+                : EstadoCita.pendienteConfirmacion),
+      fechaPropuestaPropietario: mismoMomento
+          ? widget.cita?.fechaPropuestaPropietario
+          : null,
+      horaFinPropuestaPropietario: mismoMomento
+          ? widget.cita?.horaFinPropuestaPropietario
+          : null,
     );
     try {
       if (_esEdicion) {

@@ -15,7 +15,9 @@ import 'package:repara_core/documento_service.dart';
 
 import 'package:repara_core/design_tokens.dart';
 import 'package:repara_core/documento_gate.dart';
+import 'package:repara_core/importe_entrada.dart';
 import 'package:repara_ui/app_error.dart';
+import 'package:repara_ui/importe_se_guardara.dart';
 import 'package:repara_ui/miniatura_documento.dart';
 import 'package:repara_ui/seccion_formulario.dart';
 
@@ -86,7 +88,7 @@ class _EditarDocumentoFormState extends State<_EditarDocumentoForm> {
   bool _guardando = false;
 
   static String _formatoImporte(double? v) =>
-      v == null ? '' : v.toStringAsFixed(2).replaceAll('.', ',');
+      v == null ? '' : importeParaEditar(v);
 
   static String _formatoFecha(DateTime f) => '${f.day}/${f.month}/${f.year}';
 
@@ -121,13 +123,32 @@ class _EditarDocumentoFormState extends State<_EditarDocumentoForm> {
     });
   }
 
-  double? _num(TextEditingController c) =>
-      double.tryParse(c.text.replaceAll(',', '.'));
+  double? _num(TextEditingController c) => importeDe(c.text);
+
+  /// Errores de los importes: antes «1.200,50» BORRABA el valor guardado
+  /// sin avisar (QA 2027-01-01, B-03).
+  final Map<TextEditingController, String?> _errores = {};
+
+  bool _validarImportes() {
+    var ok = true;
+    setState(() {
+      for (final c in [_baseCtrl, _impuestosCtrl, _importeCtrl]) {
+        _errores[c] = validarImporte(c.text);
+        if (_errores[c] != null) ok = false;
+      }
+    });
+    return ok;
+  }
+
+  void _limpiarError(TextEditingController c) {
+    if (_errores[c] != null) setState(() => _errores[c] = null);
+  }
   String? _texto(TextEditingController c) =>
       c.text.trim().isEmpty ? null : c.text.trim();
 
   Future<void> _guardar() async {
     if (_guardando) return;
+    if (!_validarImportes()) return;
     setState(() => _guardando = true);
     // Igual que editar_registro_sheet.dart: se escribe explícitamente null
     // (no se omite la clave) cuando un campo queda vacío -- un mapa parcial
@@ -275,8 +296,11 @@ class _EditarDocumentoFormState extends State<_EditarDocumentoForm> {
                         keyboardType: const TextInputType.numberWithOptions(
                           decimal: true,
                         ),
-                        decoration: const InputDecoration(
+                        onChanged: (_) => _limpiarError(_baseCtrl),
+                        decoration: InputDecoration(
                           labelText: 'Base imponible (€)',
+                          errorText: _errores[_baseCtrl],
+                          errorMaxLines: 3,
                         ),
                       ),
                     ),
@@ -287,8 +311,11 @@ class _EditarDocumentoFormState extends State<_EditarDocumentoForm> {
                         keyboardType: const TextInputType.numberWithOptions(
                           decimal: true,
                         ),
-                        decoration: const InputDecoration(
+                        onChanged: (_) => _limpiarError(_impuestosCtrl),
+                        decoration: InputDecoration(
                           labelText: 'Impuestos (€)',
+                          errorText: _errores[_impuestosCtrl],
+                          errorMaxLines: 3,
                         ),
                       ),
                     ),
@@ -301,10 +328,14 @@ class _EditarDocumentoFormState extends State<_EditarDocumentoForm> {
                     decimal: true,
                   ),
                   style: const TextStyle(fontWeight: FontWeight.w700),
-                  decoration: const InputDecoration(
+                  onChanged: (_) => _limpiarError(_importeCtrl),
+                  decoration: InputDecoration(
                     labelText: 'Importe total (€)',
+                    errorText: _errores[_importeCtrl],
+                    errorMaxLines: 2,
                   ),
                 ),
+                ImporteSeGuardara(controller: _importeCtrl),
               ],
             ),
             const SizedBox(height: ReparaSpace.s4),

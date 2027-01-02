@@ -81,4 +81,15 @@ void main() {
       expect(mensajeErrorStorage(_storage('unauthorized')), contains('permiso'));
     });
   });
+
+  group('metadatosDeSubida', () {
+    test('marca quién sube el archivo', () {
+      expect(metadatosDeSubida('u1')?.customMetadata, {'subidoPor': 'u1'});
+    });
+
+    test('sin sesión, sin metadatos', () {
+      expect(metadatosDeSubida(null), isNull);
+      expect(metadatosDeSubida(''), isNull);
+    });
+  });
 }

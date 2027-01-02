@@ -13,8 +13,8 @@ import 'package:repara_core/cambio_alcance.dart';
 import 'package:repara_core/design_tokens.dart';
 import 'package:repara_core/documento_gate.dart';
 import 'package:repara_core/presupuesto.dart';
-import 'package:repara_core/registro.dart' show RolEnTrabajo;
-import 'package:repara_core/registro_service.dart';
+import 'package:repara_core/registro.dart'
+    show RolEnTrabajo, admiteCambiosDeDinero;
 import 'package:repara_ui/app_error.dart';
 import 'package:repara_ui/cambio_alcance_section.dart';
 import 'package:repara_ui/enlace_ver_trabajo.dart';
@@ -85,8 +85,10 @@ class PresupuestoProDetailScreen extends StatelessWidget {
           }
           final registro = trabajo.registro;
           final cambios = cambiosAprobadosDelPresupuesto(trabajo, presupuesto);
+          // Mismo criterio que el servidor (D-07): con el trabajo pendiente
+          // de confirmar o de pago ya no se admiten cambios.
           final activo =
-              registro != null && RegistroService.esTrabajoActivo(registro);
+              registro != null && admiteCambiosDeDinero(registro.estado);
           final puedeCambiar =
               presupuesto.estado == EstadoPresupuesto.aceptado && activo;
           return ListView(
@@ -105,6 +107,8 @@ class PresupuestoProDetailScreen extends StatelessWidget {
                 registroId: trabajo.ref.registroId,
                 presupuesto: presupuesto,
                 rol: RolEnTrabajo.profesional,
+                // Con el trabajo cerrado ya no se envía ni se corrige.
+                registroCerrado: registro != null && !activo,
                 verificarAcceso: verificarAccesoDocumento,
                 registroTitulo: registro?.titulo ?? trabajo.ref.registroTitulo,
                 elementoNombre:

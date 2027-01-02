@@ -25,6 +25,15 @@ import 'ficha_trabajo_principal.dart';
 import 'revisar_hoja.dart';
 import 'secciones_ficha.dart';
 
+/// El elemento de [lista] con ese id (null si no está o aún no ha llegado).
+T? _porId<T>(List<T>? lista, String id, String Function(T) idDe) {
+  if (lista == null) return null;
+  for (final e in lista) {
+    if (idDe(e) == id) return e;
+  }
+  return null;
+}
+
 /// Abre una pantalla de detalle sencilla (AppBar + contenido con scroll).
 Future<void> abrirDetalleFicha(
   BuildContext context, {
@@ -68,16 +77,16 @@ class SeccionPresupuestosFicha extends StatelessWidget {
   final String? casaNombre;
   final VerificarAccesoDocumento? verificarAcceso;
 
-  bool get _cerrado =>
-      registro.estado == EstadoRegistro.terminado ||
-      registro.estado == EstadoRegistro.archivado ||
-      registro.estado == EstadoRegistro.pendientePago;
+  /// Con el trabajo pendiente de confirmar, de pago, terminado o archivado
+  /// el servidor ya no admite respuestas ni envíos (QA 2027-01-01, B-02 y
+  /// D-07): no se ofrecen.
+  bool get _cerrado => !admiteCambiosDeDinero(registro.estado);
 
   void _abrir(BuildContext context, ElementoPresupuestos e) {
     final profesional = nombreProfesionalFicha(registro);
     final p = e.presupuesto;
     final c = e.cambio;
-    if (rol == RolEnTrabajo.propietario && e.pendiente) {
+    if (rol == RolEnTrabajo.propietario && e.pendiente && !_cerrado) {
       final revision = p != null
           ? RevisionPendiente.presupuesto(
               p,
@@ -100,30 +109,47 @@ class SeccionPresupuestosFicha extends StatelessWidget {
       abrirDetalleFicha(
         context,
         titulo: 'Presupuesto',
-        hijo: PresupuestoCard(
-          casaId: casaId,
-          elementoId: elementoId,
-          registroId: registro.id,
-          presupuesto: p,
-          rol: rol,
-          registroTitulo: registro.titulo,
-          elementoNombre: registro.elementoNombre,
-          casaNombre: casaNombre,
-          profesionalNombre: profesional,
-          verificarAcceso: verificarAcceso,
+        // En vivo (QA 2027-01-01, M-01): con una copia fija, los botones
+        // seguían ahí después de responder y el segundo toque daba error.
+        hijo: StreamBuilder<List<Presupuesto>>(
+          stream: PresupuestoService.streamPresupuestos(
+            casaId,
+            elementoId,
+            registro.id,
+          ),
+          builder: (context, snap) => PresupuestoCard(
+            casaId: casaId,
+            elementoId: elementoId,
+            registroId: registro.id,
+            presupuesto: _porId(snap.data, p.id, (x) => x.id) ?? p,
+            rol: rol,
+            registroTitulo: registro.titulo,
+            elementoNombre: registro.elementoNombre,
+            casaNombre: casaNombre,
+            profesionalNombre: profesional,
+            verificarAcceso: verificarAcceso,
+            registroCerrado: _cerrado,
+          ),
         ),
       );
     } else if (c != null) {
       abrirDetalleFicha(
         context,
         titulo: 'Cambio de presupuesto',
-        hijo: CambioAlcanceCard(
-          casaId: casaId,
-          elementoId: elementoId,
-          registroId: registro.id,
-          cambio: c,
-          rol: rol,
-          registroCerrado: _cerrado,
+        hijo: StreamBuilder<List<CambioAlcance>>(
+          stream: CambioAlcanceService.streamCambios(
+            casaId,
+            elementoId,
+            registro.id,
+          ),
+          builder: (context, snap) => CambioAlcanceCard(
+            casaId: casaId,
+            elementoId: elementoId,
+            registroId: registro.id,
+            cambio: _porId(snap.data, c.id, (x) => x.id) ?? c,
+            rol: rol,
+            registroCerrado: _cerrado,
+          ),
         ),
       );
     }
@@ -229,11 +255,19 @@ class SeccionCitasFicha extends StatelessWidget {
     void tarjeta() => abrirDetalleFicha(
       context,
       titulo: 'Cita',
-      hijo: CitaCard(
-        profesionalUid: profesionalUid,
-        cita: cita,
-        rol: rol,
-        registroCerrado: _cerrado,
+      // En vivo (M-01): tras responder, la tarjeta cambia de estado.
+      hijo: StreamBuilder<List<Cita>>(
+        stream: CitaService.streamCitasCompartidas(
+          profesionalUid: profesionalUid,
+          casaId: casaId,
+          registroId: registro.id,
+        ),
+        builder: (context, snap) => CitaCard(
+          profesionalUid: profesionalUid,
+          cita: _porId(snap.data, cita.id, (x) => x.id) ?? cita,
+          rol: rol,
+          registroCerrado: _cerrado,
+        ),
       ),
     );
     if (rol == RolEnTrabajo.propietario) {
@@ -290,6 +324,7 @@ class SeccionCitasFicha extends StatelessWidget {
             ),
             ListaCitasFicha(
               citas: citas,
+              rol: rol,
               esTocable: esTocable,
               onTap: (c) => _abrir(context, uid, c),
             ),

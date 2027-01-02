@@ -14,6 +14,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:repara_core/design_tokens.dart';
+import 'package:repara_core/importe_entrada.dart';
 
 import 'filtros_lista.dart';
 
@@ -333,19 +334,13 @@ class _BarraFiltrosState extends State<BarraFiltros> {
   }
 }
 
-/// «1.234,50» o «1234.5» → 1234.5. Con coma, el punto es de miles.
+/// «1.234,50», «1.200» o «1234.5» → su valor; lo que no se entiende, null.
+/// Misma lectura que los campos de importe (B-03).
 @visibleForTesting
-double? leerImporteFiltro(String texto) {
-  var limpio = texto.trim().replaceAll('€', '').replaceAll(' ', '');
-  if (limpio.isEmpty) return null;
-  if (limpio.contains(',')) {
-    limpio = limpio.replaceAll('.', '').replaceAll(',', '.');
-  }
-  return double.tryParse(limpio);
-}
+double? leerImporteFiltro(String texto) => importeDe(texto);
 
 String _textoImporte(double? v) =>
-    v == null ? '' : v.toStringAsFixed(2).replaceAll('.', ',');
+    v == null ? '' : importeParaEditar(v);
 
 /// Panel tarjeta «Filtros avanzados». Trabaja con una copia: solo cambia
 /// la lista al pulsar «Aplicar filtros».

@@ -30,6 +30,7 @@ import 'package:repara_core/documento.dart' show OrigenDocumento, TipoDocumento;
 import 'package:repara_core/documento_service.dart'
     show PaginaDocumento, SugerenciaIA;
 import 'package:repara_core/idempotency.dart';
+import 'package:repara_core/importe_entrada.dart';
 import 'package:repara_core/registro.dart' show RolEnTrabajo;
 
 import 'adjunto_ia.dart';
@@ -37,6 +38,9 @@ import 'app_dialog.dart';
 import 'app_error.dart';
 import 'aviso_en_linea.dart';
 import 'package:repara_core/design_tokens.dart';
+import 'ficha_trabajo/revisar_hoja.dart'
+    show importeConSigno, textoNoSePuedeDeshacer;
+import 'importe_se_guardara.dart';
 import 'ios_list.dart';
 
 class CambiosAlcanceSection extends StatelessWidget {
@@ -193,6 +197,20 @@ class _CambioCardState extends State<CambioAlcanceCard> {
   };
 
   Future<void> _responder(BuildContext context, bool aprobar) async {
+    // Con confirmación, igual que la hoja «Revisar» (QA 2027-01-01, MB-06).
+    final importe = widget.cambio.importeAdicional;
+    final cuanto = importe == null ? '' : ' de ${importeConSigno(importe)}';
+    final confirmado = await AppDialog.confirm(
+      context,
+      title: aprobar
+          ? '¿Aceptar el cambio de presupuesto$cuanto?'
+          : '¿Rechazar el cambio de presupuesto$cuanto?',
+      message: textoNoSePuedeDeshacer,
+      cancelLabel: 'Volver',
+      confirmLabel: aprobar ? 'Sí, aceptar' : 'Sí, rechazar',
+      destructive: !aprobar,
+    );
+    if (!confirmado || !context.mounted) return;
     setState(() => _procesando = true);
     try {
       await CambioAlcanceService.responder(
@@ -529,6 +547,10 @@ class _FormularioCambioSheetState extends State<_FormularioCambioSheet> {
   // se ve (prueba del CEO, 2026-12-05).
   bool _mostrarErrorTitulo = false;
 
+  /// Error del coste adicional: antes «1.200,50» se enviaba SIN importe y
+  /// sin avisar (QA 2027-01-01, B-03).
+  String? _errorImporte;
+
   /// Generado una sola vez por instancia de esta hoja (no en cada tap de
   /// "Enviar") -- si el envío falla y el usuario reintenta sobre esta misma
   /// hoja, reutiliza el mismo valor para que un reintento de red no pueda
@@ -649,6 +671,14 @@ class _FormularioCambioSheetState extends State<_FormularioCambioSheet> {
       setState(() => _mostrarErrorTitulo = true);
       return;
     }
+    final lecturaImporte = leerImporte(
+      _importeCtrl.text,
+      permitirNegativo: true,
+    );
+    if (lecturaImporte.error != null) {
+      setState(() => _errorImporte = lecturaImporte.error);
+      return;
+    }
     setState(() {
       _guardando = true;
       _errorAccion = null;
@@ -678,9 +708,7 @@ class _FormularioCambioSheetState extends State<_FormularioCambioSheet> {
           paginas: [_documento!],
         );
       }
-      final importeAdicional = double.tryParse(
-        _importeCtrl.text.replaceAll(',', '.'),
-      );
+      final importeAdicional = lecturaImporte.valor;
       final cambioId = await CambioAlcanceService.crear(
         casaId: widget.casaId,
         elementoId: widget.elementoId,
@@ -806,10 +834,22 @@ class _FormularioCambioSheetState extends State<_FormularioCambioSheet> {
               controller: _importeCtrl,
               keyboardType: const TextInputType.numberWithOptions(
                 decimal: true,
+                signed: true,
               ),
-              decoration: const InputDecoration(
+              onChanged: (_) {
+                if (_errorImporte != null) {
+                  setState(() => _errorImporte = null);
+                }
+              },
+              decoration: InputDecoration(
                 labelText: 'Coste adicional (€)',
+                errorText: _errorImporte,
+                errorMaxLines: 2,
               ),
+            ),
+            ImporteSeGuardara(
+              controller: _importeCtrl,
+              permitirNegativo: true,
             ),
             const SizedBox(height: ReparaSpace.s3),
             if (_fotos.isNotEmpty)

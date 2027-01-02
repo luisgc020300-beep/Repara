@@ -227,8 +227,11 @@ QueTocaAhora calcularQueTocaAhora({
   required double pagado,
   DateTime? ahora,
 }) {
-  final enviado = presupuestoPorResponder(presupuestos);
-  final cambio = cambioPorResponder(cambios);
+  // Con el trabajo cerrado el servidor rechaza cualquier respuesta a un
+  // presupuesto o cambio: no se pide (QA 2027-01-01, B-02).
+  final abierto = admiteCambiosDeDinero(registro.estado);
+  final enviado = abierto ? presupuestoPorResponder(presupuestos) : null;
+  final cambio = abierto ? cambioPorResponder(cambios) : null;
   final queda = _quedaPorPagar(registro.presupuesto, pagado);
 
   if (rol == RolEnTrabajo.propietario) {

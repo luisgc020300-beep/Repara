@@ -55,4 +55,38 @@ void main() {
     final l = lineaDesdeDocumento(doc(importe: 121, descripcion: 'Barandilla de acero'))!;
     expect(l.descripcion, startsWith('Barandilla de acero'));
   });
+
+  group('D-02: no mandar otro presupuesto si hay uno vivo', () {
+    Presupuesto p(EstadoPresupuesto e) => Presupuesto(
+      id: 'p1',
+      numero: 1,
+      version: 1,
+      estado: e,
+      lineas: const [],
+      subtotal: 100,
+      iva: 21,
+      total: 121,
+    );
+
+    test('ninguno, rechazado o cancelado: se puede', () {
+      expect(motivoNoEnviarOtroPresupuesto(const []), isNull);
+      expect(motivoNoEnviarOtroPresupuesto([p(EstadoPresupuesto.rechazado)]), isNull);
+      expect(motivoNoEnviarOtroPresupuesto([p(EstadoPresupuesto.cancelado)]), isNull);
+    });
+
+    test('enviado, aceptado o borrador: no, con el motivo', () {
+      expect(
+        motivoNoEnviarOtroPresupuesto([p(EstadoPresupuesto.enviado)]),
+        contains('tiene que responder'),
+      );
+      expect(
+        motivoNoEnviarOtroPresupuesto([p(EstadoPresupuesto.aceptado)]),
+        contains('cambio de presupuesto'),
+      );
+      expect(
+        motivoNoEnviarOtroPresupuesto([p(EstadoPresupuesto.borrador)]),
+        contains('sin enviar'),
+      );
+    });
+  });
 }
