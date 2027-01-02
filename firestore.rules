@@ -412,6 +412,47 @@ service cloud.firestore {
       // Libreta privada de profesionales de confianza de la casa -- nunca
       // visible fuera de sus miembros, no es un listado público.
       //
+      // ── citas propias del propietario (CEO, 2027-01-02) ─────────────────
+      // En un trabajo sin profesional de Repara, el propietario apunta él
+      // mismo la cita que le dieron por teléfono o WhatsApp («El fontanero
+      // viene a revisar»). Solo los miembros de la casa las leen y las
+      // gestionan; un profesional nunca (no es miembro). Cada cita enlaza
+      // un registro que existe en ESTA casa, nace con creadaPor = quien la
+      // crea y nadie puede cambiar después ni su autor ni el trabajo al que
+      // pertenece. Sin «compartida» ni «estado»: no espera respuesta de
+      // nadie, y así nunca se confunde con la agenda de un profesional.
+      // recordatorioEnviadoPara solo lo escribe enviarRecordatorios (Admin
+      // SDK).
+      function citaPropiaBienFormada(d) {
+        return d.keys().hasOnly(['titulo', 'descripcion', 'fecha', 'todoElDia', 'horaFin',
+                                 'casaId', 'elementoId', 'registroId', 'registroTitulo',
+                                 'completada', 'propia', 'creadaPor', 'createdAt',
+                                 'recordatorioEnviadoPara'])
+            && d.propia == true
+            && d.casaId == cid
+            && d.elementoId is string && d.registroId is string
+            && d.fecha is timestamp
+            && d.titulo is string && d.titulo.size() <= 200
+            && (!('descripcion' in d) || (d.descripcion is string && d.descripcion.size() <= 500))
+            && (!('registroTitulo' in d) || (d.registroTitulo is string && d.registroTitulo.size() <= 300))
+            && (!('todoElDia' in d) || d.todoElDia is bool)
+            && (!('completada' in d) || d.completada is bool)
+            && d.creadaPor is string;
+      }
+      match /citas/{citaId} {
+        allow read: if isAuth() && isMember(cid);
+        allow create: if isAuth() && isMember(cid)
+            && citaPropiaBienFormada(request.resource.data)
+            && request.resource.data.creadaPor == request.auth.uid
+            && !('recordatorioEnviadoPara' in request.resource.data)
+            && exists(/databases/$(database)/documents/casas/$(cid)/elementos/$(request.resource.data.elementoId)/registros/$(request.resource.data.registroId));
+        allow update: if isAuth() && isMember(cid)
+            && citaPropiaBienFormada(request.resource.data)
+            && !request.resource.data.diff(resource.data).affectedKeys()
+                .hasAny(['creadaPor', 'casaId', 'elementoId', 'registroId', 'recordatorioEnviadoPara', 'createdAt']);
+        allow delete: if isAuth() && isMember(cid);
+      }
+
       // profesionalUidVinculado (vinculación de contactos, noviembre 2026):
       // la única cuenta profesional real que responderInvitacion (Cloud
       // Function, Admin SDK) ha verificado para este contacto, tras
