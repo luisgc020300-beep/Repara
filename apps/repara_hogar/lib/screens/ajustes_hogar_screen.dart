@@ -30,8 +30,10 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../models/casa.dart';
 import '../services/fcm_service.dart';
+import '../services/fundador_service.dart';
 import 'acerca_hogar_screen.dart';
 import 'gestionar_vivienda_screen.dart';
+import 'hazte_fundador_screen.dart';
 
 // Mismo canal de contacto ya implementado en el monolito
 // (lib/screens/settings_screen.dart) -- nunca se inventa una dirección ni
@@ -192,6 +194,9 @@ class _AjustesHogarScreenState extends State<AjustesHogarScreen> {
               _cabecera(context, 'Tu vivienda'),
               _ViviendaCard(casa: casa),
             ],
+
+            // Fundador (CEO, 2027-01-02): una de las 4 entradas a la compra.
+            const _FilaFundador(),
 
             IosSection(
               header: 'Tema',
@@ -456,6 +461,43 @@ class _ViviendaCard extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Fila «Fundador» de Ajustes: abre «Hazte Fundador» (o muestra que ya lo
+/// eres).
+class _FilaFundador extends StatefulWidget {
+  const _FilaFundador();
+
+  @override
+  State<_FilaFundador> createState() => _FilaFundadorState();
+}
+
+class _FilaFundadorState extends State<_FilaFundador> {
+  late final Stream<bool> _esFundador = FundadorService.streamEsFundador();
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<bool>(
+      stream: _esFundador,
+      builder: (context, snapshot) {
+        final yaEs = snapshot.data ?? false;
+        return IosSection(
+          rows: [
+            IosRow(
+              icon: Icons.workspace_premium_outlined,
+              iconColor: context.colors.brand,
+              title: 'Fundador',
+              subtitle: yaEs
+                  ? 'Ya eres Fundador'
+                  : 'PDF completo, varias viviendas e IA sin límite',
+              onTap: () =>
+                  abrirHazteFundador(context, origen: OrigenFundador.ajustes),
+            ),
+          ],
+        );
+      },
     );
   }
 }

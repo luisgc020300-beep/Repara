@@ -36,6 +36,7 @@ import 'package:repara_ui/login_screen.dart';
 import 'firebase_options.dart';
 import 'screens/casa_gate_screen.dart';
 import 'screens/casa_shell_screen.dart' show homeRouteObserver;
+import 'screens/hazte_fundador_screen.dart' show configurarOfertaFundadorLimiteIA;
 import 'services/casa_service.dart';
 
 final navigatorKey = GlobalKey<NavigatorState>();
@@ -64,6 +65,8 @@ void main() async {
   }
   await initializeDateFormatting('es_ES');
   Intl.defaultLocale = 'es_ES';
+  // Fundador (2027-01-02): al llegar al límite diario de IA, ofrecerlo.
+  configurarOfertaFundadorLimiteIA();
 
   if (!kIsWeb) {
     try {

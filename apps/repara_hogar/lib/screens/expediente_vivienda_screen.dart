@@ -24,6 +24,7 @@ import 'package:share_plus/share_plus.dart';
 import '../models/casa.dart';
 import '../models/elemento.dart';
 import '../services/elemento_service.dart';
+import '../services/fundador_service.dart';
 import '../services/habitacion_service.dart';
 import 'package:repara_core/pago_service.dart';
 import 'package:repara_core/registro_service.dart';
@@ -32,8 +33,14 @@ import 'package:repara_ui/app_error.dart';
 import 'package:repara_ui/ios_list.dart';
 import '../widgets/pdf_trabajo.dart';
 import 'expediente_vivienda_pdf.dart';
+import 'hazte_fundador_screen.dart';
 
 double? _costeRegistro(Registro r) => montoDebidoRegistro(r);
+
+/// Aviso en la hoja del dossier para quien aún no es Fundador.
+const textoDossierSoloFundador =
+    'El dossier PDF completo es parte de Fundador. El resumen de esta '
+    'pantalla y «Compartir resumen» siguen siendo gratis.';
 
 class ExpedienteViviendaScreen extends StatefulWidget {
   const ExpedienteViviendaScreen({required this.casa, super.key});
@@ -155,6 +162,18 @@ class _ExpedienteViviendaScreenState extends State<ExpedienteViviendaScreen> {
     BuildContext context,
     List<Elemento> elementos,
   ) async {
+    // Fundador (CEO, 2027-01-02): el dossier PDF completo es de Fundador.
+    // La vista previa (este resumen en pantalla y «Compartir resumen»)
+    // sigue siendo gratis. El PDF se genera en el móvil, así que la
+    // comprobación va aquí, con la marca que solo escribe el servidor.
+    bool esFundador;
+    try {
+      esFundador = await FundadorService.esFundador();
+    } catch (e, st) {
+      await FirebaseCrashlytics.instance.recordError(e, st);
+      esFundador = false;
+    }
+    if (!context.mounted) return;
     final confirmar = await showModalBottomSheet<bool>(
       context: context,
       builder: (ctx) => SafeArea(
@@ -177,12 +196,21 @@ class _ExpedienteViviendaScreenState extends State<ExpedienteViviendaScreen> {
                 'antes de compartirlo con otra persona.',
                 style: Theme.of(ctx).textTheme.bodyLarge,
               ),
+              if (!esFundador) ...[
+                const SizedBox(height: 12),
+                Text(
+                  textoDossierSoloFundador,
+                  style: Theme.of(ctx).textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
               const SizedBox(height: 20),
               SizedBox(
                 width: double.infinity,
                 child: FilledButton(
                   onPressed: () => Navigator.pop(ctx, true),
-                  child: const Text('Generar PDF'),
+                  child: Text(esFundador ? 'Generar PDF' : 'Hazte Fundador'),
                 ),
               ),
             ],
@@ -191,6 +219,10 @@ class _ExpedienteViviendaScreenState extends State<ExpedienteViviendaScreen> {
       ),
     );
     if (confirmar != true || !context.mounted) return;
+    if (!esFundador) {
+      await abrirHazteFundador(context, origen: OrigenFundador.dossierPdf);
+      return;
+    }
     await _descargarPdf(context, elementos);
   }
 

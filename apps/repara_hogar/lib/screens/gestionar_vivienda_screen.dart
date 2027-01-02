@@ -16,6 +16,7 @@ import 'package:repara_core/invitacion_service.dart';
 
 import '../models/casa.dart';
 import '../services/casa_service.dart';
+import '../services/fundador_service.dart';
 import 'package:repara_core/design_tokens.dart';
 import 'package:repara_ui/app_dialog.dart';
 import 'package:repara_ui/app_error.dart';
@@ -23,6 +24,7 @@ import 'package:repara_ui/ios_list.dart';
 import 'codigo_profesional_flow.dart';
 import 'documentos_casa_screen.dart';
 import 'expediente_vivienda_screen.dart';
+import 'hazte_fundador_screen.dart';
 
 class GestionarViviendaScreen extends StatefulWidget {
   const GestionarViviendaScreen({required this.casa, super.key});
@@ -304,6 +306,21 @@ Future<void> crearOtraCasaConDialogo(
   BuildContext context, {
   ValueChanged<bool>? onProcesando,
 }) async {
+  // Fundador (CEO, 2027-01-02): más de una vivienda propia es de Fundador.
+  // Se ofrece antes de pedir el nombre; el servidor (createCasa) lo vuelve a
+  // comprobar y, si aun así llega su rechazo, se ofrece igual (abajo).
+  try {
+    final necesitaFundador =
+        !await FundadorService.esFundador() && await FundadorService.viviendasPropias() >= 1;
+    if (necesitaFundador) {
+      if (context.mounted) await abrirHazteFundador(context, origen: OrigenFundador.segundaVivienda);
+      return;
+    }
+  } catch (e, st) {
+    // Sin poder comprobarlo se sigue: el servidor decide.
+    await FirebaseCrashlytics.instance.recordError(e, st);
+  }
+  if (!context.mounted) return;
   final nombre = await AppDialog.promptText(context, title: 'Nueva casa', hint: 'p.ej. Casa de la playa', confirmLabel: 'Crear');
   if (nombre == null || nombre.isEmpty || !context.mounted) return;
   onProcesando?.call(true);
@@ -311,6 +328,14 @@ Future<void> crearOtraCasaConDialogo(
     await CasaService.createCasa(nombre);
     if (!context.mounted) return;
     Navigator.of(context).popUntil((route) => route.isFirst);
+  } on FirebaseFunctionsException catch (e, st) {
+    final details = e.details;
+    if (details is Map && details['motivo'] == 'fundador_requerido') {
+      if (context.mounted) await abrirHazteFundador(context, origen: OrigenFundador.segundaVivienda);
+      return;
+    }
+    await FirebaseCrashlytics.instance.recordError(e, st);
+    if (context.mounted) AppError.show(context, 'No se pudo crear la casa.');
   } catch (e, st) {
     await FirebaseCrashlytics.instance.recordError(e, st);
     if (context.mounted) AppError.show(context, 'No se pudo crear la casa.');

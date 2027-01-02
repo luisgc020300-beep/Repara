@@ -29,6 +29,7 @@ import 'package:repara_ui/app_error.dart';
 import 'package:repara_ui/autocompletado_texto.dart';
 import 'package:repara_ui/confirmar_salida_formulario.dart';
 import 'package:repara_ui/importe_se_guardara.dart';
+import 'package:repara_ui/limite_ia.dart';
 import 'package:repara_ui/nueva_habitacion_dialog.dart';
 import 'package:repara_ui/seccion_formulario.dart';
 
@@ -225,13 +226,15 @@ class _NuevoElementoScreenState extends State<NuevoElementoScreen> {
       }
     } on FirebaseFunctionsException catch (e) {
       if (mounted) {
-        AppError.show(
-          context,
-          e.code == 'resource-exhausted'
-              ? (e.message ??
-                    'Has alcanzado el límite diario de análisis con IA.')
-              : 'No se pudo contactar con el servicio de IA.',
-        );
+        if (e.code == 'resource-exhausted') {
+          // Límite diario: ofrece «Hazte Fundador» (ver main.dart).
+          LimiteIA.mostrar(
+            context,
+            e.message ?? 'Has alcanzado el límite diario de análisis con IA.',
+          );
+        } else {
+          AppError.show(context, 'No se pudo contactar con el servicio de IA.');
+        }
       }
     } catch (e) {
       if (mounted) {
