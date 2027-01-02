@@ -7,12 +7,10 @@
 import 'package:flutter/material.dart';
 
 import '../models/casa.dart';
-import '../models/elemento.dart';
 import 'package:repara_core/design_tokens.dart';
 import 'package:repara_core/documento_service.dart';
 import '../services/contacto_service.dart';
 import '../services/elemento_service.dart';
-import '../services/habitacion_service.dart';
 import 'package:repara_ui/ayuda_primer_uso.dart';
 import 'package:repara_ui/ios_list.dart';
 import 'package:repara_ui/nuevo_documento_flow.dart';
@@ -41,21 +39,28 @@ Future<void> mostrarMenuAnadir(BuildContext context, {required Casa casa}) {
                   iconColor: ctx.colors.brand,
                   // Desde aquí se escanea para crear el elemento (CEO,
                   // 2026-12-30): lo que sirve es su factura, ticket o
-                  // garantía; se elige la habitación en la revisión.
+                  // garantía. Se abre el formulario del elemento de siempre,
+                  // relleno por la IA y con el documento adjunto (CEO,
+                  // 2027-01-02).
                   title: textoEscanearParaCrearElemento,
                   subtitle: 'La IA rellena los datos por ti',
-                  onTap: () {
+                  onTap: () async {
                     Navigator.pop(ctx);
-                    iniciarNuevoDocumento(
+                    final documento = await escanearDocumentoParaFormulario(
                       context,
                       casaId: casa.id,
-                      cargarElementosDisponibles: _cargarElementosDisponibles,
-                      crearElementoNuevo: _crearElementoNuevo,
-                      habitacionesDisponibles: habitacionesParaDocumento,
-                      crearHabitacion: crearHabitacionNueva,
-                      paraCrearElemento: true,
-                      cargarProveedoresSugeridos: _cargarProveedoresSugeridos,
-                      cargarContactosDisponibles: _cargarContactosDisponibles,
+                      cargarElementosDisponibles: cargarElementosParaDocumento,
+                      cargarContactosDisponibles: cargarContactosParaDocumento,
+                    );
+                    if (documento == null || !context.mounted) return;
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => NuevoElementoScreen(
+                          casa: casa,
+                          documento: documento,
+                        ),
+                      ),
                     );
                   },
                 ),
@@ -113,22 +118,9 @@ Future<void> mostrarMenuAnadir(BuildContext context, {required Casa casa}) {
   );
 }
 
-/// Habitaciones de la casa para el elemento nuevo del flujo de documento
-/// (StreamHabitacionesDisponibles, nuevo_documento_flow.dart).
-Stream<List<HabitacionResumen>> habitacionesParaDocumento(String casaId) =>
-    HabitacionService.streamHabitaciones(casaId).map(
-      (lista) => [for (final h in lista) (id: h.id, nombre: h.nombre)],
-    );
-
-/// Crea una habitación con el mismo orden que «Añadir habitación» de la
-/// pestaña Casa (al final de la lista) y devuelve su id
-/// (CrearHabitacion, nueva_habitacion_dialog.dart).
-Future<String> crearHabitacionNueva(String casaId, String nombre) async {
-  final actuales = await HabitacionService.streamHabitaciones(casaId).first;
-  return HabitacionService.crear(casaId, nombre, orden: actuales.length);
-}
-
-Future<List<ElementoResumen>> _cargarElementosDisponibles(
+/// Elementos de la casa para el escaneo de documentos
+/// (CargarElementosDisponibles, nuevo_documento_flow.dart).
+Future<List<ElementoResumen>> cargarElementosParaDocumento(
   String casaId,
 ) async {
   final elementos = await ElementoService.streamElementos(casaId).first;
@@ -138,7 +130,7 @@ Future<List<ElementoResumen>> _cargarElementosDisponibles(
 // Fase 1 de reutilización de datos (CEO, noviembre 2026): proveedores ya
 // usados en documentos anteriores de esta casa, para sugerirlos al escanear
 // o rellenar uno nuevo -- ver AutocompletadoTexto/sugerencias_recientes.dart.
-Future<List<String>> _cargarProveedoresSugeridos(String casaId) async {
+Future<List<String>> cargarProveedoresParaDocumento(String casaId) async {
   final documentos = await DocumentoService.streamTodos(casaId).first;
   return documentos.map((d) => d.proveedor).whereType<String>().toList();
 }
@@ -146,29 +138,11 @@ Future<List<String>> _cargarProveedoresSugeridos(String casaId) async {
 // Integración de Contactos en el escaneo documental (CEO, noviembre 2026):
 // solo nombre/especialidad -- ver ContactoResumen en nuevo_documento_flow.dart,
 // nunca teléfono/notas, que ni la IA ni la sugerencia necesitan.
-Future<List<ContactoResumen>> _cargarContactosDisponibles(
+Future<List<ContactoResumen>> cargarContactosParaDocumento(
   String casaId,
 ) async {
   final contactos = await ContactoService.streamContactos(casaId).first;
   return contactos
       .map((c) => (id: c.id, nombre: c.nombre, especialidad: c.especialidad))
       .toList();
-}
-
-Future<String> _crearElementoNuevo(
-  String casaId,
-  ElementoNuevoBorrador borrador,
-) {
-  return ElementoService.crear(
-    casaId,
-    Elemento(
-      id: '',
-      nombre: borrador.nombre,
-      habitacionId: borrador.habitacionId,
-      coste: borrador.coste,
-      fechaInstalacion: borrador.fechaInstalacion,
-      garantiaHasta: borrador.garantiaHasta,
-      profesionalNombre: borrador.profesionalNombre,
-    ),
-  );
 }

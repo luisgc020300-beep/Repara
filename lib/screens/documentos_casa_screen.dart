@@ -9,7 +9,6 @@ import 'package:repara_core/documento.dart';
 import 'package:repara_core/documento_service.dart';
 
 import '../models/casa.dart';
-import '../models/elemento.dart';
 import 'package:repara_core/design_tokens.dart';
 import '../services/elemento_service.dart';
 import '../widgets/documento_abrir.dart';
@@ -40,7 +39,6 @@ class DocumentosCasaScreen extends StatelessWidget {
           context,
           casaId: casa.id,
           cargarElementosDisponibles: _cargarElementosDisponibles,
-          crearElementoNuevo: _crearElementoNuevo,
         ),
         icon: const Icon(Icons.document_scanner_outlined),
         label: const Text('Escanear documento'),
@@ -128,22 +126,4 @@ Future<List<ElementoResumen>> _cargarElementosDisponibles(
 ) async {
   final elementos = await ElementoService.streamElementos(casaId).first;
   return elementos.map((e) => (id: e.id, nombre: e.nombre)).toList();
-}
-
-Future<String> _crearElementoNuevo(
-  String casaId,
-  ElementoNuevoBorrador borrador,
-) {
-  return ElementoService.crear(
-    casaId,
-    Elemento(
-      id: '',
-      nombre: borrador.nombre,
-      habitacionId: borrador.habitacionId,
-      coste: borrador.coste,
-      fechaInstalacion: borrador.fechaInstalacion,
-      garantiaHasta: borrador.garantiaHasta,
-      profesionalNombre: borrador.profesionalNombre,
-    ),
-  );
 }

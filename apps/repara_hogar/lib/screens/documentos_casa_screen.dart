@@ -9,14 +9,17 @@ import 'package:repara_core/documento.dart';
 import 'package:repara_core/documento_service.dart';
 
 import '../models/casa.dart';
-import '../models/elemento.dart';
 import 'package:repara_core/design_tokens.dart';
-import '../services/contacto_service.dart';
-import '../services/elemento_service.dart';
 import '../widgets/documento_abrir.dart';
 import 'package:repara_ui/ios_list.dart';
 import 'package:repara_ui/nuevo_documento_flow.dart';
-import 'menu_anadir.dart' show crearHabitacionNueva, habitacionesParaDocumento;
+import 'menu_anadir.dart'
+    show
+        cargarContactosParaDocumento,
+        cargarElementosParaDocumento,
+        cargarProveedoresParaDocumento;
+import 'nuevo_elemento_screen.dart';
+import 'nuevo_registro_screen.dart';
 
 class DocumentosCasaScreen extends StatelessWidget {
   const DocumentosCasaScreen({required this.casa, super.key});
@@ -41,12 +44,25 @@ class DocumentosCasaScreen extends StatelessWidget {
         onPressed: () => iniciarNuevoDocumento(
           context,
           casaId: casa.id,
-          cargarElementosDisponibles: _cargarElementosDisponibles,
-          crearElementoNuevo: _crearElementoNuevo,
-          habitacionesDisponibles: habitacionesParaDocumento,
-          crearHabitacion: crearHabitacionNueva,
-          cargarProveedoresSugeridos: _cargarProveedoresSugeridos,
-          cargarContactosDisponibles: _cargarContactosDisponibles,
+          cargarElementosDisponibles: cargarElementosParaDocumento,
+          // Si el documento acaba creando un elemento o un evento, se sigue
+          // en su formulario de siempre (CEO, 2027-01-02).
+          construirFormularioElemento: (documento, habitacionId) =>
+              NuevoElementoScreen(
+                casa: casa,
+                habitacionIdInicial: habitacionId,
+                documento: documento,
+              ),
+          construirFormularioEvento: (documento, elemento) =>
+              NuevoRegistroScreen(
+                casa: casa,
+                casaId: casa.id,
+                elementoId: elemento.id,
+                elementoNombre: elemento.nombre,
+                documento: documento,
+              ),
+          cargarProveedoresSugeridos: cargarProveedoresParaDocumento,
+          cargarContactosDisponibles: cargarContactosParaDocumento,
         ),
         icon: const Icon(Icons.document_scanner_outlined),
         label: const Text('Escanear documento'),
@@ -128,48 +144,3 @@ IconData _iconoTipo(TipoDocumento t) => switch (t) {
       TipoDocumento.justificante => Icons.payments_outlined,
       TipoDocumento.otro => Icons.insert_drive_file_outlined,
     };
-
-Future<List<ElementoResumen>> _cargarElementosDisponibles(
-  String casaId,
-) async {
-  final elementos = await ElementoService.streamElementos(casaId).first;
-  return elementos.map((e) => (id: e.id, nombre: e.nombre)).toList();
-}
-
-// Fase 1 de reutilización de datos (CEO, noviembre 2026): proveedores ya
-// usados en documentos anteriores de esta casa, para sugerirlos al escanear
-// o rellenar uno nuevo -- ver AutocompletadoTexto/sugerencias_recientes.dart.
-Future<List<String>> _cargarProveedoresSugeridos(String casaId) async {
-  final documentos = await DocumentoService.streamTodos(casaId).first;
-  return documentos.map((d) => d.proveedor).whereType<String>().toList();
-}
-
-// Integración de Contactos en el escaneo documental (CEO, noviembre 2026):
-// solo nombre/especialidad -- ver ContactoResumen en nuevo_documento_flow.dart,
-// nunca teléfono/notas, que ni la IA ni la sugerencia necesitan.
-Future<List<ContactoResumen>> _cargarContactosDisponibles(
-  String casaId,
-) async {
-  final contactos = await ContactoService.streamContactos(casaId).first;
-  return contactos
-      .map((c) => (id: c.id, nombre: c.nombre, especialidad: c.especialidad))
-      .toList();
-}
-
-Future<String> _crearElementoNuevo(
-  String casaId,
-  ElementoNuevoBorrador borrador,
-) {
-  return ElementoService.crear(
-    casaId,
-    Elemento(
-      id: '',
-      nombre: borrador.nombre,
-      habitacionId: borrador.habitacionId,
-      coste: borrador.coste,
-      fechaInstalacion: borrador.fechaInstalacion,
-      garantiaHasta: borrador.garantiaHasta,
-      profesionalNombre: borrador.profesionalNombre,
-    ),
-  );
-}

@@ -1,28 +1,38 @@
-// Crear un elemento escaneando su factura, ticket o garantía (CEO,
-// 2026-12-30): en la revisión del documento, «+ Crear elemento nuevo»
-// siempre disponible, el nombre que propone la IA (elementoNuevo) y un
-// selector de habitación con la lista en vivo y «Sin habitación».
-import 'dart:async';
+// Documentos de la casa: escanear un documento que acaba creando un
+// elemento o un evento ya no se guarda en la revisión (CEO, 2027-01-02):
+// «Continuar» lleva al formulario de siempre de ese elemento o evento, con
+// lo revisado aquí. Lo que solo se archiva sigue guardándose aquí.
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:repara_core/design_tokens.dart';
 import 'package:repara_core/documento.dart';
 import 'package:repara_core/documento_service.dart';
+import 'package:repara_core/registro.dart';
+import 'package:repara_ui/documento_adjunto.dart';
 import 'package:repara_ui/nueva_habitacion_dialog.dart';
 import 'package:repara_ui/nuevo_documento_flow.dart';
 
-Future<String> _crearNoUsado(String casaId, ElementoNuevoBorrador b) async =>
-    'nuevo';
+/// Formulario falso: enseña lo que le llega.
+class _FormularioFalso extends StatelessWidget {
+  const _FormularioFalso(this.texto);
+
+  final String texto;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(body: Text(texto));
+}
+
+DocumentoAdjunto? _recibido;
 
 Future<void> _abrir(
   WidgetTester tester, {
   SugerenciaIA? sugerencia,
-  bool paraCrearElemento = false,
-  StreamHabitacionesDisponibles? habitaciones,
+  bool conFormularios = true,
   String? habitacionIdInicial,
-  CrearHabitacion? crearHabitacion,
 }) async {
+  _recibido = null;
   tester.view.physicalSize = const Size(800 * 3, 3000 * 3);
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
@@ -31,14 +41,28 @@ Future<void> _abrir(
       theme: buildReparaLightTheme(),
       home: RevisionDocumentoScreen(
         casaId: 'c1',
-        paginas: const [],
+        paginas: [
+          PaginaDocumento(
+            archivo: File('no-existe.pdf'),
+            mediaType: 'application/pdf',
+            nombre: 'ticket.pdf',
+          ),
+        ],
         sugerencia: sugerencia,
         elementos: const [(id: 'e1', nombre: 'Caldera')],
-        crearElementoNuevo: _crearNoUsado,
-        habitacionesDisponibles: habitaciones,
         habitacionIdInicial: habitacionIdInicial,
-        crearHabitacion: crearHabitacion,
-        paraCrearElemento: paraCrearElemento,
+        construirFormularioElemento: conFormularios
+            ? (documento, habitacionId) {
+                _recibido = documento;
+                return _FormularioFalso('elemento en $habitacionId');
+              }
+            : null,
+        construirFormularioEvento: conFormularios
+            ? (documento, elemento) {
+                _recibido = documento;
+                return _FormularioFalso('evento de ${elemento.nombre}');
+              }
+            : null,
       ),
     ),
   );
@@ -46,171 +70,79 @@ Future<void> _abrir(
 }
 
 void main() {
-  testWidgets('la IA propone un aparato que no está: bloque con su nombre', (
+  testWidgets('la IA propone un aparato que no está: «Continuar» abre el formulario del elemento', (
+    tester,
+  ) async {
+    await _abrir(
+      tester,
+      habitacionIdInicial: 'h1',
+      sugerencia: const SugerenciaIA(
+        tipo: TipoDocumento.factura,
+        importe: 49.9,
+        elementoNuevo: ElementoNuevoSugerido(nombre: 'Altavoz', marca: 'Sony'),
+      ),
+    );
+    expect(find.byKey(const ValueKey('revision-crear-elemento')), findsOneWidget);
+    expect(find.textContaining('«Altavoz Sony»'), findsOneWidget);
+    // Ni nombre ni habitación aquí: se completan en el formulario.
+    expect(find.byKey(const ValueKey('revision-nombre-elemento')), findsNothing);
+    // La pregunta de si está pagada se hace en el formulario.
+    expect(find.byKey(const ValueKey('documento-ya-pagada')), findsNothing);
+
+    await tester.tap(find.text('Continuar'));
+    await tester.pumpAndSettle();
+    expect(find.text('elemento en h1'), findsOneWidget);
+    expect(find.byType(RevisionDocumentoScreen), findsNothing);
+    expect(_recibido!.sugerencia!.importe, 49.9);
+    expect(_recibido!.nombreElementoSugerido, 'Altavoz');
+    // Ya revisado en esta pantalla: sin «Revísalo» en el formulario.
+    expect(_recibido!.revisar, isFalse);
+    expect(_recibido!.creadoPorIA, isTrue);
+  });
+
+  testWidgets('«+ Crear elemento nuevo» siempre está en el desplegable; «No crear» vuelve', (
+    tester,
+  ) async {
+    await _abrir(tester);
+    expect(find.byKey(const ValueKey('revision-crear-elemento')), findsNothing);
+    expect(find.text('Guardar en el historial'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('revision-elemento')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('+ Crear elemento nuevo').last);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('revision-crear-elemento')), findsOneWidget);
+    expect(find.text('Continuar'), findsOneWidget);
+    await tester.tap(find.text('No crear, elegir uno que ya existe'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('revision-elemento')), findsOneWidget);
+    expect(find.text('Guardar en el historial'), findsOneWidget);
+  });
+
+  testWidgets('documento de un elemento que ya existe: «Continuar» abre el formulario del evento', (
     tester,
   ) async {
     await _abrir(
       tester,
       sugerencia: const SugerenciaIA(
         tipo: TipoDocumento.factura,
-        elementoNuevo: ElementoNuevoSugerido(nombre: 'Altavoz', marca: 'Sony'),
+        elementoSugerido: 'Caldera',
+        numeroReferencia: 'F-9',
       ),
     );
-    expect(find.byKey(const ValueKey('revision-crear-elemento')), findsOneWidget);
-    final campo = tester.widget<TextField>(
-      find.byKey(const ValueKey('revision-nombre-elemento')),
-    );
-    expect(campo.controller!.text, 'Altavoz Sony');
-    expect(find.textContaining('«Altavoz Sony»'), findsOneWidget);
+    await tester.tap(find.text('Continuar'));
+    await tester.pumpAndSettle();
+    expect(find.text('evento de Caldera'), findsOneWidget);
+    expect(_recibido!.tipoRegistro, TipoRegistro.reparacion);
+    expect(_recibido!.tituloEventoSugerido, 'Factura · F-9');
   });
 
-  testWidgets('para crear elemento sin aparato en el documento: aviso y nombre vacío', (
+  testWidgets('sin formularios (Pro) no se ofrece crear elementos y se guarda aquí', (
     tester,
   ) async {
-    await _abrir(
-      tester,
-      paraCrearElemento: true,
-      sugerencia: const SugerenciaIA(tipo: TipoDocumento.factura),
-    );
-    expect(find.text(textoSinAparatoEnDocumento), findsOneWidget);
-    final campo = tester.widget<TextField>(
-      find.byKey(const ValueKey('revision-nombre-elemento')),
-    );
-    expect(campo.controller!.text, isEmpty);
-  });
-
-  testWidgets('«+ Crear elemento nuevo» siempre está en el desplegable', (
-    tester,
-  ) async {
-    await _abrir(tester);
-    expect(find.byKey(const ValueKey('revision-crear-elemento')), findsNothing);
+    await _abrir(tester, conFormularios: false);
     await tester.tap(find.byKey(const ValueKey('revision-elemento')));
     await tester.pumpAndSettle();
-    expect(find.text('+ Crear elemento nuevo').last, findsOneWidget);
-    await tester.tap(find.text('+ Crear elemento nuevo').last);
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('revision-crear-elemento')), findsOneWidget);
-    // «No crear» vuelve al desplegable.
-    await tester.tap(find.text('No crear, elegir uno que ya existe'));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('revision-elemento')), findsOneWidget);
-  });
-
-  testWidgets('selector de habitación en vivo, con «Sin habitación» y la preseleccionada', (
-    tester,
-  ) async {
-    final habitaciones = StreamController<List<HabitacionResumen>>.broadcast();
-    addTearDown(habitaciones.close);
-    await _abrir(
-      tester,
-      paraCrearElemento: true,
-      habitaciones: (_) => habitaciones.stream,
-      habitacionIdInicial: 'h2',
-    );
-    // Antes de que lleguen las habitaciones: «Sin habitación».
-    expect(find.text('Sin habitación'), findsOneWidget);
-
-    habitaciones.add(const [(id: 'h1', nombre: 'Salón'), (id: 'h2', nombre: 'Baño')]);
-    await tester.pumpAndSettle();
-    // La preseleccionada, en cuanto llega.
-    expect(find.text('Baño'), findsOneWidget);
-
-    // Una habitación creada hace un momento aparece sin volver a abrir.
-    habitaciones.add(const [
-      (id: 'h1', nombre: 'Salón'),
-      (id: 'h2', nombre: 'Baño'),
-      (id: 'h3', nombre: 'Gimnasio'),
-    ]);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Baño'));
-    await tester.pumpAndSettle();
-    expect(find.text('Gimnasio').last, findsOneWidget);
-    expect(find.text('Sin habitación').last, findsOneWidget);
-    await tester.tap(find.text('Gimnasio').last);
-    await tester.pumpAndSettle();
-    expect(find.text('Gimnasio'), findsOneWidget);
-  });
-
-  testWidgets('crear elemento sin nombre no guarda y pide el nombre', (
-    tester,
-  ) async {
-    await _abrir(tester, paraCrearElemento: true);
-    await tester.tap(find.text('Guardar en el historial'));
-    await tester.pumpAndSettle();
-    expect(find.text('Escribe el nombre del elemento.'), findsOneWidget);
-  });
-
-  testWidgets('«+ Nueva habitación»: pide el nombre, la crea y queda elegida', (
-    tester,
-  ) async {
-    final habitaciones = StreamController<List<HabitacionResumen>>.broadcast();
-    addTearDown(habitaciones.close);
-    final creadas = <String>[];
-    await _abrir(
-      tester,
-      paraCrearElemento: true,
-      habitaciones: (_) => habitaciones.stream,
-      crearHabitacion: (casaId, nombre) async {
-        creadas.add('$casaId/$nombre');
-        return 'h-nueva';
-      },
-    );
-    habitaciones.add(const [(id: 'h1', nombre: 'Salón')]);
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text('Sin habitación'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text(textoNuevaHabitacion).last);
-    await tester.pumpAndSettle();
-    expect(find.text('Nueva habitación'), findsOneWidget);
-
-    // Vacío y repetido no valen.
-    await tester.tap(find.byKey(const ValueKey('nueva-habitacion-crear')));
-    await tester.pumpAndSettle();
-    expect(find.text('Escribe un nombre para la habitación.'), findsOneWidget);
-    await tester.enterText(
-      find.byKey(const ValueKey('nueva-habitacion-nombre')),
-      ' salón ',
-    );
-    await tester.tap(find.byKey(const ValueKey('nueva-habitacion-crear')));
-    await tester.pumpAndSettle();
-    expect(find.text('Ya tienes una habitación con ese nombre.'), findsOneWidget);
-    expect(creadas, isEmpty);
-
-    await tester.enterText(
-      find.byKey(const ValueKey('nueva-habitacion-nombre')),
-      '  Gimnasio ',
-    );
-    await tester.tap(find.byKey(const ValueKey('nueva-habitacion-crear')));
-    await tester.pumpAndSettle();
-    expect(creadas, ['c1/Gimnasio']);
-    // Elegida aunque el stream aún no la haya traído.
-    expect(find.text('Gimnasio'), findsOneWidget);
-  });
-
-  testWidgets('«+ Nueva habitación» cancelada vuelve a la elección anterior', (
-    tester,
-  ) async {
-    final habitaciones = StreamController<List<HabitacionResumen>>.broadcast();
-    addTearDown(habitaciones.close);
-    await _abrir(
-      tester,
-      paraCrearElemento: true,
-      habitaciones: (_) => habitaciones.stream,
-      habitacionIdInicial: 'h1',
-      crearHabitacion: (casaId, nombre) async => 'nunca',
-    );
-    habitaciones.add(const [(id: 'h1', nombre: 'Salón')]);
-    await tester.pumpAndSettle();
-    expect(find.text('Salón'), findsOneWidget);
-    await tester.tap(find.text('Salón'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text(textoNuevaHabitacion).last);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Cancelar').last);
-    await tester.pumpAndSettle();
-    expect(find.text('Salón'), findsOneWidget);
-    expect(find.text(textoNuevaHabitacion), findsNothing);
+    expect(find.text('+ Crear elemento nuevo'), findsNothing);
   });
 
   test('validarNombreHabitacion', () {

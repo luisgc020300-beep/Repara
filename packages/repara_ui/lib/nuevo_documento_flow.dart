@@ -4,6 +4,12 @@
 // 3-8 del spec de producto). La IA solo SUGIERE -- el propietario siempre ve
 // y puede corregir cada campo en una pantalla de revisión completa antes de
 // guardar nada (sección 61: nunca se asume información no confirmada).
+//
+// Un formulario para cada cosa (CEO, 2027-01-02): si lo escaneado acaba
+// creando un elemento o un evento, no se guarda aquí sino en el formulario
+// de siempre de ese elemento o evento, relleno y con el documento adjunto
+// (ver [escanearDocumentoParaFormulario] y documento_adjunto.dart). Esta
+// revisión queda para lo que solo se archiva o se añade a un trabajo.
 import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
@@ -33,7 +39,7 @@ import 'app_error.dart';
 import 'autocompletado_texto.dart';
 import 'importe_se_guardara.dart';
 import 'ios_list.dart';
-import 'nueva_habitacion_dialog.dart';
+import 'documento_adjunto.dart';
 import 'pago_detail_screen.dart';
 import 'seccion_formulario.dart';
 
@@ -42,29 +48,20 @@ import 'seccion_formulario.dart';
 /// ni de `ElementoService`, exclusivos de Hogar (Fase 2B.1, noviembre 2026).
 typedef ElementoResumen = ({String id, String nombre});
 
-/// Datos mínimos para crear un elemento nuevo desde este flujo, inyectados
-/// por el llamador vía [CrearElementoNuevo] -- mismo motivo que
-/// [ElementoResumen].
-typedef ElementoNuevoBorrador = ({
-  String nombre,
-  String? habitacionId,
-  double? coste,
-  DateTime? fechaInstalacion,
-  DateTime? garantiaHasta,
-  String? profesionalNombre,
-});
-
 typedef CargarElementosDisponibles =
     Future<List<ElementoResumen>> Function(String casaId);
 
-/// Habitaciones de la casa para elegir dónde va un elemento nuevo creado
-/// desde este flujo (CEO, 2026-12-30). Un stream, no una carga única: una
-/// habitación creada hace un momento tiene que salir. Inyectado por Hogar,
-/// igual que [CargarElementosDisponibles], para que este archivo no dependa
-/// de HabitacionService.
-typedef HabitacionResumen = ({String id, String nombre});
-typedef StreamHabitacionesDisponibles =
-    Stream<List<HabitacionResumen>> Function(String casaId);
+/// Formulario de elemento de Hogar (nuevo_elemento_screen.dart) relleno con
+/// un documento escaneado (CEO, 2027-01-02: un solo formulario para crear a
+/// mano, editar y crear escaneando). Inyectado por Hogar para que este
+/// archivo compartido no dependa de sus pantallas.
+typedef ConstruirFormularioElemento =
+    Widget Function(DocumentoAdjunto documento, String? habitacionId);
+
+/// Formulario de evento de Hogar (nuevo_registro_screen.dart) relleno con
+/// un documento escaneado, para el elemento [elemento].
+typedef ConstruirFormularioEvento =
+    Widget Function(DocumentoAdjunto documento, ElementoResumen elemento);
 
 /// Texto de las entradas que sirven para crear un elemento escaneando.
 const textoEscanearParaCrearElemento = 'Escanear factura, ticket o garantía';
@@ -117,8 +114,6 @@ bool hayPdfDemasiadoGrande(List<PaginaDocumento> paginas) => paginas.any((p) {
     return false;
   }
 });
-typedef CrearElementoNuevo =
-    Future<String> Function(String casaId, ElementoNuevoBorrador borrador);
 
 /// Proveedores ya usados en documentos anteriores de esta casa, para
 /// sugerirlos en el campo "Profesional / empresa emisora" (CEO, noviembre
@@ -253,12 +248,11 @@ Future<DocumentoGuardado?> iniciarNuevoDocumento(
   // "Subir PDF del presupuesto" (Pro) siempre es un presupuesto.
   TipoDocumento? tipoInicial,
   CargarElementosDisponibles? cargarElementosDisponibles,
-  CrearElementoNuevo? crearElementoNuevo,
-  StreamHabitacionesDisponibles? habitacionesDisponibles,
-  CrearHabitacion? crearHabitacion,
-  // true desde «Escanear factura, ticket o garantía» del menú de añadir: lo
-  // que se quiere es crear el elemento (CEO, 2026-12-30).
-  bool paraCrearElemento = false,
+  // Si el documento acaba creando un elemento o un evento, se sigue en su
+  // formulario de siempre (CEO, 2027-01-02). Sin ellos (Pro), la revisión
+  // guarda como hasta ahora.
+  ConstruirFormularioElemento? construirFormularioElemento,
+  ConstruirFormularioEvento? construirFormularioEvento,
   CargarProveedoresSugeridos? cargarProveedoresSugeridos,
   CargarContactosDisponibles? cargarContactosDisponibles,
   // Tipos que se pueden elegir (null = todos). En un trabajo con
@@ -269,6 +263,49 @@ Future<DocumentoGuardado?> iniciarNuevoDocumento(
   // bloquear) al guardar. Ver [avisoFacturaSuperaPresupuesto].
   double? importeDeReferencia,
   String textoNoCambiaImportes = textoNoCambiaLoQueDebes,
+}) async {
+  final escaneado = await escanearDocumentoParaFormulario(
+    context,
+    casaId: casaId,
+    cargarElementosDisponibles: cargarElementosDisponibles,
+    cargarContactosDisponibles: cargarContactosDisponibles,
+  );
+  if (escaneado == null || !context.mounted) return null;
+
+  return Navigator.push<DocumentoGuardado>(
+    context,
+    MaterialPageRoute(
+      builder: (_) => RevisionDocumentoScreen(
+        casaId: casaId,
+        paginas: escaneado.paginas,
+        sugerencia: escaneado.sugerencia,
+        elementos: escaneado.elementos,
+        contactos: escaneado.contactos,
+        elementoIdInicial: elementoId,
+        registroIdInicial: registroId,
+        habitacionIdInicial: habitacionId,
+        tipoInicial: tipoInicial,
+        construirFormularioElemento: construirFormularioElemento,
+        construirFormularioEvento: construirFormularioEvento,
+        cargarProveedoresSugeridos: cargarProveedoresSugeridos,
+        tiposPermitidos: tiposPermitidos,
+        importeDeReferencia: importeDeReferencia,
+        textoNoCambiaImportes: textoNoCambiaImportes,
+      ),
+    ),
+  );
+}
+
+/// Elegir las páginas, previsualizarlas y pedir a la IA que las lea, sin
+/// guardar nada: es el documento que luego rellena el formulario de un
+/// elemento o de un evento (CEO, 2027-01-02) o la revisión del documento.
+/// Null si se cancela. Si la IA falla, se avisa y se devuelve el documento
+/// sin sugerencia, para rellenarlo a mano.
+Future<DocumentoAdjunto?> escanearDocumentoParaFormulario(
+  BuildContext context, {
+  required String casaId,
+  CargarElementosDisponibles? cargarElementosDisponibles,
+  CargarContactosDisponibles? cargarContactosDisponibles,
 }) async {
   final paginas = await _elegirPaginas(context);
   if (paginas == null || paginas.isEmpty || !context.mounted) return null;
@@ -372,30 +409,11 @@ Future<DocumentoGuardado?> iniciarNuevoDocumento(
 
   if (!context.mounted) return null;
   if (errorIA != null) AppError.show(context, errorIA);
-
-  return Navigator.push<DocumentoGuardado>(
-    context,
-    MaterialPageRoute(
-      builder: (_) => RevisionDocumentoScreen(
-        casaId: casaId,
-        paginas: confirmadas,
-        sugerencia: sugerencia,
-        elementos: elementos,
-        contactos: contactos,
-        elementoIdInicial: elementoId,
-        registroIdInicial: registroId,
-        habitacionIdInicial: habitacionId,
-        tipoInicial: tipoInicial,
-        crearElementoNuevo: crearElementoNuevo,
-        habitacionesDisponibles: habitacionesDisponibles,
-        crearHabitacion: crearHabitacion,
-        paraCrearElemento: paraCrearElemento,
-        cargarProveedoresSugeridos: cargarProveedoresSugeridos,
-        tiposPermitidos: tiposPermitidos,
-        importeDeReferencia: importeDeReferencia,
-        textoNoCambiaImportes: textoNoCambiaImportes,
-      ),
-    ),
+  return DocumentoAdjunto(
+    paginas: confirmadas,
+    sugerencia: sugerencia,
+    contactos: contactos,
+    elementos: elementos,
   );
 }
 
@@ -475,9 +493,6 @@ Future<DocumentoGuardado?> iniciarNuevoDocumentoManual(
   String? habitacionId,
   TipoDocumento? tipoInicial,
   CargarElementosDisponibles? cargarElementosDisponibles,
-  CrearElementoNuevo? crearElementoNuevo,
-  StreamHabitacionesDisponibles? habitacionesDisponibles,
-  CrearHabitacion? crearHabitacion,
   CargarProveedoresSugeridos? cargarProveedoresSugeridos,
   CargarContactosDisponibles? cargarContactosDisponibles,
 }) async {
@@ -512,9 +527,6 @@ Future<DocumentoGuardado?> iniciarNuevoDocumentoManual(
         registroIdInicial: registroId,
         habitacionIdInicial: habitacionId,
         tipoInicial: tipoInicial,
-        crearElementoNuevo: crearElementoNuevo,
-        habitacionesDisponibles: habitacionesDisponibles,
-        crearHabitacion: crearHabitacion,
         cargarProveedoresSugeridos: cargarProveedoresSugeridos,
       ),
     ),
@@ -539,7 +551,6 @@ Future<void> elegirFormaDeAnadirDocumento(
   String? habitacionId,
   TipoDocumento? tipoInicial,
   CargarElementosDisponibles? cargarElementosDisponibles,
-  CrearElementoNuevo? crearElementoNuevo,
   CargarProveedoresSugeridos? cargarProveedoresSugeridos,
   CargarContactosDisponibles? cargarContactosDisponibles,
 }) {
@@ -569,7 +580,6 @@ Future<void> elegirFormaDeAnadirDocumento(
                   registroId: registroId,
                   habitacionId: habitacionId,
                   cargarElementosDisponibles: cargarElementosDisponibles,
-                  crearElementoNuevo: crearElementoNuevo,
                   cargarProveedoresSugeridos: cargarProveedoresSugeridos,
                   cargarContactosDisponibles: cargarContactosDisponibles,
                 );
@@ -591,7 +601,6 @@ Future<void> elegirFormaDeAnadirDocumento(
                   habitacionId: habitacionId,
                   tipoInicial: tipoInicial,
                   cargarElementosDisponibles: cargarElementosDisponibles,
-                  crearElementoNuevo: crearElementoNuevo,
                   cargarProveedoresSugeridos: cargarProveedoresSugeridos,
                   cargarContactosDisponibles: cargarContactosDisponibles,
                 );
@@ -1190,10 +1199,8 @@ class RevisionDocumentoScreen extends StatefulWidget {
     this.registroIdInicial,
     this.habitacionIdInicial,
     this.tipoInicial,
-    this.crearElementoNuevo,
-    this.habitacionesDisponibles,
-    this.crearHabitacion,
-    this.paraCrearElemento = false,
+    this.construirFormularioElemento,
+    this.construirFormularioEvento,
     this.cargarProveedoresSugeridos,
     this.tiposPermitidos,
     this.importeDeReferencia,
@@ -1211,18 +1218,14 @@ class RevisionDocumentoScreen extends StatefulWidget {
   final String? elementoIdInicial;
   final String? registroIdInicial;
   final String? habitacionIdInicial;
-  final CrearElementoNuevo? crearElementoNuevo;
 
-  /// Habitaciones para el elemento nuevo; null = no se ofrece elegir.
-  final StreamHabitacionesDisponibles? habitacionesDisponibles;
+  /// Con él, «+ Crear elemento nuevo» sigue en el formulario del elemento
+  /// (CEO, 2027-01-02); null = no se ofrece crear elementos.
+  final ConstruirFormularioElemento? construirFormularioElemento;
 
-  /// Crea una habitación nueva sin salir del flujo; null = no se ofrece
-  /// «+ Nueva habitación».
-  final CrearHabitacion? crearHabitacion;
-
-  /// Se llegó desde «Escanear factura, ticket o garantía»: se quiere crear
-  /// el elemento.
-  final bool paraCrearElemento;
+  /// Con él, un documento de un elemento sin evento sigue en el formulario
+  /// del evento; null = la revisión crea el evento como hasta ahora.
+  final ConstruirFormularioEvento? construirFormularioEvento;
   final CargarProveedoresSugeridos? cargarProveedoresSugeridos;
   // Categoría ya elegida antes de llegar aquí (CEO, noviembre 2026: "Añadir"
   // desde Presupuestos/Facturas-Notas) -- gana sobre la sugerencia de la IA,
@@ -1247,7 +1250,7 @@ class _RevisionDocumentoScreenState extends State<RevisionDocumentoScreen> {
         ? TipoDocumento.otro
         : permitidos.first;
   }
-  late TipoRegistro _tipoRegistro = _tipoRegistroPorDefecto(
+  late TipoRegistro _tipoRegistro = tipoRegistroPorDefectoDeDocumento(
     widget.sugerencia?.tipo,
   );
   late final _proveedorCtrl = TextEditingController(
@@ -1312,58 +1315,15 @@ class _RevisionDocumentoScreenState extends State<RevisionDocumentoScreen> {
 
   // Crear elemento (auditoría de producto, octubre 2026; CEO 2026-12-30):
   // si la IA lee en el documento un aparato que no está en la casa
-  // (elementoNuevo), o se llegó para crear un elemento, se ofrece crearlo
-  // con los datos del documento. Siempre se puede elegir «+ Crear elemento
-  // nuevo» en el desplegable. El propietario confirma el nombre.
+  // (elementoNuevo), se propone crearlo. Siempre se puede elegir «+ Crear
+  // elemento nuevo» en el desplegable. Desde 2027-01-02 el elemento se
+  // completa en su formulario de siempre (nuevo_elemento_screen.dart), con
+  // este documento adjunto.
   late bool _crearElementoNuevo =
       widget.elementoIdInicial == null &&
-      widget.crearElementoNuevo != null &&
+      widget.construirFormularioElemento != null &&
       _elementoId == null &&
-      (_nombreElementoNuevoSugerido != null || widget.paraCrearElemento);
-  late final _nuevoElementoNombreCtrl = TextEditingController(
-    text: _nombreElementoNuevoSugerido ?? '',
-  );
-  // Habitación del elemento nuevo («Sin habitación» = null).
-  late String? _habitacionNuevoElemento = widget.habitacionIdInicial;
-  bool _mostrarErrorNombreElemento = false;
-  // Habitación creada desde aquí, para mostrarla elegida aunque el stream
-  // aún no la haya traído.
-  HabitacionResumen? _habitacionCreada;
-  // Al cancelar o fallar «+ Nueva habitación», el desplegable vuelve a la
-  // elección anterior (se reconstruye con otra clave).
-  int _reinicioSelectorHabitacion = 0;
-
-  Future<void> _nuevaHabitacion(List<HabitacionResumen> existentes) async {
-    final crear = widget.crearHabitacion;
-    if (crear == null) return;
-    final nombre = await pedirNombreNuevaHabitacion(
-      context,
-      nombresExistentes: existentes.map((h) => h.nombre),
-    );
-    if (!mounted) return;
-    if (nombre == null) {
-      setState(() => _reinicioSelectorHabitacion++);
-      return;
-    }
-    try {
-      final id = await crear(widget.casaId, nombre);
-      if (!mounted) return;
-      setState(() {
-        _habitacionCreada = (id: id, nombre: nombre);
-        _habitacionNuevoElemento = id;
-        _reinicioSelectorHabitacion++;
-      });
-    } catch (e, st) {
-      if (!mounted) return;
-      setState(() => _reinicioSelectorHabitacion++);
-      AppError.show(
-        context,
-        'No se pudo crear la habitación. Inténtalo de nuevo.',
-        error: e,
-        stackTrace: st,
-      );
-    }
-  }
+      _nombreElementoNuevoSugerido != null;
 
   /// Nombre que propone la IA para el elemento nuevo: elementoNuevo o, en
   /// un servidor antiguo, un elementoSugerido que no está en la lista.
@@ -1379,8 +1339,89 @@ class _RevisionDocumentoScreenState extends State<RevisionDocumentoScreen> {
   }
 
   /// Habitación con la que se guarda el documento.
-  String? get _habitacionDocumento =>
-      _crearElementoNuevo ? _habitacionNuevoElemento : widget.habitacionIdInicial;
+  String? get _habitacionDocumento => widget.habitacionIdInicial;
+
+  /// El documento acaba creando un elemento o un evento y hay formulario
+  /// para ello: «Continuar» lleva a ese formulario en vez de guardar aquí.
+  bool get _vaAFormulario =>
+      _registroId == null &&
+      ((_crearElementoNuevo && widget.construirFormularioElemento != null) ||
+          (_elementoId != null && widget.construirFormularioEvento != null));
+
+  ElementoResumen? get _elementoElegido {
+    for (final e in widget.elementos) {
+      if (e.id == _elementoId) return e;
+    }
+    final id = _elementoId;
+    if (id == null) return null;
+    return (id: id, nombre: _tituloElemento(widget.elementos, id));
+  }
+
+  /// Sigue en el formulario del elemento o del evento con lo revisado aquí
+  /// (esta pantalla se sustituye: al volver atrás no se regresa a ella).
+  void _continuarEnFormulario() {
+    if (!_validarImportes()) return;
+    final contactoConfirmado = buscarContactoSugerido(
+      widget.contactos,
+      _proveedor,
+    );
+    final documento = DocumentoAdjunto(
+      paginas: widget.paginas,
+      sugerencia: SugerenciaIA(
+        tipo: _tipo,
+        fecha: _fecha,
+        fechaVencimiento: _fechaVencimiento,
+        proveedor: _proveedor,
+        nifCif: _nifCtrl.text.trim().isEmpty ? null : _nifCtrl.text.trim(),
+        numeroReferencia: _numeroCtrl.text.trim().isEmpty
+            ? null
+            : _numeroCtrl.text.trim(),
+        importe: _importe,
+        baseImponible: importeDe(_baseCtrl.text),
+        impuestos: importeDe(_impuestosCtrl.text),
+        descripcionTrabajo: _descripcionCtrl.text.trim().isEmpty
+            ? null
+            : _descripcionCtrl.text.trim(),
+        garantiaTexto: _garantiaCtrl.text.trim().isEmpty
+            ? null
+            : _garantiaCtrl.text.trim(),
+        observaciones: _observacionesCtrl.text.trim().isEmpty
+            ? null
+            : _observacionesCtrl.text.trim(),
+        elementoSugerido: widget.sugerencia?.elementoSugerido,
+        elementoNuevo: widget.sugerencia?.elementoNuevo,
+        proveedorSugerido:
+            contactoConfirmado?.nombre ??
+            (_sugerenciaContactoResuelta
+                ? null
+                : widget.sugerencia?.proveedorSugerido),
+        confianza: widget.sugerencia?.confianza,
+        titulo: widget.sugerencia?.titulo,
+        garantiaMeses: widget.sugerencia?.garantiaMeses,
+        revisionMeses: widget.sugerencia?.revisionMeses,
+      ),
+      contactos: widget.contactos,
+      elementos: widget.elementos,
+      creadoPorIA: widget.sugerencia != null,
+      // Ya revisado aquí: sin «Revísalo» en el formulario.
+      marcarRevisar: false,
+      tipoRegistro: _tipoRegistro,
+    );
+    final elemento = _elementoElegido;
+    final Widget formulario;
+    if (_crearElementoNuevo || elemento == null) {
+      formulario = widget.construirFormularioElemento!(
+        documento,
+        widget.habitacionIdInicial,
+      );
+    } else {
+      formulario = widget.construirFormularioEvento!(documento, elemento);
+    }
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(builder: (_) => formulario),
+    );
+  }
 
   static const _valorCrearElemento = '__crear_elemento_nuevo__';
 
@@ -1416,14 +1457,7 @@ class _RevisionDocumentoScreenState extends State<RevisionDocumentoScreen> {
     setState(() => _sugerenciaContactoResuelta = true);
   }
 
-  static TipoRegistro _tipoRegistroPorDefecto(TipoDocumento? t) => switch (t) {
-    TipoDocumento.factura ||
-    TipoDocumento.presupuesto => TipoRegistro.reparacion,
-    _ => TipoRegistro.nota,
-  };
-
   String _nombreElementoParaRegistro() {
-    if (_crearElementoNuevo) return _nuevoElementoNombreCtrl.text.trim();
     for (final e in widget.elementos) {
       if (e.id == _elementoId) return e.nombre;
     }
@@ -1475,7 +1509,6 @@ class _RevisionDocumentoScreenState extends State<RevisionDocumentoScreen> {
     _descripcionCtrl.dispose();
     _garantiaCtrl.dispose();
     _observacionesCtrl.dispose();
-    _nuevoElementoNombreCtrl.dispose();
     super.dispose();
   }
 
@@ -1500,11 +1533,13 @@ class _RevisionDocumentoScreenState extends State<RevisionDocumentoScreen> {
 
   /// Se creará un evento nuevo al guardar (documento sin evento, pero con
   /// elemento): es cuando tiene sentido preguntar si ya está pagada.
-  bool get _creaEventoNuevo =>
-      _registroId == null && (_elementoId != null || _crearElementoNuevo);
+  bool get _creaEventoNuevo => _registroId == null && _elementoId != null;
 
+  /// Si sigue en el formulario del elemento o del evento, la pregunta se
+  /// hace allí.
   bool get _preguntarSiPagada =>
       _creaEventoNuevo &&
+      !_vaAFormulario &&
       (_tipo == TipoDocumento.factura ||
           _tipo == TipoDocumento.justificante) &&
       (_importe ?? 0) > 0;
@@ -1530,13 +1565,11 @@ class _RevisionDocumentoScreenState extends State<RevisionDocumentoScreen> {
 
   Future<void> _guardar({required bool comoBorrador}) async {
     if (_guardando) return;
-    if (!_validarImportes()) return;
-    // Con «crear elemento nuevo» abierto, hace falta el nombre (para no
-    // crear nada, «No crear, elegir uno que ya existe»).
-    if (_crearElementoNuevo && _nuevoElementoNombreCtrl.text.trim().isEmpty) {
-      setState(() => _mostrarErrorNombreElemento = true);
+    if (!comoBorrador && _vaAFormulario) {
+      _continuarEnFormulario();
       return;
     }
+    if (!_validarImportes()) return;
     // Avisos suaves (diseño 2026-12-22, sección 2.8): nunca bloquean, solo
     // dan la opción de corregir antes de guardar.
     if (!comoBorrador) {
@@ -1585,24 +1618,6 @@ class _RevisionDocumentoScreenState extends State<RevisionDocumentoScreen> {
             return;
           }
         }
-      }
-
-      if (_crearElementoNuevo &&
-          _nuevoElementoNombreCtrl.text.trim().isNotEmpty &&
-          widget.crearElementoNuevo != null) {
-        _elementoId = await widget.crearElementoNuevo!(
-          widget.casaId,
-          (
-            nombre: _nuevoElementoNombreCtrl.text.trim(),
-            habitacionId: _habitacionNuevoElemento,
-            coste: _importe,
-            fechaInstalacion: _fecha,
-            garantiaHasta: _fechaVencimiento,
-            profesionalNombre: _proveedor,
-          ),
-        );
-        // Ya existe: si algo falla después, el reintento no lo duplica.
-        _crearElementoNuevo = false;
       }
 
       final urls = <String>[];
@@ -1730,7 +1745,7 @@ class _RevisionDocumentoScreenState extends State<RevisionDocumentoScreen> {
             registroId!,
             Pago(
               id: '',
-              fecha: _fechaPagoFactura(_fecha),
+              fecha: fechaPagoFactura(_fecha),
               importe: _importe!,
               concepto: nombreTipoDocumento(_tipo),
               comprobante: urls.isEmpty ? null : urls.first,
@@ -1772,18 +1787,17 @@ class _RevisionDocumentoScreenState extends State<RevisionDocumentoScreen> {
     }
   }
 
-  /// Bloque «crear elemento nuevo»: de dónde sale el nombre, el nombre, la
-  /// habitación y la vuelta a elegir uno que ya existe.
+  /// Bloque «crear elemento nuevo»: de dónde sale el nombre y la vuelta a
+  /// elegir uno que ya existe. El nombre, la habitación y el resto se
+  /// completan en el formulario del elemento, al continuar.
   Widget _bloqueCrearElemento(BuildContext context) {
     final sugerido = _nombreElementoNuevoSugerido;
     final mensaje = sugerido != null
         ? 'La IA ha encontrado «$sugerido» en el documento y no está en tu '
-              'casa. Se creará como elemento nuevo con los datos de este '
-              'documento.'
-        : widget.paraCrearElemento && widget.sugerencia != null
-        ? textoSinAparatoEnDocumento
-        : 'Se creará un elemento nuevo con los datos de este documento.';
-    final cargarHabitaciones = widget.habitacionesDisponibles;
+              'casa. Al continuar, completarás el elemento nuevo con los '
+              'datos de este documento.'
+        : 'Al continuar, completarás el elemento nuevo con los datos de este '
+              'documento.';
     return Container(
       key: const ValueKey('revision-crear-elemento'),
       padding: const EdgeInsets.all(ReparaSpace.s3),
@@ -1813,89 +1827,10 @@ class _RevisionDocumentoScreenState extends State<RevisionDocumentoScreen> {
               ),
             ],
           ),
-          const SizedBox(height: ReparaSpace.s2),
-          TextField(
-            key: const ValueKey('revision-nombre-elemento'),
-            controller: _nuevoElementoNombreCtrl,
-            textCapitalization: TextCapitalization.sentences,
-            decoration: InputDecoration(
-              labelText: 'Nombre del elemento nuevo',
-              hintText: 'p. ej. Altavoz',
-              isDense: true,
-              errorText: _mostrarErrorNombreElemento
-                  ? 'Escribe el nombre del elemento.'
-                  : null,
-            ),
-            onChanged: (_) {
-              if (_mostrarErrorNombreElemento) {
-                setState(() => _mostrarErrorNombreElemento = false);
-              }
-            },
-          ),
-          if (cargarHabitaciones != null) ...[
-            const SizedBox(height: ReparaSpace.s3),
-            StreamBuilder<List<HabitacionResumen>>(
-              stream: cargarHabitaciones(widget.casaId),
-              builder: (context, snapshot) {
-                final creada = _habitacionCreada;
-                final habitaciones = [
-                  ...?snapshot.data,
-                  if (creada != null &&
-                      !(snapshot.data ?? const []).any((h) => h.id == creada.id))
-                    creada,
-                ];
-                // Mientras no ha llegado la habitación preseleccionada, se
-                // muestra «Sin habitación» sin perder la elección.
-                final existe = habitaciones.any(
-                  (h) => h.id == _habitacionNuevoElemento,
-                );
-                return DropdownButtonFormField<String?>(
-                  key: ValueKey(
-                    'revision-habitacion-$_reinicioSelectorHabitacion-'
-                    '${habitaciones.map((h) => h.id).join(',')}',
-                  ),
-                  initialValue: existe ? _habitacionNuevoElemento : null,
-                  isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Habitación',
-                    isDense: true,
-                  ),
-                  // Habitaciones que ya existen, «Sin habitación» y «+ Nueva
-                  // habitación» (CEO, 2026-12-30).
-                  items: [
-                    for (final h in habitaciones)
-                      DropdownMenuItem(
-                        value: h.id,
-                        child: Text(h.nombre, overflow: TextOverflow.ellipsis),
-                      ),
-                    const DropdownMenuItem(
-                      value: null,
-                      child: Text('Sin habitación'),
-                    ),
-                    if (widget.crearHabitacion != null)
-                      const DropdownMenuItem(
-                        value: valorNuevaHabitacion,
-                        child: Text(textoNuevaHabitacion),
-                      ),
-                  ],
-                  onChanged: (v) {
-                    if (v == valorNuevaHabitacion) {
-                      _nuevaHabitacion(habitaciones);
-                      return;
-                    }
-                    setState(() => _habitacionNuevoElemento = v);
-                  },
-                );
-              },
-            ),
-          ],
           Align(
             alignment: Alignment.centerLeft,
             child: TextButton(
-              onPressed: () => setState(() {
-                _crearElementoNuevo = false;
-                _mostrarErrorNombreElemento = false;
-              }),
+              onPressed: () => setState(() => _crearElementoNuevo = false),
               child: const Text('No crear, elegir uno que ya existe'),
             ),
           ),
@@ -2229,7 +2164,7 @@ class _RevisionDocumentoScreenState extends State<RevisionDocumentoScreen> {
                       ),
                       // Siempre disponible si se pueden crear elementos
                       // (CEO, 2026-12-30).
-                      if (widget.crearElementoNuevo != null)
+                      if (widget.construirFormularioElemento != null)
                         const DropdownMenuItem(
                           value: _valorCrearElemento,
                           child: Text('+ Crear elemento nuevo'),
@@ -2287,7 +2222,11 @@ class _RevisionDocumentoScreenState extends State<RevisionDocumentoScreen> {
                           color: Colors.white,
                         ),
                       )
-                    : const Text('Guardar en el historial'),
+                    : Text(
+                        _vaAFormulario
+                            ? 'Continuar'
+                            : 'Guardar en el historial',
+                      ),
               ),
             ),
             const SizedBox(height: ReparaSpace.s2),
@@ -2431,7 +2370,7 @@ Future<List<String>?> elegirYSubirArchivosAdjuntos(
 
 /// Fecha del pago de una factura ya pagada: la de la factura, pero nunca
 /// futura (el pago ya se hizo).
-DateTime _fechaPagoFactura(DateTime? fechaFactura) {
+DateTime fechaPagoFactura(DateTime? fechaFactura) {
   final ahora = DateTime.now();
   if (fechaFactura == null || fechaFactura.isAfter(ahora)) return ahora;
   return fechaFactura;

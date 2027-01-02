@@ -23,6 +23,7 @@ class AutocompletadoTexto extends StatelessWidget {
     required this.focusNode,
     required this.labelText,
     required this.sugerencias,
+    this.suffixIcon,
     super.key,
   });
 
@@ -33,6 +34,9 @@ class AutocompletadoTexto extends StatelessWidget {
   /// Ya en el orden en que deben mostrarse (más reciente primero) y sin
   /// duplicados -- ver [valoresRecientesSinDuplicados].
   final List<String> sugerencias;
+
+  /// Sufijo del campo (p. ej. la insignia «Revísalo», documento_adjunto.dart).
+  final Widget? suffixIcon;
 
   @override
   Widget build(BuildContext context) {
@@ -45,7 +49,10 @@ class AutocompletadoTexto extends StatelessWidget {
           TextField(
             controller: fieldController,
             focusNode: fieldFocusNode,
-            decoration: InputDecoration(labelText: labelText),
+            decoration: InputDecoration(
+              labelText: labelText,
+              suffixIcon: suffixIcon,
+            ),
           ),
       optionsViewBuilder: (context, onSelected, options) => Align(
         alignment: Alignment.topLeft,

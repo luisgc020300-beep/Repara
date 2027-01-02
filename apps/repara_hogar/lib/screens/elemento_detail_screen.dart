@@ -67,10 +67,8 @@ class ElementoDetailScreen extends StatelessWidget {
   /// Inicio (ver menu_anadir.dart), pero ya con este elemento fijado -- el
   /// CEO señaló que, estando ya dentro de un elemento, no había forma de
   /// escanear un documento para crear el evento, solo el formulario manual.
-  /// iniciarNuevoDocumento() ya sabía crear el "registro fundacional" de un
-  /// elemento concreto a partir de lo que extrae la IA (ver su propio
-  /// archivo, _crearRegistroNuevo) -- aquí solo se expone esa vía ya
-  /// existente, no se construye nada nuevo por debajo.
+  /// Desde 2027-01-02 las dos vías abren el mismo formulario de evento
+  /// (nuevo_registro_screen.dart): al escanear, relleno por la IA.
   Future<void> _mostrarMenuAnadirEvento(
     BuildContext context,
     Elemento elemento,
@@ -104,15 +102,23 @@ class ElementoDetailScreen extends StatelessWidget {
                     iconColor: ctx.colors.brand,
                     title: 'Escanear factura o documento',
                     subtitle: 'La IA rellena el evento por ti',
-                    onTap: () {
+                    // El mismo formulario que «Añadir evento a mano», relleno
+                    // por la IA y con el documento adjunto (CEO, 2027-01-02).
+                    onTap: () async {
                       Navigator.pop(ctx);
-                      iniciarNuevoDocumento(
+                      final documento = await escanearDocumentoParaFormulario(
                         context,
                         casaId: casa.id,
-                        elementoId: elemento.id,
                         cargarElementosDisponibles: _cargarElementosDisponibles,
-                        cargarProveedoresSugeridos: _cargarProveedoresSugeridos,
                         cargarContactosDisponibles: _cargarContactosDisponibles,
+                      );
+                      if (documento == null || !context.mounted) return;
+                      abrirNuevoRegistroScreen(
+                        context,
+                        casa: casa,
+                        elementoId: elemento.id,
+                        elementoNombre: elemento.nombre,
+                        documento: documento,
                       );
                     },
                   ),
@@ -1706,14 +1712,6 @@ Future<List<ElementoResumen>> _cargarElementosDisponibles(
 ) async {
   final elementos = await ElementoService.streamElementos(casaId).first;
   return elementos.map((e) => (id: e.id, nombre: e.nombre)).toList();
-}
-
-// Fase 1 de reutilización de datos (CEO, noviembre 2026): proveedores ya
-// usados en documentos anteriores de esta casa, para sugerirlos al escanear
-// o rellenar uno nuevo -- ver AutocompletadoTexto/sugerencias_recientes.dart.
-Future<List<String>> _cargarProveedoresSugeridos(String casaId) async {
-  final documentos = await DocumentoService.streamTodos(casaId).first;
-  return documentos.map((d) => d.proveedor).whereType<String>().toList();
 }
 
 // Integración de Contactos en el escaneo documental (CEO, noviembre 2026):
