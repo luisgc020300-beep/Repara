@@ -7,11 +7,11 @@
 // Diciembre 2026 (CEO, 2026-12-21): el trabajo con profesional pasa a la
 // ficha visual de su demo. Desde el 2026-12-30 (diseño de Gemini aprobado
 // por el CEO) sin pestañas: cifras, «Qué toca ahora» y cajas que abren
-// cada una su pantalla (ver _CuerpoConProfesional).
-// Un registro con profesional (esConProfesional) despliega presupuesto/
-// pagos/cambios/invitación; uno simple (una compra, una nota) solo muestra
-// sus datos con editar/eliminar, con la misma cabecera para que se sienta
-// el mismo producto.
+// cada una su pantalla (ver _CuerpoFicha).
+// Desde el 2027-01-02 (CEO y su padre) un evento SIN profesional de Repara
+// (una compra, una avería que arregló alguien sin la app...) usa la misma
+// pantalla y las mismas cajas: solo cambia quién añade cada cosa (ver
+// _CuerpoFicha). Se acabaron el stepper y «Acciones rápidas».
 import 'dart:async';
 
 import 'package:cloud_functions/cloud_functions.dart';
@@ -59,7 +59,7 @@ import '../widgets/historial_timeline.dart';
 import 'package:repara_ui/ios_list.dart';
 import 'package:repara_ui/pagos_section.dart';
 import 'cercanos_screen.dart';
-import 'contacto_acciones.dart';
+import 'cita_propia_sheet.dart';
 import 'editar_registro_sheet.dart';
 import 'elemento_detail_screen.dart';
 import 'nuevo_registro_screen.dart';
@@ -71,8 +71,6 @@ import 'registro_pro/fotos_portada_sheet.dart';
 import 'registro_simple/registro_cabecera.dart';
 import 'package:repara_ui/informe_trabajo_datos.dart';
 import 'package:repara_ui/registro_resumen_pdf.dart';
-import 'registro_simple/registro_simple_acciones.dart';
-import 'registro_simple/registro_simple_progreso.dart';
 
 String _formatoImporte(double v) => v.euros;
 
@@ -480,61 +478,24 @@ class RegistroDetailScreen extends StatelessWidget {
           );
         }
         final menu = _menu(context, registro);
-        // Trabajo con profesional (rediseño visual, CEO 2026-12-21): sin
-        // AppBar propia -- la cabecera con la foto de la vivienda (con atrás,
-        // vivienda y este mismo menú) vive dentro del scroll del cuerpo y se
-        // queda fijada como barra al hacer scroll.
-        if (registro.esConProfesional) {
-          return Scaffold(
-            backgroundColor: context.colors.background,
-            body: _CuerpoConProfesional(
-              casa: casa,
-              elementoId: elementoId,
-              registro: registro,
-              menu: menu,
-              onFinalizar: () => _finalizar(context, registro),
-              onConfirmarFinalizacion: () =>
-                  _confirmarFinalizacion(context, registro),
-              onRechazarFinalizacion: () =>
-                  _rechazarFinalizacion(context, registro),
-              onCompartirResumen: (pagado) =>
-                  _compartirResumen(context, registro, pagado),
-            ),
-          );
-        }
+        // Con o sin profesional, la misma ficha (CEO, 2026-12-21 y
+        // 2027-01-02): sin AppBar propia -- la cabecera con la foto de la
+        // vivienda (con atrás, vivienda y este mismo menú) vive dentro del
+        // scroll del cuerpo y se queda fijada como barra al hacer scroll.
         return Scaffold(
           backgroundColor: context.colors.background,
-          appBar: AppBar(
-            title: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(
-                  Icons.home_outlined,
-                  size: 14,
-                  color: Colors.white70,
-                ),
-                const SizedBox(width: 6),
-                Flexible(
-                  child: Text(
-                    casa.nombre,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                      fontWeight: FontWeight.w600,
-                      color: Colors.white,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            actions: [menu],
-          ),
-          body: _CuerpoSimple(
+          body: _CuerpoFicha(
             casa: casa,
             elementoId: elementoId,
             registro: registro,
+            menu: menu,
+            onFinalizar: () => _finalizar(context, registro),
+            onConfirmarFinalizacion: () =>
+                _confirmarFinalizacion(context, registro),
+            onRechazarFinalizacion: () =>
+                _rechazarFinalizacion(context, registro),
             onCompartirResumen: (pagado) =>
                 _compartirResumen(context, registro, pagado),
-            onFinalizar: () => _finalizar(context, registro),
           ),
         );
       },
@@ -542,160 +503,25 @@ class RegistroDetailScreen extends StatelessWidget {
   }
 }
 
-/// Tarjeta económica de 3 columnas (presupuesto/pagado/saldo o completado) --
-/// combina la composición de la referencia visual con el tratamiento de
-/// importes de pago_detail_screen.dart. Recibe [pagado] ya calculado por el
-/// padre (un único `StreamBuilder<List<Pago>>` compartido con la pestaña de
-/// Pagos -- nunca una segunda suscripción a la misma colección).
-class _TarjetaEconomica extends StatelessWidget {
-  const _TarjetaEconomica({
-    required this.presupuesto,
-    required this.pagado,
-    this.etiquetaTotal = 'Presupuesto',
-    super.key,
-  });
-
-  final double presupuesto;
-  final double pagado;
-  // "Coste" en un registro simple, "Presupuesto" en uno con profesional --
-  // mismo número al fin y al cabo (lo que hay que cubrir), solo cambia
-  // cómo se llama (CEO, octubre 2026: pidió la misma barra de progreso
-  // para los registros simples con pago pendiente).
-  final String etiquetaTotal;
-
-  @override
-  Widget build(BuildContext context) {
-    final saldo = (presupuesto - pagado).clamp(0, double.infinity).toDouble();
-    final completo = pagado >= presupuesto;
-    final porcentaje = presupuesto <= 0
-        ? 0.0
-        : (pagado / presupuesto).clamp(0, 1).toDouble();
-
-    // Caja más "estado de cuenta" que "tarjeta de stat" (CEO, octubre
-    // 2026): importes a 15px en vez de los 17/32px de ReparaText.amount
-    // (ese token se reutiliza en toda la app -- presupuestos, pagos,
-    // documentos -- así que se ajusta solo aquí, por composición, en vez
-    // de tocar el token global), caja más baja y alargada, y un fondo
-    // sutilmente distinto al resto de la pantalla en vez de un simple
-    // borde, para que lea como un resumen y no como un stat card suelto.
-    TextStyle importeStyle({Color? color}) => ReparaText.amount(
-      context,
-    ).copyWith(fontSize: 15, fontWeight: FontWeight.w700, color: color);
-
-    Widget etiqueta(String texto) => Text(
-      texto.toUpperCase(),
-      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-        color: context.colors.inkMuted,
-        fontSize: 9.5,
-        letterSpacing: 0.8,
-      ),
-    );
-
-    Widget columna(String texto, Widget valor) => Expanded(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [etiqueta(texto), const SizedBox(height: 5), valor],
-      ),
-    );
-
-    Widget divisor() => Container(
-      width: 1,
-      height: 24,
-      margin: const EdgeInsets.symmetric(horizontal: 14),
-      color: context.colors.border.withValues(alpha: 0.6),
-    );
-
-    return Container(
-      margin: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
-      decoration: BoxDecoration(
-        color: context.colors.surfaceSunken.withValues(alpha: 0.5),
-        borderRadius: BorderRadius.circular(ReparaRadius.md),
-        border: Border.all(color: context.colors.border.withValues(alpha: 0.7)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              columna(
-                etiquetaTotal,
-                ReparaText.amountFit(
-                  '${_formatoImporte(presupuesto)} €',
-                  style: importeStyle(),
-                ),
-              ),
-              divisor(),
-              columna(
-                'Pagado',
-                ReparaText.amountFit(
-                  '${_formatoImporte(pagado)} €',
-                  style: importeStyle(color: context.colors.successText),
-                ),
-              ),
-              divisor(),
-              completo
-                  ? columna(
-                      'Estado',
-                      Row(
-                        children: [
-                          Icon(
-                            Icons.check_circle,
-                            size: 14,
-                            color: context.colors.success,
-                          ),
-                          const SizedBox(width: 4),
-                          Flexible(
-                            child: Text(
-                              'Completado',
-                              style: importeStyle(
-                                color: context.colors.successText,
-                              ),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                    )
-                  : columna(
-                      'Saldo',
-                      ReparaText.amountFit(
-                        '${_formatoImporte(saldo)} €',
-                        style: importeStyle(),
-                      ),
-                    ),
-            ],
-          ),
-          if (!completo) ...[
-            const SizedBox(height: 12),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(6),
-              child: LinearProgressIndicator(
-                value: porcentaje,
-                minHeight: 5,
-                backgroundColor: context.colors.surfaceSunken,
-                color: context.colors.brand,
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-/// Trabajo con profesional: pantalla principal nueva (diseño de Gemini
-/// aprobado por el CEO, 2026-12-30). De arriba abajo: foto real del trabajo
-/// (más baja), bloque de título con el estado encima, tres cifras (solo con
-/// presupuesto aceptado), «Qué toca ahora» con una sola acción, cinco cajas
-/// que abren cada una su pantalla (Información general, Presupuestos,
-/// Pagos, Citas, Documentos), Finalizar / Compartir / Descargar PDF y el
-/// botón fijo «Añadir pago, documento o foto». Sin pestañas. Mismas
-/// consultas y mismas acciones que antes; las piezas comunes están en
+/// La ficha de un trabajo o evento, con o sin profesional (diseño de
+/// Gemini aprobado por el CEO, 2026-12-30; el mismo para el evento sin
+/// profesional desde el 2027-01-02). De arriba abajo: la cabecera con foto,
+/// las cifras, «Qué toca ahora» con una sola acción, seis cajas que abren
+/// cada una su pantalla (Información general, Presupuestos, Pagos, Citas,
+/// Facturas, Documentos), Finalizar / Compartir / Descargar PDF y el botón
+/// fijo «Añadir pago, documento o foto». Las piezas comunes están en
 /// repara_ui (ficha_trabajo/ficha_trabajo_principal.dart).
-class _CuerpoConProfesional extends StatefulWidget {
-  const _CuerpoConProfesional({
+///
+/// Dos modos según haya un profesional de Repara conectado
+/// (profesionalUid):
+/// - con él: el profesional manda presupuestos, cambios y citas; el
+///   propietario los revisa y apunta pagos, facturas y documentos suyos
+///   (decisión del 2026-12-22).
+/// - sin él (evento simple o profesional que no usa la app): el
+///   propietario lo apunta todo, incluidas sus propias citas; las cifras
+///   usan el coste si no hay presupuesto.
+class _CuerpoFicha extends StatefulWidget {
+  const _CuerpoFicha({
     required this.casa,
     required this.elementoId,
     required this.registro,
@@ -716,10 +542,10 @@ class _CuerpoConProfesional extends StatefulWidget {
   final void Function(double? pagado) onCompartirResumen;
 
   @override
-  State<_CuerpoConProfesional> createState() => _CuerpoConProfesionalState();
+  State<_CuerpoFicha> createState() => _CuerpoFichaState();
 }
 
-class _CuerpoConProfesionalState extends State<_CuerpoConProfesional> {
+class _CuerpoFichaState extends State<_CuerpoFicha> {
   // "Descargar PDF" junto a "Compartir resumen" (CEO, octubre 2026) --
   // mismo RegistroResumenPdf que ya usaba el registro simple, aquí con los
   // pagos/totalPagado que ya calcula este cuerpo para las cifras.
@@ -762,11 +588,20 @@ class _CuerpoConProfesionalState extends State<_CuerpoConProfesional> {
     _citasStream = _streamCitas();
   }
 
-  /// Cita vive bajo profesionales/{uid}/citas: sin un único profesional
-  /// conectado no hay agenda que consultar.
+  /// Sin profesional de Repara no hay nadie que proponga citas.
+  bool get _sinProfesional => widget.registro.profesionalUid == null;
+
+  /// Con profesional, las que comparte de su agenda
+  /// (profesionales/{uid}/citas); sin él, las que apunta el propietario
+  /// (casas/{casaId}/citas, CEO 2027-01-02).
   Stream<List<Cita>> _streamCitas() {
     final uid = widget.registro.profesionalUid;
-    if (uid == null) return Stream.value(const <Cita>[]);
+    if (uid == null) {
+      return CitaService.streamCitasPropias(
+        casaId: widget.casa.id,
+        registroId: widget.registro.id,
+      );
+    }
     return CitaService.streamCitasCompartidas(
       profesionalUid: uid,
       casaId: widget.casa.id,
@@ -781,7 +616,7 @@ class _CuerpoConProfesionalState extends State<_CuerpoConProfesional> {
   }
 
   @override
-  void didUpdateWidget(covariant _CuerpoConProfesional oldWidget) {
+  void didUpdateWidget(covariant _CuerpoFicha oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.casa.id != widget.casa.id ||
         oldWidget.elementoId != widget.elementoId ||
@@ -877,9 +712,11 @@ class _CuerpoConProfesionalState extends State<_CuerpoConProfesional> {
           onAnadirFotos: () => _anadir(DestinoAnadir.foto, const []),
         );
       case SeccionFichaTrabajo.presupuestos:
-        // Presupuestos y cambios juntos, lo pendiente primero; el
-        // propietario no añade nada aquí, solo revisa (parte B, CEO
-        // 2026-12-30).
+        // Presupuestos y cambios juntos, lo pendiente primero (parte B, CEO
+        // 2026-12-30). Con profesional el propietario solo revisa; sin él
+        // sube el presupuesto que le mandaron (CEO, 2027-01-02). Debajo,
+        // los presupuestos en documento (nunca repetidos en Documentos).
+        final sinProfesional = registro.profesionalUid == null;
         return SeccionPresupuestosFicha(
           key: const ValueKey('hogar-presupuestos'),
           rol: RolEnTrabajo.propietario,
@@ -888,6 +725,23 @@ class _CuerpoConProfesionalState extends State<_CuerpoConProfesional> {
           registro: registro,
           casaNombre: casa.nombre,
           verificarAcceso: verificarAccesoDocumento,
+          textoVacio: sinProfesional ? null : 'Sin presupuestos todavía.',
+          acciones: [
+            if (sinProfesional)
+              BotonAnadirSeccion(
+                texto: textoAnadirSeccion(
+                  SeccionFichaTrabajo.presupuestos,
+                  RolEnTrabajo.propietario,
+                  sinProfesional: true,
+                )!,
+                onPressed: () => _anadir(DestinoAnadir.presupuesto, const []),
+              ),
+          ],
+          debajo: _PresupuestosEnDocumento(
+            casa: casa,
+            registro: registro,
+            mostrarVacio: sinProfesional,
+          ),
         );
       case SeccionFichaTrabajo.pagos:
         // Cabecera y «+ Añadir pago» comunes a todas las cajas (CEO,
@@ -929,9 +783,39 @@ class _CuerpoConProfesionalState extends State<_CuerpoConProfesional> {
               verificarAcceso: verificarAccesoDocumento,
               mostrarCabecera: false,
             ),
+            // Pago a plazos (CEO, octubre 2026): antes en el cuerpo del
+            // evento simple, ahora con sus pagos.
+            if (registro.plazoFrecuenciaMeses != null &&
+                registro.plazoImporte != null)
+              StreamBuilder<List<Pago>>(
+                key: const ValueKey('hogar-plan-pagos'),
+                stream: PagoService.streamPagos(
+                  casa.id,
+                  elementoId,
+                  registro.id,
+                ),
+                builder: (context, snap) => Padding(
+                  padding: const EdgeInsets.only(top: 20),
+                  child: _PlanDePagos(
+                    registro: registro,
+                    pagos: snap.data ?? const <Pago>[],
+                  ),
+                ),
+              ),
           ],
         );
       case SeccionFichaTrabajo.citas:
+        // Con profesional, las que él propone; sin él, las que apunta el
+        // propietario (CEO, 2027-01-02).
+        if (registro.profesionalUid == null) {
+          return _CitasPropias(
+            key: const ValueKey('hogar-citas-propias'),
+            casa: casa,
+            elementoId: elementoId,
+            registro: registro,
+            onAnadir: () => _anadir(DestinoAnadir.cita, const []),
+          );
+        }
         return SeccionCitasFicha(
           key: const ValueKey('hogar-citas'),
           rol: RolEnTrabajo.propietario,
@@ -1134,9 +1018,31 @@ class _CuerpoConProfesionalState extends State<_CuerpoConProfesional> {
           );
         }
       case DestinoAnadir.presupuesto:
+        // Solo sin profesional: el presupuesto que le mandaron por WhatsApp
+        // (con profesional los emite él, decisión del 2026-12-22).
+        if (registro.profesionalUid != null) return;
+        unawaited(
+          documentoEnTrabajoHogar(
+            context,
+            casaId: casa.id,
+            elementoId: elementoId,
+            registro: registro,
+            tipoInicial: TipoDocumento.presupuesto,
+          ),
+        );
       case DestinoAnadir.cita:
-        // Solo Pro: en Hogar no hay botón que lleve aquí.
-        break;
+        // Solo sin profesional: su propia cita (CEO, 2027-01-02). Con
+        // profesional de Repara, las citas las propone él.
+        if (registro.profesionalUid != null) return;
+        unawaited(
+          mostrarCitaPropiaSheet(
+            context,
+            casaId: casa.id,
+            elementoId: elementoId,
+            registroId: registro.id,
+            registroTitulo: registro.titulo,
+          ),
+        );
     }
   }
 
@@ -1207,14 +1113,24 @@ class _CuerpoConProfesionalState extends State<_CuerpoConProfesional> {
     final registro = widget.registro;
     final totalPagado = pagos.fold<double>(0, (acc, p) => acc + p.importe);
     final profesional = nombreProfesionalFicha(registro);
-    final queToca = calcularQueTocaAhora(
-      rol: RolEnTrabajo.propietario,
-      registro: registro,
-      presupuestos: presupuestos,
-      cambios: cambios,
-      citas: citas,
-      pagado: totalPagado,
-    );
+    final sinProfesional = _sinProfesional;
+    final facturas = facturasFicha(documentos);
+    final cifras = cifrasFichaHogar(registro);
+    final queToca = sinProfesional
+        ? calcularQueTocaAhoraSinProfesional(
+            registro: registro,
+            citas: citas,
+            pagado: totalPagado,
+            facturas: facturas,
+          )
+        : calcularQueTocaAhora(
+            rol: RolEnTrabajo.propietario,
+            registro: registro,
+            presupuestos: presupuestos,
+            cambios: cambios,
+            citas: citas,
+            pagado: totalPagado,
+          );
     // Con el teclado abierto (p. ej. el formulario de invitar) el botón
     // fijo solo quitaría sitio.
     final tecladoAbierto = MediaQuery.viewInsetsOf(context).bottom > 0;
@@ -1276,24 +1192,32 @@ class _CuerpoConProfesionalState extends State<_CuerpoConProfesional> {
                     // solo queda si la tarjeta no lo cubre.
                     if (registro.estado == EstadoRegistro.pendientePago &&
                         queToca.accion != AccionQueToca.apuntarPago)
-                      const Padding(
-                        key: ValueKey('aviso-pendiente-pago'),
-                        padding: EdgeInsets.only(bottom: 16),
+                      Padding(
+                        key: const ValueKey('aviso-pendiente-pago'),
+                        padding: const EdgeInsets.only(bottom: 16),
                         child: AvisoRegistro(
-                          mensaje:
-                              'El trabajo está hecho, pero todavía queda por pagar. '
-                              'Apunta el pago en Pagos para cerrarlo.',
+                          mensaje: sinProfesional
+                              ? 'Ya está hecho, pero todavía queda por pagar. '
+                                    'Apunta el pago en Pagos para cerrarlo.'
+                              : 'El trabajo está hecho, pero todavía queda por pagar. '
+                                    'Apunta el pago en Pagos para cerrarlo.',
                         ),
                       ),
-                    CifrasFichaTrabajo(
-                      rol: RolEnTrabajo.propietario,
-                      presupuesto: registro.presupuesto,
-                      pagado: totalPagado,
-                      presupuestoPorAceptar: presupuestoPorResponder(
-                        presupuestos,
-                      )?.total,
-                    ),
-                    const SizedBox(height: 16),
+                    // Sin profesional y sin coste no hay nada que contar:
+                    // sin tarjeta (CEO, 2027-01-02).
+                    if (cifras.total != null || cifras.linea) ...[
+                      CifrasFichaTrabajo(
+                        key: const ValueKey('ficha-cifras'),
+                        rol: RolEnTrabajo.propietario,
+                        presupuesto: cifras.total,
+                        etiquetaTotal: cifras.etiqueta,
+                        pagado: totalPagado,
+                        presupuestoPorAceptar: presupuestoPorResponder(
+                          presupuestos,
+                        )?.total,
+                      ),
+                      const SizedBox(height: 16),
+                    ],
                     TarjetaQueTocaAhora(
                       queToca: queToca,
                       onAccion: (a) =>
@@ -1308,21 +1232,23 @@ class _CuerpoConProfesionalState extends State<_CuerpoConProfesional> {
                               profesional: profesional,
                               habitacion: habitacion,
                             ),
-                        SeccionFichaTrabajo.presupuestos: resumenPresupuestos(
-                          rol: RolEnTrabajo.propietario,
-                          registro: registro,
-                          presupuestos: presupuestos,
-                          cambios: cambios,
-                        ),
+                        SeccionFichaTrabajo.presupuestos: sinProfesional
+                            ? resumenPresupuestosDocumento(
+                                presupuestosDocumentoFicha(documentos),
+                              )
+                            : resumenPresupuestos(
+                                rol: RolEnTrabajo.propietario,
+                                registro: registro,
+                                presupuestos: presupuestos,
+                                cambios: cambios,
+                              ),
                         SeccionFichaTrabajo.pagos: resumenPagos(
                           rol: RolEnTrabajo.propietario,
-                          presupuesto: registro.presupuesto,
+                          presupuesto: cifras.total,
                           pagado: totalPagado,
                         ),
                         SeccionFichaTrabajo.citas: resumenCitas(citas),
-                        SeccionFichaTrabajo.facturas: resumenFacturas(
-                          facturasFicha(documentos),
-                        ),
+                        SeccionFichaTrabajo.facturas: resumenFacturas(facturas),
                         SeccionFichaTrabajo.documentos: resumenDocumentos(
                           documentosRestoFicha(documentos).length,
                         ),
@@ -1358,6 +1284,22 @@ class _CuerpoConProfesionalState extends State<_CuerpoConProfesional> {
       ],
     );
   }
+}
+
+/// Cifras de la ficha en Hogar. Con profesional de Repara, el presupuesto
+/// aceptado (o la línea «Sin presupuesto todavía»). Sin él (CEO,
+/// 2027-01-02): el presupuesto si lo hay; si no, el coste que apuntó el
+/// propietario («Coste / Pagado / Pendiente»); sin coste, nada — salvo en
+/// un trabajo con profesional que no usa la app, que sigue con la línea.
+({double? total, String etiqueta, bool linea}) cifrasFichaHogar(Registro r) {
+  if (r.profesionalUid != null || r.presupuesto != null) {
+    return (total: r.presupuesto, etiqueta: 'Presupuesto', linea: true);
+  }
+  final coste = r.coste;
+  if (coste != null && coste > 0) {
+    return (total: coste, etiqueta: 'Coste', linea: false);
+  }
+  return (total: null, etiqueta: 'Coste', linea: r.esConProfesional);
 }
 
 /// Lo que ofrece el botón fijo «Añadir pago, documento o foto», en orden.
@@ -1495,7 +1437,7 @@ class _InformacionGeneralState extends State<_InformacionGeneral> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // (1) Profesional.
+        // (1) Quién lo hizo: igual con y sin profesional (CEO, 2027-01-02).
         const TituloBloqueFicha('Profesional'),
         if (registro.profesionalUid != null)
           _BloqueProfesionalHogar(
@@ -1506,21 +1448,25 @@ class _InformacionGeneralState extends State<_InformacionGeneral> {
           )
         else ...[
           if (contactosPro.isNotEmpty) ...[
-            _SeccionProfesionales(
-              key: const ValueKey('resumen-profesionales'),
-              lista: contactosPro,
-              mostrarTitulo: false,
+            _BloqueContactoSinProfesional(
+              key: const ValueKey('info-contacto'),
+              registro: registro,
             ),
             const SizedBox(height: 12),
           ],
           // Con el trabajo pendiente de pago, terminado o archivado el
           // profesional ya no podría aceptar (QA 2027-01-01, MB-13).
           if (admiteCambiosDeDinero(registro.estado))
-            _SeccionInvitarProfesional(
-              key: const ValueKey('resumen-invitar-profesional'),
+            _TarjetaInvitarProfesional(
+              key: const ValueKey('info-invitar-profesional'),
               casa: casa,
               elementoId: elementoId,
               registro: registro,
+            )
+          else if (contactosPro.isEmpty)
+            Text(
+              'Sin profesional apuntado.',
+              style: Theme.of(context).textTheme.bodySmall,
             ),
         ],
         // (2) El trabajo.
@@ -1528,7 +1474,9 @@ class _InformacionGeneralState extends State<_InformacionGeneral> {
         // Con profesional conectado el estado lo marcan los hechos
         // (diseño 2026-12-22): el desplegable solo queda mientras no lo
         // está, y nunca con un estado al que solo se llega con «Finalizar».
+        // En un evento simple tampoco: se cierra con «Finalizar».
         if (!_estadoControlado(registro.estado) &&
+            registro.esConProfesional &&
             registro.profesionalUid == null) ...[
           DropdownButtonFormField<EstadoRegistro>(
             key: const ValueKey('actividad-estado'),
@@ -2349,450 +2297,274 @@ class ListaDocumentosTrabajoHogar extends StatelessWidget {
   }
 }
 
-/// Cuerpo de un registro simple (sin profesional): misma cabecera que el
-/// cuerpo con profesional, sin pestañas ni tarjeta económica de 3 columnas
-/// -- no hay presupuesto, cambios de alcance ni pagos que mostrar aquí.
-class _CuerpoSimple extends StatelessWidget {
-  const _CuerpoSimple({
+/// Presupuestos en documento del trabajo, bajo la lista de presupuestos
+/// (CEO, 2027-01-02): sin profesional, los que sube el propietario; con él,
+/// alguno que el profesional subió como documento sin enviarlo como
+/// presupuesto. Nunca se repiten en Documentos.
+class _PresupuestosEnDocumento extends StatelessWidget {
+  const _PresupuestosEnDocumento({
     required this.casa,
-    required this.elementoId,
     required this.registro,
-    required this.onCompartirResumen,
-    required this.onFinalizar,
+    required this.mostrarVacio,
   });
 
   final Casa casa;
-  final String elementoId;
   final Registro registro;
-  final void Function(double? pagado) onCompartirResumen;
-  // "Marcar como realizado" (CEO, noviembre 2026: "a veces el trabajo no
-  // está hecho al registrarlo") -- solo se usa cuando estado == enCurso;
-  // reutiliza _finalizar/finalizarTrabajoPropietario tal cual, que ya era
-  // genérico (nunca comprobaba esConProfesional) y ya decide terminado vs.
-  // pendientePago según si el coste está cubierto por los pagos.
-  final VoidCallback onFinalizar;
+
+  /// Sin profesional: dice «Sin presupuestos todavía.» si no hay ninguno.
+  final bool mostrarVacio;
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<Elemento?>(
-      stream: ElementoService.streamElemento(casa.id, elementoId),
-      builder: (context, elementoSnap) {
-        return StreamBuilder<List<Pago>>(
-          // Un único stream de pagos para toda esta pantalla (igual que
-          // _CuerpoConProfesional) -- alimenta la barra de progreso de
-          // abajo y el "próximo pago estimado" del plan a plazos; la
-          // pestaña Pagos (PagosSection) mantiene su propia suscripción
-          // porque es un widget reutilizable independiente (igual que en
-          // el lado con profesional).
-          stream: PagoService.streamPagos(casa.id, elementoId, registro.id),
-          builder: (context, pagosSnap) {
-            final pagos = pagosSnap.data ?? const <Pago>[];
-            final totalPagado = pagos.fold<double>(
-              0,
-              (acc, p) => acc + p.importe,
-            );
-            final coste = registro.coste;
-            return ListView(
-              padding: EdgeInsets.zero,
-              children: [
-                RegistroCabecera(
-                  casa: casa,
-                  elementoId: elementoId,
-                  registro: registro,
-                  elemento: elementoSnap.data,
-                ),
-                RegistroSimpleProgreso(registro: registro),
-                if (registro.estado == EstadoRegistro.enCurso)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-                    child: AvisoRegistro(
-                      mensaje: 'Todavía no se ha realizado este evento.',
-                      acciones: SizedBox(
-                        width: double.infinity,
-                        child: FilledButton(
-                          onPressed: onFinalizar,
-                          child: const Text('Marcar como realizado'),
-                        ),
-                      ),
-                    ),
-                  )
-                else if (registro.estado == EstadoRegistro.pendientePago)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-                    child: AvisoRegistro(
-                      mensaje:
-                          'Ya está hecho, pero todavía queda por pagar. '
-                          'Apunta el pago más abajo para cerrarlo.',
-                    ),
-                  ),
-                Padding(
-                  key: const ValueKey('simple-cuerpo'),
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (registro.descripcion != null) ...[
-                        Text(
-                          key: const ValueKey('simple-descripcion'),
-                          registro.descripcion!,
-                          style: Theme.of(context).textTheme.bodyLarge,
-                        ),
-                        const SizedBox(height: 16),
-                      ],
-                      // Barra de progreso de cobro (CEO, octubre 2026),
-                      // igual que ya existía para un registro con
-                      // profesional (_TarjetaEconomica/presupuesto) --
-                      // "Coste" en vez de "Presupuesto" es la única
-                      // diferencia real.
-                      // Keys explícitas de aquí en adelante -- mismo
-                      // motivo que en _ResumenTab/_CuerpoConProfesional:
-                      // `coste`/`listaProfesionales` pueden pasar de
-                      // ausentes a presentes mientras la pantalla está
-                      // abierta, y sin clave eso desplazaría y podría
-                      // romper el StreamBuilder de Documentos y
-                      // PagosSection de más abajo.
-                      if (coste != null && coste > 0) ...[
-                        _TarjetaEconomica(
-                          key: const ValueKey('simple-tarjeta-economica'),
-                          presupuesto: coste,
-                          pagado: totalPagado,
-                          etiquetaTotal: 'Coste',
-                        ),
-                        const SizedBox(height: 20),
-                      ],
-                      if (registro.listaProfesionales.isNotEmpty) ...[
-                        _SeccionProfesionales(
-                          key: const ValueKey('simple-profesionales'),
-                          lista: registro.listaProfesionales,
-                        ),
-                        const SizedBox(height: 20),
-                      ],
-                      // 3 categorías en vez de "Pagos"/"Documentos" sueltos
-                      // (CEO, noviembre 2026): Presupuestos y Facturas/Notas
-                      // son la misma colección de Documentos de siempre,
-                      // separada por su campo `tipo` -- un presupuesto que
-                      // te ha dado un profesional ajeno a la app entra aquí
-                      // igual, a mano o escaneado, nunca solo por invitación
-                      // real (eso sigue siendo exclusivo del registro CON
-                      // profesional, ver presupuestos_section.dart).
-                      StreamBuilder<List<Documento>>(
-                        key: const ValueKey('simple-documentos'),
-                        stream: DocumentoService.streamDocumentos(
-                          casa.id,
-                          registroId: registro.id,
-                        ),
-                        builder: (context, snapshot) {
-                          final documentos =
-                              snapshot.data ?? const <Documento>[];
-                          final presupuestos = documentos
-                              .where((d) => d.tipo == TipoDocumento.presupuesto)
-                              .toList();
-                          final facturasNotas = documentos
-                              .where((d) => d.tipo != TipoDocumento.presupuesto)
-                              .toList();
-                          return Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              _SeccionCategoriaDocumentos(
-                                casaId: casa.id,
-                                titulo: 'Presupuestos',
-                                documentos: presupuestos,
-                                emptyMensaje: 'Sin presupuestos todavía.',
-                                onAnadir: () => elegirFormaDeAnadirDocumento(
-                                  context,
-                                  casaId: casa.id,
-                                  elementoId: elementoId,
-                                  registroId: registro.id,
-                                  tipoInicial: TipoDocumento.presupuesto,
-                                  cargarElementosDisponibles:
-                                      _cargarElementosDisponibles,
-                                  cargarProveedoresSugeridos:
-                                      _cargarProveedoresSugeridos,
-                                  cargarContactosDisponibles:
-                                      _cargarContactosDisponibles,
-                                ),
-                              ),
-                              const SizedBox(height: 20),
-                              _SeccionCategoriaDocumentos(
-                                casaId: casa.id,
-                                titulo: 'Facturas/Notas',
-                                documentos: facturasNotas,
-                                emptyMensaje: 'Sin facturas ni notas todavía.',
-                                onAnadir: () => elegirFormaDeAnadirDocumento(
-                                  context,
-                                  casaId: casa.id,
-                                  elementoId: elementoId,
-                                  registroId: registro.id,
-                                  tipoInicial: TipoDocumento.factura,
-                                  cargarElementosDisponibles:
-                                      _cargarElementosDisponibles,
-                                  cargarProveedoresSugeridos:
-                                      _cargarProveedoresSugeridos,
-                                  cargarContactosDisponibles:
-                                      _cargarContactosDisponibles,
-                                ),
-                              ),
-                            ],
-                          );
-                        },
-                      ),
-                      const SizedBox(height: 20),
-                      // Un registro simple no tiene presupuesto formal
-                      // (nunca se fija en esta vía, ver nuevo_registro_
-                      // screen.dart/nuevo_elemento_screen.dart) -- el nuevo
-                      // apartado "Presupuestos" de arriba es solo Documentos
-                      // de ese tipo, así que PagosSection sigue recibiendo
-                      // presupuesto: null -- ya está preparada para eso (ver
-                      // pago_detail_screen.dart: el tope contra el
-                      // presupuesto solo se aplica si no es null), igual
-                      // que registrarPago en servidor. No hace falta ningún
-                      // cambio de Cloud Function ni de reglas:
-                      // registrarPago ya nunca ha exigido esConProfesional,
-                      // solo lo usaba quien construía la pantalla.
-                      PagosSection(
-                        key: const ValueKey('simple-pagos'),
-                        casaId: casa.id,
-                        elementoId: elementoId,
-                        registroId: registro.id,
-                        registroTitulo: registro.titulo,
-                        presupuesto: null,
-                        rol: RolEnTrabajo.propietario,
-                        verificarAcceso: verificarAccesoDocumento,
-                        onAnadirPago: elegirFormaDeAnadirPago,
-                      ),
-                      if (registro.plazoFrecuenciaMeses != null) ...[
-                        const SizedBox(height: 20),
-                        _PlanDePagos(registro: registro, pagos: pagos),
-                      ],
-                      const SizedBox(height: 24),
-                      // Acciones rápidas antes del historial (CEO, octubre
-                      // 2026): solo compartir/exportar -- "Añadir pago" y
-                      // "Añadir"/"Escanear" ya tienen su propio botón en las
-                      // cabeceras de arriba, repetirlos aquí era la misma
-                      // acción dos veces.
-                      RegistroSimpleAcciones(
-                        casa: casa,
-                        elementoId: elementoId,
-                        registro: registro,
-                        pagos: pagos,
-                        totalPagado: totalPagado,
-                        onCompartir: () => onCompartirResumen(totalPagado),
-                      ),
-                      const SizedBox(height: 20),
-                      // Historial como desplegable cerrado por defecto, al
-                      // final de todo (CEO, noviembre 2026: "si el usuario
-                      // quiere verlo lo despliegue, si no, no") -- antes
-                      // siempre visible entre la tarjeta económica y Pagos.
-                      Theme(
-                        data: Theme.of(
-                          context,
-                        ).copyWith(dividerColor: Colors.transparent),
-                        child: ExpansionTile(
-                          tilePadding: EdgeInsets.zero,
-                          title: Row(
-                            children: [
-                              Icon(
-                                Icons.show_chart,
-                                size: 16,
-                                color: context.colors.inkMuted,
-                              ),
-                              const SizedBox(width: 6),
-                              Text(
-                                'Historial',
-                                style: Theme.of(
-                                  context,
-                                ).textTheme.headlineSmall,
-                              ),
-                            ],
-                          ),
-                          children: [
-                            _SeccionHistorial(
-                              casa: casa,
-                              elementoId: elementoId,
-                              registro: registro,
-                              mostrarTitulo: false,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            );
-          },
+    return StreamBuilder<List<Documento>>(
+      key: const ValueKey('hogar-presupuestos-documento'),
+      stream: DocumentoService.streamDocumentos(
+        casa.id,
+        registroId: registro.id,
+      ),
+      builder: (context, snapshot) {
+        final documentos = presupuestosDocumentoFicha(
+          snapshot.data ?? const <Documento>[],
+        );
+        if (documentos.isEmpty) {
+          return mostrarVacio
+              ? const EmptyHint(
+                  message: 'Sin presupuestos todavía.',
+                  icon: Icons.request_quote_outlined,
+                )
+              : const SizedBox.shrink();
+        }
+        return Padding(
+          padding: const EdgeInsets.only(top: ReparaSpace.s2),
+          child: ListaDocumentosTrabajoHogar(
+            casaId: casa.id,
+            registro: registro,
+            documentos: documentos,
+          ),
         );
       },
     );
   }
 }
 
-/// Categoría de Documentos dentro de un evento simple (CEO, noviembre 2026:
-/// "Presupuestos, Facturas/Notas y Pagos, cada una con su total y su botón
-/// de añadir a mano o escaneando"). [documentos] ya viene filtrado por el
-/// padre (por `tipo`) -- este widget solo pinta la lista y suma el total,
-/// no decide qué pertenece a qué categoría.
-class _SeccionCategoriaDocumentos extends StatelessWidget {
-  const _SeccionCategoriaDocumentos({
-    required this.casaId,
-    required this.titulo,
-    required this.documentos,
-    required this.emptyMensaje,
+/// Pantalla Citas sin profesional de Repara (CEO, 2027-01-02): las citas
+/// que apunta el propietario, con «+ Añadir cita». Tocar una la cambia o la
+/// borra (cita_propia_sheet.dart). Nadie tiene que confirmarlas.
+class _CitasPropias extends StatelessWidget {
+  const _CitasPropias({
+    required this.casa,
+    required this.elementoId,
+    required this.registro,
     required this.onAnadir,
+    super.key,
   });
 
-  final String casaId;
-  final String titulo;
-  final List<Documento> documentos;
-  final String emptyMensaje;
+  final Casa casa;
+  final String elementoId;
+  final Registro registro;
+
+  /// La misma acción que el destino «cita» (_anadir).
   final VoidCallback onAnadir;
 
   @override
   Widget build(BuildContext context) {
-    final total = documentos.fold<double>(
-      0,
-      (acc, d) => acc + (d.importe ?? 0),
-    );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    return StreamBuilder<List<Cita>>(
+      stream: CitaService.streamCitasPropias(
+        casaId: casa.id,
+        registroId: registro.id,
+      ),
+      builder: (context, snap) {
+        final citas = ordenarCitasFicha(snap.data ?? const <Cita>[]);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              children: [
-                Text(titulo, style: Theme.of(context).textTheme.headlineSmall),
-                if (total > 0) ...[
-                  const SizedBox(width: 12),
-                  Text(
-                    '(${total.euros} €)',
-                    style: ReparaText.amount(context).copyWith(fontSize: 15),
-                  ),
-                ],
+            CabeceraSeccionFicha(
+              titulo: 'Citas',
+              resumen: citas.isEmpty ? null : '${citas.length}',
+              acciones: [
+                BotonAnadirSeccion(
+                  texto: textoAnadirSeccion(
+                    SeccionFichaTrabajo.citas,
+                    RolEnTrabajo.propietario,
+                    sinProfesional: true,
+                  )!,
+                  onPressed: onAnadir,
+                ),
               ],
             ),
-            TextButton.icon(
-              onPressed: onAnadir,
-              icon: const Icon(Icons.add, size: 18),
-              label: const Text('Añadir'),
-            ),
+            if (citas.isEmpty)
+              Text(
+                'Sin citas todavía. Si te han dado una por teléfono o por '
+                'WhatsApp, apúntala y te avisaremos antes.',
+                style: Theme.of(context).textTheme.bodySmall,
+              )
+            else
+              ListaCitasFicha(
+                citas: citas,
+                esTocable: (_) => true,
+                onTap: (c) => mostrarCitaPropiaSheet(
+                  context,
+                  casaId: casa.id,
+                  elementoId: elementoId,
+                  registroId: registro.id,
+                  registroTitulo: registro.titulo,
+                  cita: c,
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// Quién lo hizo, sin profesional de Repara (CEO, 2027-01-02): los
+/// contactos apuntados en el evento y, si hay teléfono, Llamar / WhatsApp,
+/// igual que con un profesional conectado.
+class _BloqueContactoSinProfesional extends StatelessWidget {
+  const _BloqueContactoSinProfesional({required this.registro, super.key});
+
+  final Registro registro;
+
+  @override
+  Widget build(BuildContext context) {
+    final lista = registro.listaProfesionales;
+    final telefono = telefonoProfesionalHogar(registro, const <Contacto>[]);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        IosSection(
+          rows: [
+            for (final p in lista)
+              IosRow(
+                icon: Icons.person_outline,
+                iconColor: context.colors.brand,
+                title: p.nombre,
+                subtitle: (p.telefono ?? '').trim().isEmpty
+                    ? null
+                    : p.telefono!.trim(),
+                showChevron: false,
+              ),
           ],
         ),
-        if (documentos.isEmpty)
-          EmptyHint(message: emptyMensaje, icon: Icons.description_outlined)
-        else
-          IosSection(
-            rows: documentos
-                .map(
-                  (d) => IosRow(
-                    icon: Icons.insert_drive_file_outlined,
-                    iconColor: context.colors.brand,
-                    title: tituloVisibleDocumento(d),
-                    subtitle: d.fecha != null
-                        ? DateFormat('d MMM yyyy', 'es_ES').format(d.fecha!)
-                        : null,
-                    trailing: d.importe != null
-                        ? Text(
-                            '${d.importe!.euros} €',
-                            style: ReparaText.amount(context),
-                          )
-                        : null,
-                    onTap: () => mostrarAccionesDocumento(
-                      context,
-                      casaId: casaId,
-                      documento: d,
-                    ),
-                  ),
-                )
-                .toList(),
-          ),
+        if (telefono != null) ...[
+          const SizedBox(height: 12),
+          BotonesLlamarWhatsApp(telefono: telefono),
+        ],
       ],
     );
   }
 }
 
-/// Profesionales de contacto de un evento (CEO, noviembre 2026: "que
-/// aparezca el nombre del profesional, como 'Fontanero', y que al pulsarlo
-/// salgan todas las opciones"). Cada fila muestra nombre y teléfono; al
-/// pulsarla se despliegan sus acciones (llamar, WhatsApp, reportar un
-/// problema...) -- las mismas filas de contacto_acciones.dart que usaba el
-/// antiguo _SeccionProfesionalSimple, ahora para cada profesional por
-/// separado. Solo aparece la flecha de despliegue si tiene teléfono, porque
-/// sin número no hay nada que llamar/escribir. No son Contactos de la
-/// libreta (nunca se editan desde aquí), así que no hay Editar/Eliminar.
-class _SeccionProfesionales extends StatefulWidget {
-  const _SeccionProfesionales({
-    required this.lista,
-    this.mostrarTitulo = true,
+const textoInvitarProfesionalDiscreto =
+    '¿Lo hizo un profesional que usa Repara? Invítale';
+
+/// Tarjeta discreta para invitar al profesional que lo hizo (CEO,
+/// 2027-01-02). Abre el flujo de invitar de siempre en su pantalla; con una
+/// invitación pendiente, la enseña aquí mismo (con «Cancelar»).
+class _TarjetaInvitarProfesional extends StatelessWidget {
+  const _TarjetaInvitarProfesional({
+    required this.casa,
+    required this.elementoId,
+    required this.registro,
     super.key,
   });
 
-  final List<ProfesionalRegistro> lista;
-  final bool mostrarTitulo;
+  final Casa casa;
+  final String elementoId;
+  final Registro registro;
 
-  @override
-  State<_SeccionProfesionales> createState() => _SeccionProfesionalesState();
-}
-
-class _SeccionProfesionalesState extends State<_SeccionProfesionales> {
-  int? _abierto;
+  void _abrir(BuildContext context) {
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (ctx) => Scaffold(
+          backgroundColor: ctx.colors.background,
+          appBar: AppBar(title: const Text('Invitar a tu profesional')),
+          body: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: SafeArea(
+              top: false,
+              child: _SeccionInvitarProfesional(
+                key: const ValueKey('resumen-invitar-profesional'),
+                casa: casa,
+                elementoId: elementoId,
+                registro: registro,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    final lista = widget.lista;
-    if (lista.isEmpty) return const SizedBox.shrink();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (widget.mostrarTitulo) ...[
-          Text(
-            lista.length > 1 ? 'Profesionales' : 'Profesional',
-            style: Theme.of(context).textTheme.headlineSmall,
+    return StreamBuilder<Invitacion?>(
+      stream: InvitacionService.streamUltimaInvitacionDe(registro.id),
+      builder: (context, snapshot) {
+        final invitacion = snapshot.data;
+        if (invitacion != null &&
+            invitacion.estado == EstadoInvitacion.pendiente) {
+          return _SeccionInvitarProfesional(
+            key: const ValueKey('resumen-invitar-profesional'),
+            casa: casa,
+            elementoId: elementoId,
+            registro: registro,
+          );
+        }
+        final textTheme = Theme.of(context).textTheme;
+        return Material(
+          key: const ValueKey('info-invitar-discreto'),
+          color: context.colors.surfaceMuted,
+          clipBehavior: Clip.antiAlias,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(ReparaRadius.md),
           ),
-          const SizedBox(height: 8),
-        ],
-        IosSection(
-          rows: [
-            for (var i = 0; i < lista.length; i++) ...[
-              IosRow(
-                icon: Icons.person_outline,
-                iconColor: context.colors.brand,
-                title: lista[i].nombre,
-                subtitle: lista[i].telefono,
-                showChevron: false,
-                trailing: (lista[i].telefono ?? '').isEmpty
-                    ? null
-                    : Icon(
-                        _abierto == i ? Icons.expand_less : Icons.expand_more,
-                        color: context.colors.inkMuted,
-                      ),
-                onTap: (lista[i].telefono ?? '').isEmpty
-                    ? null
-                    : () => setState(() => _abierto = _abierto == i ? null : i),
-              ),
-              if (_abierto == i)
-                ...filasInteraccionTelefono(
-                  context: context,
-                  nombre: lista[i].nombre,
-                  telefono: lista[i].telefono ?? '',
+          child: InkWell(
+            onTap: () => _abrir(context),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: ReparaSpace.s4,
+                  vertical: ReparaSpace.s3,
                 ),
-            ],
-          ],
-        ),
-      ],
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.person_add_alt_outlined,
+                      size: 20,
+                      color: context.colors.inkMuted,
+                    ),
+                    const SizedBox(width: ReparaSpace.s3),
+                    Expanded(
+                      child: Text(
+                        textoInvitarProfesionalDiscreto,
+                        style: textTheme.bodyLarge?.copyWith(
+                          color: context.colors.ink,
+                        ),
+                      ),
+                    ),
+                    Icon(Icons.chevron_right, color: context.colors.inkMuted),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }
 
 /// Plan de pago a plazos (CEO, octubre 2026) -- puramente informativo:
 /// muestra la frecuencia/importe guardados y calcula un "próximo pago
-/// estimado" a partir del último pago real de Pagos (o de la fecha del
-/// registro si todavía no hay ninguno). Nunca cambia por su cuenta cuándo
-/// el registro pasa a terminado -- eso sigue dependiendo solo de que los
-/// pagos reales cubran coste/presupuesto (ver estadoTrasCambioDePago en
-/// functions/index.js). [pagos] ya viene calculado del padre -- mismo
-/// único `StreamBuilder<List<Pago>>` que alimenta _TarjetaEconomica, nunca
-/// una segunda suscripción a la misma colección.
+/// estimado" a partir del último pago real (o de la fecha del registro si
+/// todavía no hay ninguno). Nunca cambia por su cuenta cuándo el registro
+/// pasa a terminado -- eso sigue dependiendo solo de que los pagos reales
+/// cubran coste/presupuesto (ver estadoTrasCambioDePago en
+/// functions/index.js). Va en la pantalla Pagos.
 class _PlanDePagos extends StatelessWidget {
   const _PlanDePagos({required this.registro, required this.pagos});
 
