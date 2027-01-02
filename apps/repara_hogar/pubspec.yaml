@@ -52,6 +52,9 @@ dependencies:
   # location_service.dart (Cercanos, noviembre 2026) -- repara_core ya lo
   # declara, aquí explícito por el mismo motivo que local_auth arriba.
   geolocator: ^13.0.1
+  # Fundador de Repara Hogar (CEO, 2027-01-02): compra única con Google Play
+  # Billing (paquete oficial de flutter.dev). Solo en Hogar, nunca en Pro.
+  in_app_purchase: ^3.2.3
 
 # Mismo conflicto que packages/repara_ui/pubspec.yaml y apps/repara_pro
 # (ver sus comentarios): pdf 3.12.0 resuelve a image 4.11.0 dentro de un

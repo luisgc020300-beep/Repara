@@ -6,6 +6,7 @@ import 'package:repara_core/push_pendiente.dart';
 
 import '../models/casa.dart';
 import '../services/casa_service.dart';
+import '../services/compra_fundador.dart';
 import '../services/fcm_service.dart';
 import '../services/notificacion_router_hogar.dart';
 import 'contactos_tab.dart';
@@ -88,6 +89,9 @@ class _CasaShellScreenState extends State<CasaShellScreen> with RouteAware {
     // abre su destino tras el primer frame. consumir() la vacía: una sola
     // navegación por push.
     PushPendiente.escuchar(_abrirPushPendiente);
+    // Fundador (2027-01-02): verifica compras pagadas que se quedaron sin
+    // confirmar (solo Android y si aún no es Fundador).
+    unawaited(revisarComprasFundadorAlArrancar());
   }
 
   void _abrirPushPendiente() {
