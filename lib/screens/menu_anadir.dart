@@ -7,7 +7,6 @@
 import 'package:flutter/material.dart';
 
 import '../models/casa.dart';
-import '../models/elemento.dart';
 import 'package:repara_core/design_tokens.dart';
 import '../services/elemento_service.dart';
 import 'package:repara_ui/ios_list.dart';
@@ -42,7 +41,6 @@ Future<void> mostrarMenuAnadir(BuildContext context, {required Casa casa}) {
                       context,
                       casaId: casa.id,
                       cargarElementosDisponibles: _cargarElementosDisponibles,
-                      crearElementoNuevo: _crearElementoNuevo,
                     );
                   },
                 ),
@@ -80,22 +78,4 @@ Future<List<ElementoResumen>> _cargarElementosDisponibles(
 ) async {
   final elementos = await ElementoService.streamElementos(casaId).first;
   return elementos.map((e) => (id: e.id, nombre: e.nombre)).toList();
-}
-
-Future<String> _crearElementoNuevo(
-  String casaId,
-  ElementoNuevoBorrador borrador,
-) {
-  return ElementoService.crear(
-    casaId,
-    Elemento(
-      id: '',
-      nombre: borrador.nombre,
-      habitacionId: borrador.habitacionId,
-      coste: borrador.coste,
-      fechaInstalacion: borrador.fechaInstalacion,
-      garantiaHasta: borrador.garantiaHasta,
-      profesionalNombre: borrador.profesionalNombre,
-    ),
-  );
 }
