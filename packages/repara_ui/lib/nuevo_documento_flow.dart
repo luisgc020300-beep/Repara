@@ -33,6 +33,7 @@ import 'app_error.dart';
 import 'autocompletado_texto.dart';
 import 'importe_se_guardara.dart';
 import 'ios_list.dart';
+import 'limite_ia.dart';
 import 'nueva_habitacion_dialog.dart';
 import 'pago_detail_screen.dart';
 import 'seccion_formulario.dart';
@@ -311,6 +312,7 @@ Future<DocumentoGuardado?> iniciarNuevoDocumento(
 
   SugerenciaIA? sugerencia;
   String? errorIA;
+  var limiteIA = false;
   // OJO: no se hace `await` aquí -- este diálogo es solo un indicador de
   // carga (sin botones, sin cierre al tocar fuera) y se cierra a mano en el
   // finally de abajo. Si se espera a que showDialog se resuelva antes de
@@ -360,6 +362,7 @@ Future<DocumentoGuardado?> iniciarNuevoDocumento(
       AppError.registrar(e, st);
     }
     errorIA = mensajeErrorIA(e);
+    limiteIA = LimiteIA.esLimite(e);
   } finally {
     if (context.mounted) Navigator.pop(context);
   }
@@ -371,7 +374,14 @@ Future<DocumentoGuardado?> iniciarNuevoDocumento(
   );
 
   if (!context.mounted) return null;
-  if (errorIA != null) AppError.show(context, errorIA);
+  if (errorIA != null) {
+    // Límite diario: Hogar ofrece además «Hazte Fundador» (limite_ia.dart).
+    if (limiteIA) {
+      LimiteIA.mostrar(context, errorIA);
+    } else {
+      AppError.show(context, errorIA);
+    }
+  }
 
   return Navigator.push<DocumentoGuardado>(
     context,
@@ -721,6 +731,7 @@ Future<void> iniciarEscaneoPago(
   SugerenciaIA? sugerencia;
   String? comprobanteUrl;
   String? errorIA;
+  var limiteIA = false;
   var comprobanteFallido = false;
   showDialog<void>(
     context: context,
@@ -765,6 +776,7 @@ Future<void> iniciarEscaneoPago(
       AppError.registrar(e, st);
     }
     errorIA = mensajeErrorIA(e);
+    limiteIA = LimiteIA.esLimite(e);
   }
   try {
     comprobanteUrl = await subirFuture;
@@ -779,7 +791,14 @@ Future<void> iniciarEscaneoPago(
   if (context.mounted) Navigator.pop(context);
 
   if (!context.mounted) return;
-  if (errorIA != null) AppError.show(context, errorIA);
+  if (errorIA != null) {
+    // Límite diario: Hogar ofrece además «Hazte Fundador» (limite_ia.dart).
+    if (limiteIA) {
+      LimiteIA.mostrar(context, errorIA);
+    } else {
+      AppError.show(context, errorIA);
+    }
+  }
   if (comprobanteFallido) AppError.show(context, textoComprobanteNoSubido);
 
   await Navigator.push<void>(
