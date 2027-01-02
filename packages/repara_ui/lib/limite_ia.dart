@@ -16,9 +16,16 @@ class LimiteIA {
   /// null (Pro): solo el aviso de siempre.
   static void Function(BuildContext context, String mensaje)? alAlcanzar;
 
-  /// true si el error es el límite diario de IA.
-  static bool esLimite(Object error) =>
-      error is FirebaseFunctionsException && error.code == 'resource-exhausted';
+  /// true si el error es el límite diario gratuito de IA. El tope de
+  /// seguridad de un Fundador (motivo 'tope_fundador') no cuenta: a él no
+  /// se le ofrece Fundador, solo se muestra el mensaje.
+  static bool esLimite(Object error) {
+    if (error is! FirebaseFunctionsException || error.code != 'resource-exhausted') {
+      return false;
+    }
+    final details = error.details;
+    return !(details is Map && details['motivo'] == 'tope_fundador');
+  }
 
   static void mostrar(BuildContext context, String mensaje) {
     final accion = alAlcanzar;

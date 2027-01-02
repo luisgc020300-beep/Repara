@@ -96,6 +96,8 @@ const JOIN_CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 // Generoso a propósito: nunca debe notarse en uso normal.
 // =============================================================================
 const LIMITE_IA_DIARIO = 30;
+// Fundador (2027-01-02): IA «sin límite» con un tope de seguridad de coste.
+const TOPE_IA_FUNDADOR = 300;
 
 async function verificarYRegistrarUsoIA(uid) {
   const hoy = new Date().toISOString().slice(0, 10);
@@ -106,6 +108,15 @@ async function verificarYRegistrarUsoIA(uid) {
     // uso (para vigilar el coste), pero nunca se corta.
     const esFundador = await fundador.esFundador(db, uid, tx);
     const actual = snap.exists ? (snap.data().llamadas || 0) : 0;
+    // Tope de seguridad del Fundador: invisible en uso normal, solo frena un
+    // bucle o un abuso. Sin ofrecer Fundador (ya lo es).
+    if (esFundador && actual >= TOPE_IA_FUNDADOR) {
+      throw new HttpsError(
+        'resource-exhausted',
+        'Has hecho muchos análisis hoy. Vuelve a intentarlo mañana.',
+        { motivo: 'tope_fundador' },
+      );
+    }
     if (!esFundador && actual >= LIMITE_IA_DIARIO) {
       throw new HttpsError(
         'resource-exhausted',

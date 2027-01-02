@@ -139,6 +139,19 @@ test('IA: un Fundador pasa del límite diario (se sigue contando el uso)', async
   assert.equal((await uso.get()).data().llamadas, 31);
 });
 
+test('IA: un Fundador tiene un tope de seguridad de 300 al día, sin ofrecer Fundador', async () => {
+  const u = await crearUsuario();
+  await ok('verificarCompraFundador', u, { purchaseToken: idUnico('test-tok'), productId: PRODUCTO });
+  const hoy = new Date().toISOString().slice(0, 10);
+  const uso = db.collection('usoIA').doc(`${u.uid}_${hoy}`);
+  await uso.set({ uid: u.uid, fecha: hoy, llamadas: 300 });
+  const r = await llamar('sugerirIntervaloMantenimiento', u.idToken, { nombre: 'Caldera' });
+  assert.equal(r.error?.status, 'RESOURCE_EXHAUSTED');
+  assert.equal(r.error?.message, 'Has hecho muchos análisis hoy. Vuelve a intentarlo mañana.');
+  assert.equal(r.error?.details?.motivo, 'tope_fundador');
+  assert.equal((await uso.get()).data().llamadas, 300);
+});
+
 test('IA: sin Fundador el límite sigue igual y avisa con motivo limite_ia', async () => {
   const u = await crearUsuario();
   const hoy = new Date().toISOString().slice(0, 10);

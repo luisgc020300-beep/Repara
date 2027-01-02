@@ -226,7 +226,10 @@ class _NuevoElementoScreenState extends State<NuevoElementoScreen> {
       }
     } on FirebaseFunctionsException catch (e) {
       if (mounted) {
-        if (e.code == 'resource-exhausted') {
+        if (e.code == 'resource-exhausted' && !LimiteIA.esLimite(e)) {
+          // Tope de seguridad de un Fundador: solo el mensaje.
+          AppError.show(context, e.message ?? 'Has hecho muchos análisis hoy.');
+        } else if (e.code == 'resource-exhausted') {
           // Límite diario: ofrece «Hazte Fundador» (ver main.dart).
           LimiteIA.mostrar(
             context,
